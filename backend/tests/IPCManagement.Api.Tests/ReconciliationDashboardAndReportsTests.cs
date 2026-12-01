@@ -258,6 +258,9 @@ public sealed partial class ReconciliationDashboardAndReportsTests(ITestOutputHe
         await fixture.SeedMenuWithDemandAsync(includeMissingDish: false);
         await using var context = fixture.CreateContext();
         await EnsureSchemaAsync(context);
+        var historicIngredient = (await context.Ingredients.FindAsync(fixture.IngredientId))!;
+        historicIngredient.MrxSupplierGroupCode = "SEASONING";
+        historicIngredient.IsActive = false;
 
         var batchId = GuidHelper.NewId();
         var issueId = GuidHelper.NewId();
@@ -324,10 +327,13 @@ public sealed partial class ReconciliationDashboardAndReportsTests(ITestOutputHe
 
         report.TotalCount.Should().Be(2);
         report.Items.Should().HaveCount(1);
+        report.Items.Single().CurrentMrxSupplierGroupLabel.Should().Be("NCC Gia vị");
+        report.Items.Single().SourceIssueCode.Should().Be("PX-MRX-HIST");
         var exportRows = await CollectAsync(service.StreamTransactionsHistoryExportAsync(
             GuidHelper.ToGuidString(batchId), new DateOnly(2025, 12, 31), new DateOnly(2026, 1, 1)));
         exportRows.Should().Contain(r => r.TransactionType == "INITIAL_ISSUE" && r.DocumentCode == "PX-MRX-HIST" && r.Quantity == 10m && r.CustomerName == "Customer" && r.Reason == "Xuất bù hao hụt sơ chế");
         exportRows.Should().Contain(r => r.TransactionType == "PHYSICAL_RETURN" && r.DocumentCode == "RET-MRX-HIST" && r.Quantity == 2m && r.CustomerName == "Customer" && r.Reason == "Thừa nguyên liệu");
+        exportRows.Should().OnlyContain(r => r.CurrentMrxSupplierGroupLabel == "NCC Gia vị");
 
         await using var csv = new MemoryStream();
         await MrxReportCsvStreamWriter.WriteTransactionsAsync(
@@ -339,6 +345,7 @@ public sealed partial class ReconciliationDashboardAndReportsTests(ITestOutputHe
         csvStr.Should().Contain("RET-MRX-HIST");
         csvStr.Should().Contain("Xuất ban đầu");
         csvStr.Should().Contain("Nhập trả kho");
+        csvStr.Should().Contain("NhomNCCHienHanh").And.Contain("NCC Gia vị");
         csvStr.Should().NotContain("UnitPrice");
         csvStr.Should().NotContain("PriceTier");
         var controller = new IPCManagement.Api.Features.Reconciliation.Controllers.ReconciliationReportWorkbooksController(batches, service);
@@ -348,7 +355,7 @@ public sealed partial class ReconciliationDashboardAndReportsTests(ITestOutputHe
         using (var sheet = new StreamReader(zip.GetEntry("xl/worksheets/sheet1.xml")!.Open()))
         {
             var content = await sheet.ReadToEndAsync();
-            content.Should().Contain("PX-MRX-HIST").And.Contain("RET-MRX-HIST");
+            content.Should().Contain("PX-MRX-HIST").And.Contain("RET-MRX-HIST").And.Contain("NCC Gia vị");
         }
 
         var reversed = () => service.GetTransactionsHistoryAsync(
@@ -716,6 +723,97 @@ public sealed partial class ReconciliationDashboardAndReportsTests(ITestOutputHe
         full.Select(item => item.BatchId).Distinct().Should().HaveCount(102);
         full.Should().NotContain(item => item.BatchId == GuidHelper.ToGuidString(transferredBatchId));
         full.Should().OnlyContain(item => item.TotalIssued == null && item.TotalVariance == null);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Audit_pages_by_persisted_issue_and_only_relinks_unique_legacy_events(bool ambiguousLegacy)
+    {
+        await using var context = new IpcManagementContext(new DbContextOptionsBuilder<IpcManagementContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        var batchId = GuidHelper.NewId();
+        var actorId = GuidHelper.NewId();
+        var timestamp = new DateTime(2026, 9, 13, 5, 57, 0, DateTimeKind.Utc);
+        context.Reconciliationbatches.Add(new ReconciliationBatch
+        {
+            BatchId = batchId, MenuVersionId = GuidHelper.NewId(), QuantityImportBatchId = GuidHelper.NewId(),
+            Status = "IN_PROGRESS", Version = 3, CreatedBy = actorId, CreatedAt = timestamp
+        });
+        var unit = new Unit { UnitId = GuidHelper.NewId(), UnitName = "kg", UnitCode = "KG" };
+        context.Units.Add(unit);
+        var warehouseId = GuidHelper.NewId();
+        var rice = new Ingredient { IngredientId = GuidHelper.NewId(), IngredientName = "Gạo", IngredientCode = "GAO", UnitId = unit.UnitId, WarehouseId = warehouseId, IsActive = true };
+        var salt = new Ingredient { IngredientId = GuidHelper.NewId(), IngredientName = "Muối", IngredientCode = "MUOI", UnitId = unit.UnitId, WarehouseId = warehouseId, IsActive = true };
+        context.Ingredients.AddRange(rice, salt);
+        var riceSourceId = GuidHelper.NewId();
+        context.Reconciliationbatchlines.Add(new ReconciliationBatchLine
+        {
+            BatchLineId = riceSourceId, BatchId = batchId, IngredientId = rice.IngredientId, CanonicalUnitId = unit.UnitId,
+            RequiredQuantity = 796.03236m, ToleranceSourceKind = "DEFAULT", ToleranceSourceVersion = "1", Version = 1
+        });
+
+        void AddIssue(string code, params Ingredient[] ingredients)
+        {
+            var issueId = GuidHelper.NewId();
+            context.Inventoryissues.Add(new InventoryIssue
+            {
+                IssueId = issueId, ReconciliationBatchId = batchId, IssueCode = code, IssueDate = DateOnly.FromDateTime(timestamp),
+                WarehouseId = warehouseId, IssuedBy = actorId, CreatedAt = timestamp,
+                Inventoryissuelines = ingredients.Select(ingredient =>
+                {
+                    var lineId = GuidHelper.NewId();
+                    context.Auditlogs.Add(new AuditLog
+                    {
+                        AuditId = GuidHelper.NewId(), ChangedAt = timestamp, ChangedBy = actorId, BusinessArea = "Inventory",
+                        EntityName = nameof(InventoryIssueLine), EntityId = code == "ISS-ONE" && ingredient == rice ? riceSourceId : lineId,
+                        FieldName = nameof(InventoryIssueLine.IssuedQty),
+                        OldValue = "796.03236", NewValue = "0.38793", Reason = "Tăng suất ăn đột xuất"
+                    });
+                    return new InventoryIssueLine { IssueLineId = lineId, IssueId = issueId, IngredientId = ingredient.IngredientId,
+                        ReconciliationBatchLineId = ingredient == rice ? riceSourceId : null,
+                        UnitId = unit.UnitId, RequestedQty = 0.38793m, IssuedQty = 0.38793m };
+                }).ToList()
+            });
+            context.Auditlogs.Add(new AuditLog
+            {
+                AuditId = GuidHelper.NewId(), ChangedAt = timestamp, ChangedBy = actorId, BusinessArea = "Lifecycle",
+                EntityName = nameof(InventoryIssue), EntityId = batchId, FieldName = "Transition",
+                OldValue = "IN_PROGRESS", NewValue = "SUPPLEMENTAL_ISSUED", Reason = $"Tạo phiếu xuất thêm {code} cho lô đối chiếu."
+            });
+        }
+
+        AddIssue("ISS-ONE", rice, salt);
+        AddIssue("ISS-TWO", ambiguousLegacy ? rice : salt);
+        await context.SaveChangesAsync();
+        var mode = new SystemOperationRequestContext { Mode = SystemOperationEligibility.MaterialReconciliation, ExpectedModeVersion = 1 };
+        var service = new ReconciliationReportsService(context, new ReconciliationBatchService(context, new ImmediateTransactionRunner(), mode), mode);
+        var batch = GuidHelper.ToGuidString(batchId);
+        var first = await service.GetAuditTrailAsync(batch, new PagedRequestDto { PageSize = 1 });
+        var second = await service.GetAuditTrailAsync(batch, new PagedRequestDto { PageSize = 1, PageNumber = 2 });
+        first.TotalCount.Should().Be(ambiguousLegacy ? 3 : 2);
+        second.TotalCount.Should().Be(first.TotalCount);
+        first.Rows.Single().AuditId.Should().NotBe(second.Rows.Single().AuditId);
+        var all = await service.GetAuditTrailAsync(batch, new PagedRequestDto { PageSize = 10 });
+        all.IssueGroups!.Select(group => group.IssueCode).Should().BeEquivalentTo("ISS-ONE", "ISS-TWO");
+        if (ambiguousLegacy)
+        {
+            var legacyId = GuidHelper.ToGuidString(riceSourceId);
+            all.Rows.Should().ContainSingle(row => row.EntityId == legacyId && row.IngredientName == "Gạo" && row.UnitName == "kg");
+            all.IssueGroups.Should().NotContain(group => group.Events.Any(row => row.EntityId == legacyId));
+            return;
+        }
+        var searched = await service.GetAuditTrailAsync(batch, new PagedRequestDto { SearchKeyword = "gao" });
+        searched.TotalCount.Should().Be(1);
+        searched.Rows.Single().Reason.Should().Contain("ISS-ONE");
+        var group = searched.IssueGroups.Should().ContainSingle().Subject;
+        group.LineCount.Should().Be(2);
+        group.Events.Should().HaveCount(3);
+        group.Events.Should().Contain(row => row.IngredientName == "Gạo" && row.UnitName == "kg"
+            && row.OldValue == "796.03236" && row.NewValue == "0.38793");
+        group.Events.Should().Contain(row => row.IngredientName == "Muối");
+        var export = await CollectAsync(service.StreamAuditTrailExportAsync(batch));
+        export.Should().HaveCount(5);
     }
 
     [Fact]

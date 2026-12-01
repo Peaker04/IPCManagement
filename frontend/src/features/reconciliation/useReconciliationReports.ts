@@ -6,7 +6,7 @@ import { useAuth } from '../../store/useAuth';
 import { useHistoricalScope } from '../../hooks/useHistoricalScope';
 import { useSearchParams } from 'react-router-dom';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
-import { reconciliationReportScope } from './reconciliationReportScope';
+import { AUDIT_PAGE_SIZE, reconciliationReportScope } from './reconciliationReportScope';
 import {
   mrxApi,
   type MrxVarianceRegisterReport,
@@ -21,6 +21,9 @@ export interface UseReconciliationReportsOptions {
   batchId: string;
   auditSubTab?: 'warehouse' | 'source';
   isCatalogTransitioning?: boolean;
+  auditBatchConfirmed?: boolean;
+  customerScope?: string;
+  batchOwnershipConfirmed?: boolean;
 }
 
 type ReportData = {
@@ -33,7 +36,7 @@ type ReportData = {
 
 type ReportState = { key: string; scope: string; tabScope: string; page: number; data: ReportData | null; error: Error | null; loading: boolean };
 
-export function useReconciliationReports({ activeReportTab, batchId, auditSubTab = 'warehouse', isCatalogTransitioning = false }: UseReconciliationReportsOptions) {
+export function useReconciliationReports({ activeReportTab, batchId, auditSubTab = 'warehouse', isCatalogTransitioning = false, auditBatchConfirmed = false, customerScope = '', batchOwnershipConfirmed = true }: UseReconciliationReportsOptions) {
   const { user, operationalMode } = useAuth();
   const [params] = useSearchParams();
   const completedScope = useHistoricalScope('completed');
@@ -52,9 +55,13 @@ export function useReconciliationReports({ activeReportTab, batchId, auditSubTab
   const auditPage = auditPageState.key === auditScope ? auditPageState.page : 1;
   const [transactionPageState, setTransactionPageState] = useState({ batchId, page: 1 });
   const transactionPage = transactionPageState.batchId === batchId ? transactionPageState.page : 1;
-  const enabled = activeReportTab !== 'lines' && (activeReportTab === 'completed' || Boolean(batchId));
+  const auditing = activeReportTab === 'audit';
+  const awaitingAuditBatch = auditing && Boolean(batchId) && !auditBatchConfirmed;
+  const awaitingBatchOwnership = activeReportTab !== 'lines' && activeReportTab !== 'completed' && Boolean(batchId) && !batchOwnershipConfirmed;
+  const enabled = activeReportTab !== 'lines' && !awaitingAuditBatch && !awaitingBatchOwnership && (activeReportTab === 'completed' || Boolean(batchId));
   const userModeScope = `mrx_report_${user?.userId}_${operationalMode}_`;
-  const { tabScope, reportScope } = reconciliationReportScope(userModeScope, activeReportTab, batchId, auditSubTab, settledSearch, completedFilterKey);
+  const { tabScope: reportTabScope, reportScope } = reconciliationReportScope(userModeScope, activeReportTab, batchId, auditSubTab, settledSearch, completedFilterKey);
+  const tabScope = activeReportTab === 'completed' ? reportTabScope : JSON.stringify([reportTabScope, customerScope]);
   const page = activeReportTab === 'transactions' ? transactionPage : activeReportTab === 'completed' ? completedPage : activeReportTab === 'audit' ? auditPage : 1;
   const cacheKey = `${reportScope}_${page}`;
   const warmEntry = enabled ? serverStateCache.get<ReportData>(cacheKey) : null;
@@ -77,8 +84,8 @@ export function useReconciliationReports({ activeReportTab, batchId, auditSubTab
     }
     if (activeReportTab === 'variances') return { variancesReport: await mrxApi.getVarianceRegister(batchId, undefined, signal) };
     if (activeReportTab === 'transactions') return { transactionsReport: await mrxApi.getTransactionsHistory({ batchId, pageNumber: transactionPage, pageSize: 25 }, signal) };
-    if (auditSubTab === 'source') return { sourceReport: await mrxApi.getSourceChangesPage(batchId, auditPage, 50, settledSearch, signal) };
-    return { auditReport: await mrxApi.getAuditTrail(batchId, auditPage, 50, settledSearch, signal) };
+    if (auditSubTab === 'source') return { sourceReport: await mrxApi.getSourceChangesPage(batchId, auditPage, AUDIT_PAGE_SIZE, settledSearch, signal) };
+    return { auditReport: await mrxApi.getAuditTrail(batchId, auditPage, AUDIT_PAGE_SIZE, settledSearch, signal) };
   }, [cacheKey, activeReportTab, batchId, transactionPage, completedPage, auditPage, auditSubTab, completedFilterKey, completedScope.error, settledSearch]);
 
   const fetchReport = useCallback(async (force = false) => {
@@ -121,8 +128,9 @@ export function useReconciliationReports({ activeReportTab, batchId, auditSubTab
   }, [enabled, fetchReport, operationalMode]);
 
   const current = state?.key === cacheKey ? state : null;
-  const currentData = current?.data ?? serverStateCache.get<ReportData>(cacheKey)?.data;
-  const previous = !currentData && !current?.error && state?.tabScope === tabScope && (enabled || isCatalogTransitioning) ? state : null;
+  const currentData = enabled ? current?.data ?? serverStateCache.get<ReportData>(cacheKey)?.data : null;
+  const retainPrevious = enabled || (!auditing && isCatalogTransitioning);
+  const previous = !currentData && !current?.error && state?.tabScope === tabScope && retainPrevious ? state : null;
   const data = enabled ? (currentData ?? previous?.data) : (isCatalogTransitioning ? previous?.data ?? null : null);
   return {
     variancesReport: data?.variancesReport ?? null,
@@ -139,14 +147,17 @@ export function useReconciliationReports({ activeReportTab, batchId, auditSubTab
     setCompletedPage,
     sourceChanges: data?.sourceReport?.items ?? null,
     sourceTotalCount: data?.sourceReport?.totalCount,
-    isReportLoading: (enabled && (current ? current.loading : !currentData)) || (activeReportTab !== 'lines' && activeReportTab !== 'completed' && isCatalogTransitioning),
+    auditBatchConfirmed,
+    isReportLoading: awaitingAuditBatch || awaitingBatchOwnership || (auditing && auditSearch !== settledSearch) ||
+      (enabled && (current ? current.loading : !currentData)) || (activeReportTab !== 'lines' && activeReportTab !== 'completed' && isCatalogTransitioning),
     hasExactReport: Boolean(currentData),
-    reportError: current?.error ?? null,
+    reportError: enabled ? current?.error ?? null : null,
     reloadReport: useCallback(() => {
+      if (!enabled) return Promise.resolve();
       setState(previous => ({ key: cacheKey, scope: reportScope, tabScope, page,
         data: previous?.key === cacheKey ? previous.data : serverStateCache.get<ReportData>(cacheKey)?.data ?? null,
         error: previous?.key === cacheKey ? previous.error : null, loading: true }));
       return fetchReport(true);
-    }, [cacheKey, fetchReport, reportScope, tabScope, page]),
+    }, [enabled, cacheKey, fetchReport, reportScope, tabScope, page]),
   };
 }

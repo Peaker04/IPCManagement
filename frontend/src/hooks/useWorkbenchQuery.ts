@@ -1,5 +1,6 @@
 import { subscribeMrxReads } from '../api/mrxCacheInvalidation';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { ApiError } from '../api/client';
 import { serverStateCache } from '../store/serverStateCache';
 import type { StateBoundaryProps } from '../components/workbench/StateBoundary';
 
@@ -154,6 +155,26 @@ export function useWorkbenchQuery<TData, TParams = Record<string, unknown>>({
   ), [cacheKey, effectiveResolvedKey, error, hasWarmCache, resolvedCacheKey, warmBlocked]);
   const isQueryLoading = !hasHydratedData && isScopeProvided && (isFetching || !hasResolvedKey);
 
+  const recordQueryFailure = useCallback((cause: unknown, cached?: unknown) => {
+    if (cacheKey.startsWith('mrx_') && cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
+      serverStateCache.delete(cacheKey);
+      if (snapshotKey) serverStateCache.delete(snapshotKey);
+      setPayloadState({ key: cacheKey, data: null });
+      setError(cause);
+      return;
+    }
+
+    if (isCompatibilityBlockedRef.current?.(cause, cached)) {
+      setError(new Error('LEGACY_DAILY_LINEAGE_MISSING'));
+      const entry: CacheWrapper<TData> = { data: null, isCompatibilityBlocked: true };
+      serverStateCache.set(cacheKey, entry);
+      if (snapshotKey) serverStateCache.set(snapshotKey, entry);
+      return;
+    }
+
+    setError(cause instanceof Error ? cause : new Error('Không thể tải dữ liệu trạm vận hành.'));
+  }, [cacheKey, snapshotKey]);
+
   const refetch = useCallback(async (force = false) => {
     if (!isScopeProvided || !enabled) return;
     const generation = ++requestGeneration.current;
@@ -204,22 +225,12 @@ export function useWorkbenchQuery<TData, TParams = Record<string, unknown>>({
       if (generation !== requestGeneration.current) return;
       setResolvedCacheKey(cacheKey);
       setHasLoadedOnce(true);
-      const blocked = isCompatibilityBlockedRef.current ? isCompatibilityBlockedRef.current(cause, cachedEntry?.data) : false;
-      if (blocked) {
-        setError(new Error('LEGACY_DAILY_LINEAGE_MISSING'));
-        const entry: CacheWrapper<TData> = { data: null, isCompatibilityBlocked: true };
-        serverStateCache.set(cacheKey, entry);
-        if (snapshotKey) {
-          serverStateCache.set(snapshotKey, entry);
-        }
-      } else {
-        setError(cause instanceof Error ? cause : new Error('Không thể tải dữ liệu trạm vận hành.'));
-      }
+      recordQueryFailure(cause, cachedEntry?.data);
     } finally {
       if (refreshController.current === controller) refreshController.current = null;
       if (generation === requestGeneration.current) setIsFetching(false);
     }
-  }, [cacheKey, enabled, isScopeProvided, snapshotKey]);
+  }, [cacheKey, enabled, isScopeProvided, recordQueryFailure, snapshotKey]);
 
   useEffect(() => () => {
     const controller = refreshController.current;
@@ -284,17 +295,7 @@ export function useWorkbenchQuery<TData, TParams = Record<string, unknown>>({
         setIsFetching(false);
         setHasLoadedOnce(true);
         setResolvedCacheKey(cacheKey);
-        const blocked = isCompatibilityBlockedRef.current
-          ? isCompatibilityBlockedRef.current(cause)
-          : false;
-        if (blocked) {
-          setError(new Error('LEGACY_DAILY_LINEAGE_MISSING'));
-          const entry: CacheWrapper<TData> = { data: null, isCompatibilityBlocked: true };
-          serverStateCache.set(cacheKey, entry);
-          if (snapshotKey) serverStateCache.set(snapshotKey, entry);
-        } else {
-          setError(cause instanceof Error ? cause : new Error('Không thể tải dữ liệu trạm vận hành.'));
-        }
+        recordQueryFailure(cause);
       });
     return () => {
       ignore = true;
@@ -319,7 +320,7 @@ export function useWorkbenchQuery<TData, TParams = Record<string, unknown>>({
         });
       }
     };
-  }, [cacheKey, enabled, isScopeProvided, snapshotKey]);
+  }, [cacheKey, enabled, isScopeProvided, recordQueryFailure, snapshotKey]);
 
   useEffect(() => {
     if (!cacheKey.startsWith('mrx_')) return;

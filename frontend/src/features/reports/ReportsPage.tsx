@@ -9,7 +9,7 @@ import { StateBoundary } from '../../components/workbench/StateBoundary';
 import { Select } from '../../components/ui/select';
 import { Input } from '../../components/ui/input';
 import { Badge } from '../../components/ui/badge';
-import { Button } from '../../components/ui/button';
+import { Button, RefreshButton } from '../../components/ui/button';
 import { Num } from '../../components/ui/num';
 import { IdentifierText } from '../../components/ui/identifier-text';
 import { weeklyMenuApi } from '../../api/weeklyMenuApi';
@@ -149,9 +149,7 @@ export function ReportsPage() {
       </>}
       actions={
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="default" onClick={reload} className="h-9 text-sm font-medium">
-            Làm mới
-          </Button>
+          <RefreshButton loading={reportQuery.isFetching || (activeView === 'demand' && isCustomersLoading)} onClick={reload} />
           <Button variant="outline" size="default" onClick={() => window.print()} className="h-9 text-sm font-medium">
             In báo cáo
           </Button>

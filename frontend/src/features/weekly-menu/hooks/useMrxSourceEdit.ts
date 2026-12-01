@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { adminApi, type DishItem } from '../../../api/adminApi';
+import { ApiError } from '../../../api/client';
 import { mrxApi, type MrxEditScope, type MrxMenuChangeLine, type MrxMenuChangeRequest, type MrxMenuChangeResult } from '../../../api/mrxApi';
 import { toMrxErrorMessage } from '../../../api/mrxErrors';
 import { getCachedArray, serverStateCache } from '../../../store/serverStateCache';
@@ -37,6 +38,7 @@ export function useMrxSourceEdit(scope: { customerId: string; weekStartDate: str
   const [dishOptions, setDishOptions] = useState<DishItem[]>(() => initialCachedDishes.filter((dish) => dish.isActive));
   const [previewResult, setPreviewResult] = useState<MrxMenuChangeResult | null>(null);
   const [error, setError] = useState<Error | null>(null);
+  const [readError, setReadError] = useState<Error | null>(null);
   const [lockedHighlight, setLockedHighlight] = useState<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -50,11 +52,12 @@ export function useMrxSourceEdit(scope: { customerId: string; weekStartDate: str
     }
     setPreviewResult(null);
     setError(null);
+    setReadError(null);
     setLockedHighlight([]);
     setReloadRequired(false);
   }
   const isTransitioningScope = Boolean(
-    scope.enabled !== false && scope.customerId && scope.weekStartDate && rawEditScope && (loadedScopeKey !== scopeKey || scope.isParentTransitioning) && !error
+    scope.enabled !== false && scope.customerId && scope.weekStartDate && rawEditScope && (loadedScopeKey !== scopeKey || scope.isParentTransitioning) && !error && !readError
   );
   const editScope = scope.enabled !== false && (loadedScopeKey === scopeKey || isTransitioningScope) ? rawEditScope : null;
 
@@ -69,7 +72,6 @@ export function useMrxSourceEdit(scope: { customerId: string; weekStartDate: str
     verifiedScopeKey.current = '';
     setIsLoading(true);
     try {
-      const editScopeCacheKey = `mrx_edit_scope_${scope.customerId}_${scope.weekStartDate}_${scope.sourceVersionKey ?? ''}`;
       // Cache serves the first paint; another actor may have added dishes since it was filled.
       const loadDishes = async (): Promise<DishItem[]> => {
         const dishes = await adminApi.getDishes({ pageSize: 100 }, signal);
@@ -86,14 +88,8 @@ export function useMrxSourceEdit(scope: { customerId: string; weekStartDate: str
         return allDishes;
       };
       // Cached source can predate a batch created by another actor; it is display data, not command authority.
-      const loadEditScope = async (): Promise<MrxEditScope> => {
-        const fetched = await mrxApi.getEditScope(scope.customerId, scope.weekStartDate, signal);
-        signal.throwIfAborted();
-        serverStateCache.set(editScopeCacheKey, fetched);
-        return fetched;
-      };
       const [nextScope, available] = await Promise.all([
-        loadEditScope(),
+        mrxApi.getEditScope(scope.customerId, scope.weekStartDate, signal),
         loadDishes(),
       ]);
       const referenced = new Set(nextScope.days.flatMap((day) => day.shifts.flatMap((shift) => shift.slots.map((slot) => slot.dishId))).filter((id): id is string => Boolean(id)));
@@ -105,6 +101,7 @@ export function useMrxSourceEdit(scope: { customerId: string; weekStartDate: str
         }
       }
       if (signal.aborted) return false;
+      serverStateCache.set(editScopeCacheKey, nextScope);
       verifiedScopeKey.current = scopeKey;
       setEditScope(nextScope);
       setLoadedScopeKey(scopeKey);
@@ -112,13 +109,22 @@ export function useMrxSourceEdit(scope: { customerId: string; weekStartDate: str
       setDishOptions(available.filter((dish) => dish.isActive));
       setPreviewResult(null);
       setError(null);
+      setReadError(null);
       setLockedHighlight([]);
       setReloadRequired(false);
       return true;
     } catch (cause) {
       if (signal.aborted) return false;
-      const translated = toMrxErrorMessage(cause);
-      setError(new Error(translated.message));
+      if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
+        serverStateCache.delete(editScopeCacheKey);
+        setEditScope(null);
+        setDraft({});
+        setPreviewResult(null);
+        setLockedHighlight([]);
+        setReadError(cause);
+      } else {
+        setReadError(new Error(toMrxErrorMessage(cause).message));
+      }
       return false;
     } finally {
       if (readController.current === controller) {
@@ -126,7 +132,7 @@ export function useMrxSourceEdit(scope: { customerId: string; weekStartDate: str
         setIsLoading(false);
       }
     }
-  }, [scope.customerId, scope.enabled, scope.isParentTransitioning, scope.sourceVersionKey, scope.weekStartDate, scopeKey]);
+  }, [editScopeCacheKey, scope.customerId, scope.enabled, scope.isParentTransitioning, scope.weekStartDate, scopeKey]);
 
   useEffect(() => {
     let ignore = false;
@@ -258,5 +264,5 @@ export function useMrxSourceEdit(scope: { customerId: string; weekStartDate: str
     return load();
   }, [load]);
 
-  return { missingServingsCount: missingServings.length, firstMissingServing: missingServings[0] ?? null, editScope, isTransitioningScope, draft, dishOptions, setServings, setDish, changedLines, preview, previewResult, apply, submit, error, isLoading, isSubmitting, reloadRequired, reset, lockedHighlight, reload };
+  return { missingServingsCount: missingServings.length, firstMissingServing: missingServings[0] ?? null, editScope, isTransitioningScope, draft, dishOptions, setServings, setDish, changedLines, preview, previewResult, apply, submit, error: error ?? readError, readError, isLoading, isSubmitting, reloadRequired, reset, lockedHighlight, reload };
 }

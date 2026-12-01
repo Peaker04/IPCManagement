@@ -2,8 +2,10 @@ import { useState } from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Button } from '../components/ui/button';
+import { Button, RefreshButton } from '../components/ui/button';
 import { Input } from '../components/ui/input';
+import { LocalFindBar } from '../components/workbench/LocalFindBar';
+import { SearchableCombobox } from '../components/ui/searchable-combobox';
 import { Select } from '../components/ui/select';
 import { Badge, DomainStatusBadge } from '../components/ui/badge';
 import { InlineBanner } from '../components/ui/inline-banner';
@@ -37,6 +39,69 @@ import {
   formatAuditValue,
 } from '../utils/formatters';
 
+describe('Vietnamese input in MRX search', () => {
+  it('keeps ordinary DOM edits from a keyboard hook and still applies an external reset', () => {
+    const publish = vi.fn();
+    function Search() {
+      const [value, setValue] = useState('');
+      return <LocalFindBar label="Tìm nguyên liệu" value={value} scope="Trong lô" onChange={next => { publish(next); setValue(next); }} />;
+    }
+    render(<Search />);
+    const input = screen.getByRole<HTMLInputElement>('searchbox', { name: 'Tìm nguyên liệu' });
+    for (const [value, inputType, data] of [
+      ['d', 'insertText', 'd'],
+      ['da', 'insertText', 'a'],
+      ['da·', 'insertText', '·'],
+      ['da', 'deleteContentBackward', null],
+      ['d', 'deleteContentBackward', null],
+      ['dã', 'insertText', 'ã'],
+    ] as const) {
+      input.value = value;
+      fireEvent.input(input, { inputType, data });
+    }
+    expect(input).toHaveValue('dã');
+    expect(publish.mock.lastCall).toEqual(['dã']);
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa tìm kiếm' }));
+    expect(input).toHaveValue('');
+    expect(input).toHaveFocus();
+  });
+
+  it.each([['da', 'dã'], ['hie', 'hiểu']])('shows the composing value %s and only publishes %s when committed', (partial, committed) => {
+    const publish = vi.fn();
+    function Search() {
+      const [value, setValue] = useState('');
+      return <LocalFindBar label="Tìm nguyên liệu" value={value} scope="Trong lô" onChange={next => { publish(next); setValue(next); }} />;
+    }
+    render(<Search />);
+    const input = screen.getByRole('searchbox', { name: 'Tìm nguyên liệu' });
+    fireEvent.compositionStart(input);
+    fireEvent.input(input, { target: { value: partial }, isComposing: true });
+    expect(input).toHaveValue(partial);
+    expect(publish).not.toHaveBeenCalled();
+    fireEvent.compositionEnd(input, { target: { value: committed }, data: committed });
+    fireEvent.input(input, { target: { value: committed }, isComposing: false });
+    expect(publish).toHaveBeenCalledExactlyOnceWith(committed);
+    expect(input).toHaveValue(committed);
+  });
+
+  it('lets the IME consume Enter before choosing an option', () => {
+    const pick = vi.fn();
+    const publish = vi.fn();
+    render(<SearchableCombobox aria-label="Nguyên liệu" options={[{ value: 'one', label: 'Dã' }]} value="" onChange={pick} onSearchChange={publish} />);
+    const input = screen.getByRole('combobox', { name: 'Nguyên liệu' });
+    fireEvent.focus(input);
+    fireEvent.compositionStart(input);
+    fireEvent.input(input, { target: { value: 'da' }, isComposing: true });
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true, keyCode: 229 });
+    expect(pick).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+    fireEvent.compositionEnd(input, { target: { value: 'dã' }, data: 'dã' });
+    expect(publish).toHaveBeenCalledExactlyOnceWith('dã');
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(pick).toHaveBeenCalledExactlyOnceWith('one');
+  });
+});
+
 function TestDirtyConsumer() {
   const { isDirty, registerDirty } = useDirtyNavigation();
   return (
@@ -48,6 +113,31 @@ function TestDirtyConsumer() {
 }
 
 describe('Core UI Primitives & Composites (WCAG 2.1 AA & Zero AI-Slop)', () => {
+  it('keeps the refresh label and icon mounted while guarding the pending request', async () => {
+    const onClick = vi.fn();
+    const { rerender } = render(<RefreshButton onClick={onClick} />);
+    const button = screen.getByRole('button', { name: 'Làm mới' });
+    const icon = button.querySelector('svg');
+    expect(icon).toBeVisible();
+
+    rerender(<RefreshButton loading onClick={onClick} />);
+    expect(screen.getByRole('button', { name: 'Làm mới' })).toBe(button);
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute('aria-busy', 'true');
+    expect(button.querySelector('svg')).toBe(icon);
+    expect(icon).toBeVisible();
+    await userEvent.click(button);
+    expect(onClick).not.toHaveBeenCalled();
+
+    rerender(<RefreshButton onClick={onClick} />);
+    expect(screen.getByRole('button', { name: 'Làm mới' })).toBe(button);
+    expect(button).not.toHaveAttribute('aria-busy');
+    await userEvent.click(button);
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(button).toBeEnabled();
+    expect(icon).toHaveClass('ui-refresh-turn');
+  });
+
   it('keeps selector totals visible without inert single-page controls, and preserves later-page access and pending guards', async () => {
     const changePage = vi.fn();
     const props = { label: 'Phân trang danh sách lô', placement: 'selector' as const, page: 1, pageSize: 50,

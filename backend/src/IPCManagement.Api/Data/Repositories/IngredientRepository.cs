@@ -36,6 +36,19 @@ public class IngredientRepository : GenericRepository<Ingredient>, IIngredientRe
             .Where(i => i.UnitId == unitId && i.IsActive != false)
             .ToListAsync();
 
+    public override void Update(Ingredient entity)
+    {
+        base.Update(entity);
+        // Only the MRX group command may change this field.
+        _context.Entry(entity).Property(item => item.MrxSupplierGroupCode).IsModified = false;
+    }
+
+    public override async Task UpdateAsync(Ingredient entity)
+    {
+        Update(entity);
+        await _context.SaveChangesAsync();
+    }
+
     public override async Task<(IEnumerable<Ingredient> Items, int TotalCount)> GetPagedAsync(
         int pageNumber, int pageSize, string? searchKeyword = null)
     {

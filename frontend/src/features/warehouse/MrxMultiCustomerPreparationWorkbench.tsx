@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { mrxApi, type MrxPreparation } from '../../api/mrxApi';
 import { InlineBanner } from '../../components/ui/inline-banner';
 import { WorkspaceFrame } from '../../components/workbench/WorkspaceFrame';
@@ -22,6 +22,8 @@ interface MrxMultiCustomerPreparationWorkbenchProps {
 
 export function MrxMultiCustomerPreparationWorkbench({ serviceDate }: MrxMultiCustomerPreparationWorkbenchProps) {
   const [searchParams, setSearchParams] = useSearchParams();
+  const { key: locationKey } = useLocation();
+  const [pendingSelection, setPendingSelection] = useState<{ locationKey: string; ids: string[] } | null>(null);
   const sessionScope = workspaceSessionStore.getScope();
   const explicitUrlDate = searchParams.get('date');
   const rawDate = [explicitUrlDate, serviceDate, sessionScope.serviceDate].find(isIsoDate) || todayInBusinessTimezone();
@@ -29,7 +31,8 @@ export function MrxMultiCustomerPreparationWorkbench({ serviceDate }: MrxMultiCu
   const wholeWeek = searchParams.get('range') !== 'day';
   const scopeDate = wholeWeek ? weekStartFor(activeDate) : activeDate;
   const selectionScope = `${wholeWeek ? 'week' : 'day'}:${scopeDate}`;
-  const [selection, setSelection] = useState<{ scope: string; ids: string[] } | null>(null);
+  const savedLotScope = searchParams.get('lotScope');
+  const savedLotIds = searchParams.get('lots');
   const [detailSelection, setDetailSelection] = useState<{ scope: string; key: string } | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
@@ -50,7 +53,14 @@ export function MrxMultiCustomerPreparationWorkbench({ serviceDate }: MrxMultiCu
   const currentData = preparationData?.serviceDate === scopeDate && !stateProps.isPreviousData ? preparationData : null;
   // Keep previous rows only under the busy boundary; export always requires the current scope.
   const data = preparationData;
-  const activeSelectedBatchIds = useMemo(() => selection && (selection.scope === selectionScope || stateProps.isPreviousData) ? selection.ids : data?.batches.map(batch => batch.batchId) ?? [], [data, selection, selectionScope, stateProps.isPreviousData]);
+  const activeSelectedBatchIds = useMemo(() => {
+    const batchIds = data?.batches.map(batch => batch.batchId) ?? [];
+    // The checkbox responds immediately while navigation saves the selection for reload.
+    const pendingIds = pendingSelection?.locationKey === locationKey ? pendingSelection.ids : undefined;
+    const savedIds = savedLotScope === selectionScope || stateProps.isPreviousData ? savedLotIds?.split(',') : undefined;
+    const selected = pendingIds ?? savedIds;
+    return selected ? batchIds.filter(id => selected.includes(id)) : batchIds;
+  }, [data, locationKey, pendingSelection, savedLotIds, savedLotScope, selectionScope, stateProps.isPreviousData]);
   const activeBatches = useMemo(() => data?.batches.filter(batch => activeSelectedBatchIds.includes(batch.batchId)) ?? [], [data, activeSelectedBatchIds]);
   const lines = useMemo<MrxFilteredPreparationLine[]>(() => (data?.aggregatedLines ?? []).map(line => {
     const allocations = line.allocations.filter(allocation => activeSelectedBatchIds.includes(allocation.batchId));
@@ -67,8 +77,18 @@ export function MrxMultiCustomerPreparationWorkbench({ serviceDate }: MrxMultiCu
   const canExport = scopeReady && activeBatches.length > 0 && lines.length > 0 && !downloading;
   const toggleBatch = (batchId: string) => {
     if (downloading || !scopeReady) return;
-    setSelection({ scope: selectionScope, ids: activeSelectedBatchIds.includes(batchId)
-      ? activeSelectedBatchIds.filter(id => id !== batchId) : [...activeSelectedBatchIds, batchId] });
+    const selected = activeSelectedBatchIds.includes(batchId)
+      ? activeSelectedBatchIds.filter(id => id !== batchId) : [...activeSelectedBatchIds, batchId];
+    setPendingSelection({ locationKey, ids: selected });
+    setDownloadError(null);
+    setSearchParams(current => {
+      const next = new URLSearchParams(current);
+      next.set('date', scopeDate);
+      next.set('range', wholeWeek ? 'week' : 'day');
+      next.set('lotScope', selectionScope);
+      next.set('lots', selected.join(','));
+      return next;
+    }, { replace: true });
   };
   const download = async () => {
     if (!canExport) return;
@@ -77,8 +97,8 @@ export function MrxMultiCustomerPreparationWorkbench({ serviceDate }: MrxMultiCu
     try {
       await downloadAuthenticatedFile(mrxApi.getPreparationWorkbookExportUrl({
         ...(wholeWeek ? { weekStartDate: scopeDate } : { serviceDate: scopeDate }),
-        batchIds: activeSelectedBatchIds, layout: 'supplier-demand',
-      }), `nhu-cau-theo-ncc-${wholeWeek ? 'tuan' : 'ngay'}-${scopeDate}.xlsx`);
+        batchIds: activeSelectedBatchIds, layout: 'supplier-group-demand', isSupplemental: false,
+      }), `nhu-cau-theo-nhom-ncc-${wholeWeek ? 'tuan' : 'ngay'}-${scopeDate}.xlsx`, { showScopeErrors: true });
     } catch (cause) {
       setDownloadError(cause instanceof Error ? cause.message : 'Không thể tải Excel chuẩn bị. Vui lòng thử lại.');
     } finally { setDownloading(false); }

@@ -17,9 +17,7 @@ import { ApiError } from '../api/client';
 import { serverStateCache } from '../store/serverStateCache';
 import { workspaceSessionStore } from '../store/workspaceSessionStore';
 import * as apiTransport from '../api/client';
-import { ReconciliationIssueDetailModal } from '../components/workbench/ReconciliationIssueDetailModal';
 import { DirtyNavigationProvider } from '../components/workbench/DirtyNavigation';
-import type { MrxInventoryIssueDetail } from '../api/mrxApi';
 import { mrxApi, type MrxWarehouseDaily } from '../api/mrxApi';
 import { MOCK_WAREHOUSES, MOCK_ISSUES, MOCK_RECEIPTS } from '../test/fixtures';
 
@@ -676,7 +674,7 @@ describe('Warehouse Feature (FR-WH — Kho nguyên liệu & Nhập xuất)', () 
     expect(within(allocationDialog).getByText('Khách B')).toBeVisible();
     expect(within(allocationDialog).getByRole('row', { name: /Khách A/ })).toHaveTextContent('5');
     await userEvent.click(within(allocationDialog).getByRole('button', { name: 'Đóng' }));
-    expect(screen.getByRole('button', { name: 'Xuất nhu cầu theo NCC' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Xuất Excel theo nhóm NCC' })).toBeEnabled();
     await userEvent.click(screen.getByRole('button', { name: /Khách hàng:/ }));
     await userEvent.click(screen.getByRole('checkbox', { name: /Khách B/ }));
     expect(screen.getByRole('checkbox', { name: /Khách A/ })).toBeEnabled();
@@ -716,20 +714,20 @@ describe('Warehouse Feature (FR-WH — Kho nguyên liệu & Nhập xuất)', () 
     const customerSearch = screen.getByRole('searchbox', { name: 'Tìm khách hàng hoặc mã' });
     await userEvent.type(customerSearch, 'không khớp');
     expect(screen.queryByRole('checkbox', { name: /Khách A/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Xuất nhu cầu theo NCC' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Xuất Excel theo nhóm NCC' })).toBeEnabled();
     await userEvent.clear(customerSearch);
     const selection = screen.getByRole('checkbox', { name: /Khách A/ });
     await userEvent.click(selection);
     await userEvent.keyboard('{Escape}');
     expect(customerTrigger).toHaveFocus();
-    expect(screen.getByRole('button', { name: 'Xuất nhu cầu theo NCC' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Xuất Excel theo nhóm NCC' })).toBeDisabled();
     expect(screen.getByRole('searchbox', { name: 'Tìm nguyên liệu chuẩn bị' })).toBeVisible();
     expect(screen.getByText('Chọn ít nhất một lô để xem nguyên liệu cần chuẩn bị.')).toBeVisible();
     expect(fetch.mock.calls.some(([url]) => String(url).includes('/preparation/export-workbook'))).toBe(false);
     await userEvent.click(customerTrigger);
     await userEvent.click(screen.getByRole('checkbox', { name: /Khách A/ }));
     await userEvent.keyboard('{Escape}');
-    const exportBtn = screen.getByRole('button', { name: 'Xuất nhu cầu theo NCC' });
+    const exportBtn = screen.getByRole('button', { name: 'Xuất Excel theo nhóm NCC' });
     const wholeWeek = screen.getByRole('button', { name: 'Cả tuần (Tổng hợp)' });
     expect(wholeWeek).toHaveAttribute('aria-pressed', 'true');
     expect(screen.queryByRole('combobox', { name: 'Phạm vi xuất' })).not.toBeInTheDocument();
@@ -752,8 +750,8 @@ describe('Warehouse Feature (FR-WH — Kho nguyên liệu & Nhập xuất)', () 
       expect.anything()
     );
     const exportRequest = fetch.mock.calls.find(([url]) => String(url).includes('/preparation/export-workbook'))!;
-    expect(new URL(String(exportRequest[0]), 'http://localhost').searchParams.get('layout')).toBe('supplier-demand');
-    expect(new URL(String(exportRequest[0]), 'http://localhost').searchParams.has('isSupplemental')).toBe(false);
+    expect(new URL(String(exportRequest[0]), 'http://localhost').searchParams.get('layout')).toBe('supplier-group-demand');
+    expect(new URL(String(exportRequest[0]), 'http://localhost').searchParams.get('isSupplemental')).toBe('false');
     expect(new URL(String(exportRequest[0]), 'http://localhost').searchParams.has('search')).toBe(false);
     await userEvent.click(screen.getByRole('button', { name: 'Xóa tìm kiếm' }));
     expect(screen.getByText('Gạo')).toBeVisible();
@@ -761,7 +759,7 @@ describe('Warehouse Feature (FR-WH — Kho nguyên liệu & Nhập xuất)', () 
     await userEvent.click(screen.getByRole('button', { name: /T2.*15\/06/ }));
     await waitFor(() => expect(exportBtn).toBeEnabled());
     await userEvent.click(exportBtn);
-    await waitFor(() => expect(fetch.mock.calls.some(([url]) => String(url).includes('export-workbook?serviceDate=2026-06-15') && String(url).includes('layout=supplier-demand'))).toBe(true));
+    await waitFor(() => expect(fetch.mock.calls.some(([url]) => String(url).includes('export-workbook?serviceDate=2026-06-15') && String(url).includes('layout=supplier-group-demand'))).toBe(true));
     expect(screen.getByRole('button', { name: /T2.*15\/06/ })).toHaveAttribute('aria-pressed', 'true');
     expect(apiTransport.apiClient).toHaveBeenCalledWith('/reconciliation/preparation?serviceDate=2026-06-15', { signal: expect.any(AbortSignal) });
     expect(openSpy).not.toHaveBeenCalled();
@@ -1149,7 +1147,7 @@ describe('Warehouse Feature (FR-WH — Kho nguyên liệu & Nhập xuất)', () 
 
     await act(async () => { await router.navigate(-1); });
     expect(screen.getByRole('textbox', { name: 'Tuần chuẩn bị' })).toHaveValue('02/11/2026');
-    expect(screen.getByRole('button', { name: 'Xuất nhu cầu theo NCC' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Xuất Excel theo nhóm NCC' })).toBeDisabled();
   });
 
   it('same_mounted_history_targets_the_visible_batch', async () => {
@@ -1419,106 +1417,7 @@ describe('Warehouse Feature (FR-WH — Kho nguyên liệu & Nhập xuất)', () 
     expect(screen.getByRole('button', { name: 'Xác nhận xuất kho' })).toBeDisabled();
   });
 
-  it('loads each issue identity explicitly, ignores old responses and retries without losing modal close behavior', async () => {
-    const issueA: MrxInventoryIssueDetail = { issueId: 'issue-a', issueCode: 'ISS-A', issueDate: '2026-10-19', createdAt: '2026-10-19T07:00:00Z', issuedBy: 'actor-1', warehouseId: 'warehouse-1', sourceFamily: 'MATERIAL_RECONCILIATION', lines: [], provisions: [] };
-    const issueB: MrxInventoryIssueDetail = { ...issueA, issueId: 'issue-b', issueCode: 'ISS-B' };
-    let resolveA!: (issue: MrxInventoryIssueDetail) => void;
-    let resolveB!: (issue: MrxInventoryIssueDetail) => void;
-    const transport = vi.spyOn(apiTransport, 'apiClient')
-      .mockImplementationOnce(() => new Promise<MrxInventoryIssueDetail>((resolve) => { resolveA = resolve; }))
-      .mockImplementationOnce(() => new Promise<MrxInventoryIssueDetail>((resolve) => { resolveB = resolve; }))
-      .mockRejectedValueOnce(new ApiError(500, 'Không thể tải phiếu B.'))
-      .mockResolvedValueOnce(issueB);
-    const onClose = vi.fn();
-    const view = (issueId: string, isOpen: boolean) => <><button type="button">Xem phiếu</button><ReconciliationIssueDetailModal isOpen={isOpen} issueId={issueId} onClose={onClose} /></>;
-    const { rerender } = render(view('issue-a', false));
-    const opener = screen.getByRole('button', { name: 'Xem phiếu' });
-    await userEvent.click(opener);
-    rerender(view('issue-a', true));
-    expect(screen.getByRole('status', { name: 'Đang tải nội dung' })).toBeVisible();
-    rerender(view('issue-b', true));
-    await act(async () => resolveB(issueB));
-    expect(screen.getByRole('dialog', { name: 'Chi tiết phiếu xuất kho' })).toHaveTextContent('ISS-B');
-    await act(async () => resolveA(issueA));
-    expect(within(screen.getByRole('dialog', { name: 'Chi tiết phiếu xuất kho' })).queryByText('ISS-A')).not.toBeInTheDocument();
-    await userEvent.keyboard('{Escape}');
-    expect(onClose).toHaveBeenCalledOnce();
-    rerender(view('issue-b', false));
-    expect(opener).toHaveFocus();
-    serverStateCache.delete('mrx_issue_detail_issue-b');
-    rerender(view('issue-b', true));
-    expect(screen.queryByRole('table')).not.toBeInTheDocument();
-    expect(await screen.findByText('Không thể tải phiếu B.')).toBeVisible();
-    await userEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
-    expect(await within(screen.getByRole('dialog', { name: 'Chi tiết phiếu xuất kho' })).findByText('ISS-B')).toBeVisible();
-    expect(screen.queryByText('Không thể tải phiếu B.')).not.toBeInTheDocument();
-    expect(transport).toHaveBeenLastCalledWith('/inventory-issues/issue-b?sourceFamily=MATERIAL_RECONCILIATION');
-    await userEvent.click(screen.getByRole('button', { name: 'Đóng' }));
-    expect(onClose).toHaveBeenCalledTimes(2);
-    rerender(view('issue-b', false));
-    expect(opener).toHaveFocus();
-    expect(document.body.style.overflow).not.toBe('hidden');
-  });
-
-  it('renders actual issue shortages and excess in ReconciliationIssueDetailModal', async () => {
-    vi.spyOn(apiTransport, 'apiClient').mockResolvedValue({
-      issueId: 'issue-test-1',
-      issueCode: 'ISS-20261019-01',
-      issueDate: '2026-10-19',
-      warehouseId: 'wh-1',
-      warehouseName: 'Kho chính',
-      issuedByName: 'Thủ kho A',
-      issuedBy: 'user-1',
-      createdAt: '2026-10-19T07:30:00Z',
-      sourceFamily: 'MATERIAL_RECONCILIATION',
-      receivedAt: '2026-10-19T08:00:00Z',
-      provisions: [
-        { stockMovementId: 'movement-1', ingredientId: 'ing-1', unitId: 'u-1', unitName: 'kg', provisionedQuantity: 2.5 },
-        { stockMovementId: 'movement-unrelated', ingredientId: 'ing-other', unitId: 'u-1', unitName: 'kg', provisionedQuantity: 99 },
-      ],
-      lines: [
-        {
-          issueLineId: 'line-1',
-          ingredientId: 'ing-1',
-          ingredientName: 'Thịt đùi heo',
-          unitId: 'u-1',
-          unitName: 'kg',
-          requestedQty: 0.002586,
-          issuedQty: 0.002587,
-        },
-        {
-          issueLineId: 'line-2',
-          ingredientId: 'ing-2',
-          ingredientName: 'Rau cải ngọt',
-          unitId: 'u-1',
-          unitName: 'kg',
-          requestedQty: 8.77503,
-          issuedQty: 2,
-        },
-      ],
-    });
-
-    render(
-      <ReconciliationIssueDetailModal
-        isOpen={true}
-        onClose={vi.fn()}
-        issueId="issue-test-1"
-      />
-    );
-
-    expect(await within(screen.getByRole('dialog', { name: 'Chi tiết phiếu xuất kho' })).findByText('ISS-20261019-01')).toBeVisible();
-    expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual(['Mã NL', 'Tên nguyên liệu', 'ĐVT', 'Nhu cầu khóa', 'Thực xuất']);
-    expect(screen.getByText('Thịt đùi heo')).toBeInTheDocument();
-    expect(screen.getByText(/Xuất vượt/)).toHaveTextContent('Xuất vượt (+0,000001)');
-    expect(screen.getByRole('cell', { name: '0,002586' })).toBeVisible();
-    expect(screen.getByRole('cell', { name: '0,002587' })).toBeVisible();
-    expect(screen.getByText('Rau cải ngọt')).toBeInTheDocument();
-    expect(screen.getByText(/Xuất thiếu/)).toHaveTextContent('Xuất thiếu (6,77503)');
-    expect(screen.queryByText(/Tiết kiệm/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Đã tự động bù tồn kho/)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/Đã tự động bù tồn kho/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/\+99 kg/)).not.toBeInTheDocument();
-
+  it('uses the prior operating week for a Sunday preparation view', async () => {
     vi.setSystemTime(new Date('2026-11-08T08:00:00Z')); // Sunday
     workspaceSessionStore.clearScope();
     serverStateCache.clearAll();

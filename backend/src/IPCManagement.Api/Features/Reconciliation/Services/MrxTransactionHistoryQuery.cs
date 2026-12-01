@@ -43,13 +43,16 @@ internal sealed class MrxTransactionHistoryQuery(IpcManagementContext context)
         var (issueLines, returnLines) = FilterLines(batchId, fromDate, toDate);
         var baseQuery = Order(BuildBaseQuery(issueLines, returnLines));
         var buffer = new List<BaseRow>(250);
+        // MySQL disallows queries on the connection holding the streaming row reader.
+        await using var enrichmentContext = context.Database.IsMySql() ? MrxReportExportContext.Create(context) : null;
+        var enrichment = enrichmentContext is null ? this : new MrxTransactionHistoryQuery(enrichmentContext);
 
         await foreach (var row in baseQuery.AsAsyncEnumerable().WithCancellation(token))
         {
             buffer.Add(row);
             if (buffer.Count >= 250)
             {
-                foreach (var dto in await EnrichAndMapAsync(buffer, token))
+                foreach (var dto in await enrichment.EnrichAndMapAsync(buffer, token))
                 {
                     yield return dto;
                 }
@@ -59,7 +62,7 @@ internal sealed class MrxTransactionHistoryQuery(IpcManagementContext context)
 
         if (buffer.Count > 0)
         {
-            foreach (var dto in await EnrichAndMapAsync(buffer, token))
+            foreach (var dto in await enrichment.EnrichAndMapAsync(buffer, token))
             {
                 yield return dto;
             }
@@ -107,6 +110,8 @@ internal sealed class MrxTransactionHistoryQuery(IpcManagementContext context)
             BatchId = line.Issue.ReconciliationBatchId!,
             IngredientCode = line.Ingredient.IngredientCode,
             IngredientName = line.Ingredient.IngredientName,
+            MrxSupplierGroupCode = line.Ingredient.MrxSupplierGroupCode,
+            SourceIssueCode = line.Issue.IssueCode,
             UnitName = line.Unit.UnitName,
             Quantity = line.IssuedQty,
             ActorName = line.Issue.IssuedByNavigation.FullName,
@@ -123,6 +128,8 @@ internal sealed class MrxTransactionHistoryQuery(IpcManagementContext context)
             BatchId = line.Return.Issue.ReconciliationBatchId!,
             IngredientCode = line.Ingredient.IngredientCode,
             IngredientName = line.Ingredient.IngredientName,
+            MrxSupplierGroupCode = line.Ingredient.MrxSupplierGroupCode,
+            SourceIssueCode = line.Return.Issue.IssueCode,
             UnitName = line.Unit.UnitName,
             Quantity = line.Quantity,
             ActorName = line.Return.CreatedByNavigation.FullName,
@@ -272,7 +279,11 @@ internal sealed class MrxTransactionHistoryQuery(IpcManagementContext context)
                 row.Quantity,
                 row.ActorName ?? (row.IsReturn ? "Bếp" : "Thủ kho"),
                 row.CreatedAt,
-                reason));
+                reason)
+            {
+                CurrentMrxSupplierGroupLabel = MrxSupplierGroups.GetLabel(row.MrxSupplierGroupCode),
+                SourceIssueCode = row.IsReturn ? row.SourceIssueCode : null,
+            });
         }
 
         return result;
@@ -286,6 +297,8 @@ internal sealed class MrxTransactionHistoryQuery(IpcManagementContext context)
         public byte[] BatchId { get; init; } = [];
         public string IngredientCode { get; init; } = string.Empty;
         public string IngredientName { get; init; } = string.Empty;
+        public string? MrxSupplierGroupCode { get; init; }
+        public string SourceIssueCode { get; init; } = string.Empty;
         public string UnitName { get; init; } = string.Empty;
         public decimal Quantity { get; init; }
         public string? ActorName { get; init; }

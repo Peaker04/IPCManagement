@@ -173,7 +173,7 @@ export interface MrxPreparationWorkbookQuery {
   supplierName?: string;
   isSupplemental?: boolean;
   includeMenus?: boolean;
-  layout?: 'supplier-demand';
+  layout?: 'supplier-demand' | 'supplier-group-demand';
 }
 
 export type MrxEditScope = Schema['MrxEditScopeDto'];
@@ -213,6 +213,19 @@ export interface MrxSupplementalDemandPageQuery {
   pageSize?: number;
 }
 export type SetMrxDispositionRequest = Schema['SetReconciliationDispositionRequest'];
+
+function preparationWorkbookParams(query: MrxPreparationWorkbookQuery): URLSearchParams {
+  const params = new URLSearchParams();
+  if (query.serviceDate) params.set('serviceDate', query.serviceDate);
+  if (query.weekStartDate) params.set('weekStartDate', query.weekStartDate);
+  if (query.supplierName) params.set('supplierName', query.supplierName);
+  if (query.isSupplemental !== undefined) params.set('isSupplemental', String(query.isSupplemental));
+  if (query.layout) params.set('layout', query.layout);
+  if (query.includeMenus !== undefined) params.set('includeMenus', String(query.includeMenus));
+  query.customerIds?.forEach(id => params.append('customerIds', id));
+  query.batchIds?.forEach(id => params.append('batchIds', id));
+  return params;
+}
 
 function batchPath(batchId: string, suffix = ''): string {
   return `/reconciliation/batches/${encodeURIComponent(batchId)}${suffix}`;
@@ -377,8 +390,8 @@ export const mrxApi = {
     return apiClient<MrxIssuePage>(`/inventory-issues?${query}`, { signal });
   },
 
-  getIssueById: (issueId: string, sourceFamily = 'MATERIAL_RECONCILIATION') =>
-    apiClient<MrxInventoryIssueDetail>(`/inventory-issues/${encodeURIComponent(issueId)}?sourceFamily=${encodeURIComponent(sourceFamily)}`),
+  getIssueById: (issueId: string, sourceFamily = 'MATERIAL_RECONCILIATION', signal?: AbortSignal) =>
+    apiClient<MrxInventoryIssueDetail>(`/inventory-issues/${encodeURIComponent(issueId)}?sourceFamily=${encodeURIComponent(sourceFamily)}`, { signal }),
 
   createIssue: (request: CreateMrxIssueRequest) =>
     withMrxInvalidation(apiClient<MrxIssueCreated>('/inventory-issues', {
@@ -458,30 +471,11 @@ export const mrxApi = {
       body: JSON.stringify(request),
     })),
 
-  getPreparationWorkbook: (query: MrxPreparationWorkbookQuery) => {
-    const params = new URLSearchParams();
-    if (query.serviceDate) params.set('serviceDate', query.serviceDate);
-    if (query.weekStartDate) params.set('weekStartDate', query.weekStartDate);
-    if (query.supplierName) params.set('supplierName', query.supplierName);
-    if (query.isSupplemental !== undefined) params.set('isSupplemental', String(query.isSupplemental));
-    if (query.includeMenus !== undefined) params.set('includeMenus', String(query.includeMenus));
-    query.customerIds?.forEach((c) => params.append('customerIds', c));
-    query.batchIds?.forEach((b) => params.append('batchIds', b));
-    return apiClient<MrxPreparationWorkbook>(`/reconciliation/preparation/workbook-preview?${params}`);
-  },
+  getPreparationWorkbook: (query: MrxPreparationWorkbookQuery) =>
+    apiClient<MrxPreparationWorkbook>(`/reconciliation/preparation/workbook-preview?${preparationWorkbookParams(query)}`),
 
-  getPreparationWorkbookExportUrl: (query: MrxPreparationWorkbookQuery) => {
-    const params = new URLSearchParams();
-    if (query.serviceDate) params.set('serviceDate', query.serviceDate);
-    if (query.weekStartDate) params.set('weekStartDate', query.weekStartDate);
-    if (query.supplierName) params.set('supplierName', query.supplierName);
-    if (query.isSupplemental !== undefined) params.set('isSupplemental', String(query.isSupplemental));
-    if (query.layout) params.set('layout', query.layout);
-    if (query.includeMenus !== undefined) params.set('includeMenus', String(query.includeMenus));
-    query.customerIds?.forEach((c) => params.append('customerIds', c));
-    query.batchIds?.forEach((b) => params.append('batchIds', b));
-    return `/api/reconciliation/preparation/export-workbook?${params}`;
-  },
+  getPreparationWorkbookExportUrl: (query: MrxPreparationWorkbookQuery) =>
+    `/api/reconciliation/preparation/export-workbook?${preparationWorkbookParams(query)}`,
 
   getOperationalSummary: (filters: { customerId?: string; weekFrom?: string; weekTo?: string; queuePage?: number; queuePageSize?: number } = {}, signal?: AbortSignal) => {
     const query = new URLSearchParams();

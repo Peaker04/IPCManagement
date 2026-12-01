@@ -230,7 +230,7 @@ test('@MRX-UiAcceptance responsive controls across four stations', async ({admin
     return url.pathname.endsWith('/api/reconciliation/reports/source-changes')
       && url.searchParams.get('batchId') === batchId && response.request().method() === 'GET';
   }, { timeout: 15_000 });
-  await managerPage.getByRole('button', { name: /Nguồn & BOM/ }).click();
+  await managerPage.getByRole('tab', { name: /Nguồn & BOM/ }).click();
   expect((await sourceChangesResponse).status()).toBe(200);
   await expect(managerPage.getByRole('searchbox', { name: 'Tìm trong lịch sử nguồn và BOM', exact: true })).toBeVisible();
   const row = thukhoPage.getByRole('row').filter({has:thukhoPage.getByRole('textbox',{name:/Số lượng thực xuất/})}).first();

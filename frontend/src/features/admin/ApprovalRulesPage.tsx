@@ -3,7 +3,7 @@ import { WorkspaceHeader } from '../../components/workbench/WorkspaceHeader';
 import { TelemetrySubbar } from '../../components/workbench/TelemetrySubbar';
 import { DataGrid, type ColumnDef } from '../../components/workbench/DataGrid';
 import { StateBoundary } from '../../components/workbench/StateBoundary';
-import { Button } from '../../components/ui/button';
+import { Button, RefreshButton } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
 import { Num } from '../../components/ui/num';
 import { IdentifierText } from '../../components/ui/identifier-text';
@@ -43,7 +43,7 @@ export function ApprovalRulesPage() {
   ];
 
   return <div className="flex-1 min-h-0 flex flex-col h-full bg-white select-text">
-    <WorkspaceHeader title="Thiết lập quy trình duyệt" breadcrumb="Hệ thống · Quy trình phê duyệt" contextSelectors={<Badge variant="neutral" size="default" className="h-9 px-3">{rules.length} quy tắc phê duyệt hiệu lực</Badge>} actions={<Button variant="outline" size="default" onClick={loadData}>Làm mới</Button>} />
+    <WorkspaceHeader title="Thiết lập quy trình duyệt" breadcrumb="Hệ thống · Quy trình phê duyệt" contextSelectors={<Badge variant="neutral" size="default" className="h-9 px-3">{rules.length} quy tắc phê duyệt hiệu lực</Badge>} actions={<RefreshButton loading={query.stateProps.isFetching} onClick={loadData} />} />
     <TelemetrySubbar leftControls={<Tabs items={tabs} activeId={activeType} onChange={setActiveType} size="sm" />} telemetryPills={<span className="text-slate-500 tabular-nums"><strong className="inline-block min-w-[2ch] text-right font-mono text-slate-900">{filteredRules.length}</strong> quy tắc trong phạm vi</span>} />
     <StateBoundary
       {...query.stateProps}

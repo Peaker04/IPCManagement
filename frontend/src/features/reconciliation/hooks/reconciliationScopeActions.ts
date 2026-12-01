@@ -7,6 +7,20 @@ import { isServiceDate, weekStartFor } from '../../../utils/dates';
 import type { CustomerOption } from '../../../types';
 import type { LineStatusFilter } from '../ReconciliationLinesFilterToolbar';
 
+import { ApiError } from '../../../api/client';
+
+export function belongsToCustomer(batch: { customerCode?: string; customerId?: string } | null, customer: string) {
+  return !customer || Boolean(batch && (batch.customerCode === customer || batch.customerId === customer));
+}
+
+export function classifyReconciliationScopeError(scopeError: Error | null | undefined) {
+  const isForbidden = scopeError instanceof ApiError && scopeError.status === 403;
+  const isModeConflict = scopeError instanceof ApiError && scopeError.status === 409 && (scopeError.message.includes('chế độ') || scopeError.message.includes('Đối chiếu') || scopeError.message.includes('MRX') || scopeError.message.includes('DEFAULT'));
+  const isConflict = scopeError instanceof ApiError && scopeError.status === 409 && !isModeConflict;
+  const displayedError = isForbidden || isConflict || isModeConflict ? null : scopeError;
+  return { isForbidden, isModeConflict, isConflict, displayedError };
+}
+
 type Setter<T> = Dispatch<SetStateAction<T>>;
 
 interface ScopeActionDeps {
@@ -28,7 +42,7 @@ interface ScopeActionDeps {
   setHasBatchesLoaded: Setter<boolean>;
   setIsLoading: Setter<boolean>;
   setIsFetching: Setter<boolean>;
-  setBatchId: (id: string) => void;
+  setBatchId: (id: string, customer?: string) => void;
   setServiceDate: (date: string) => void;
   setData: Setter<ReconciliationBatchSummary | null>;
   setLoadedScope: Setter<string>;
@@ -43,7 +57,9 @@ export function useReconciliationScopeActions({
   setLineStatusFilter, setCustomerCode, setBatches, setHasBatchesLoaded, setIsLoading,
   setIsFetching, setBatchId, setServiceDate, setData, setLoadedScope, setSearchParams,
   setSelectedWeek, setSelectedMonth,
-}: ScopeActionDeps) {  const handleSelectCustomer = (nextCode: string) => {
+}: ScopeActionDeps) {
+  const handleSelectCustomer = (nextCode: string) => {
+    if (nextCode === customerCode) return;
     const c = customers.find((item) => item.customerCode === nextCode);
     clearExplicitBatchId();
     setHasUserSwitchedScope(true);
@@ -73,7 +89,7 @@ export function useReconciliationScopeActions({
       setHasBatchesLoaded(true);
       setIsLoading(false);
       setIsFetching(false);
-      setBatchId(warmBatchId);
+      setBatchId(warmBatchId, nextCode);
       setServiceDate(resolvedWarmDate);
       setData(warmSummary);
       setLoadedScope(resolvedWarmKey);
@@ -98,9 +114,13 @@ export function useReconciliationScopeActions({
       return;
     }
 
+    setBatches(warmBatches ?? []);
+    setData(null);
+    setLoadedScope('');
     setHasBatchesLoaded(false);
+    setIsFetching(false);
     setIsLoading(activeReportTab === 'lines');
-    setBatchId('');
+    setBatchId('', nextCode);
     if (c) {
       workspaceSessionStore.setScope({
         customerCode: nextCode,

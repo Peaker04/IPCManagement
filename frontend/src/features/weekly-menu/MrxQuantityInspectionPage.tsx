@@ -7,8 +7,8 @@ import { StateBoundary } from '../../components/workbench/StateBoundary';
 import { DataGrid, type ColumnDef } from '../../components/workbench/DataGrid';
 import { PaginationBar } from '../../components/workbench/PaginationBar';
 import { SplitView } from '../../components/workbench/SplitView';
-import { Button } from '../../components/ui/button';
-import { Input } from '../../components/ui/input';
+import { Button, RefreshButton } from '../../components/ui/button';
+import { SearchInput } from '../../components/ui/input';
 import { Select } from '../../components/ui/select';
 import { VietnameseDateInput } from '../../components/ui/vietnamese-date-input';
 import { IdentifierText } from '../../components/ui/identifier-text';
@@ -18,6 +18,7 @@ import { getMrxShiftLabel, getMrxDishSlotLabel } from '../../constants/mrxConsta
 import type { SkeletonGeometry } from '../../components/workbench/WorkbenchSkeleton';
 import { isWeekStartDate, toVietnameseDate } from '../../utils/dates';
 import { useMrxQuantityInspection } from './hooks/useMrxQuantityInspection';
+import { useUrlSearchDraft } from '../../hooks/useUrlSearchDraft';
 import { MrxShiftDishesModal } from './MrxShiftDishesModal';
 import type { PlanSummaryItem } from './mrxBatchPreviewTypes';
 
@@ -79,8 +80,6 @@ export function MrxQuantityInspectionPage({ view }: { view: 'materials' | 'plans
   const pageNumber = Math.max(1, Math.trunc(Number(params.get('page')) || 1));
   const pageSize = Math.min(100, Math.max(1, Math.trunc(Number(params.get('pageSize')) || 50)));
   const searchKeyword = params.get('q') ?? '';
-  const [searchDraft, setSearchDraft] = useState<{ base: string; value: string }>({ base: searchKeyword, value: searchKeyword });
-  const searchInput = searchDraft.base === searchKeyword ? searchDraft.value : searchKeyword;
   const workspace = useMrxQuantityInspection({ customerId, weekStartDate, view, pageNumber, pageSize, searchKeyword });
   const [revisionNotice, setRevisionNotice] = useState(false);
   const fingerprint = useRef<{ scope: string; value: string } | null>(null);
@@ -94,13 +93,8 @@ export function MrxQuantityInspectionPage({ view }: { view: 'materials' | 'plans
     for (const [key, value] of Object.entries(values)) { if (value) next.set(key, value); else next.delete(key); }
     return next;
   }, { replace }), [setParams]);
-  useEffect(() => {
-    if (searchInput === searchKeyword) return;
-    const timer = setTimeout(() => {
-      update({ q: searchInput }, true);
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [searchInput, searchKeyword, update]);
+  const commitSearch = useCallback((value: string) => update({ q: value }, true), [update]);
+  const [searchInput, setSearchInput] = useUrlSearchDraft(searchKeyword, commitSearch);
   useEffect(() => {
     if (!result || workspace.stateProps.isPreviousData) return;
     const prev = fingerprint.current;
@@ -123,22 +117,22 @@ export function MrxQuantityInspectionPage({ view }: { view: 'materials' | 'plans
     <WorkspaceHeader title={title} breadcrumb="Thực đơn tuần · MRX" responsive
       contextSelectors={<><div className="w-full sm:w-72 shrink-0"><Select aria-label="Chọn khách hàng MRX" value={customerId} onChange={event => update({ customerId: event.target.value })} options={[{ value: '', label: 'Chọn khách hàng' }, ...(workspace.customers.data ?? []).map(customer => ({ value: customer.customerId, label: `${customer.customerCode} - ${customer.customerName}` }))]} /></div>
         <VietnameseDateInput className="w-40" aria-label="Tuần MRX bắt đầu" value={weekStartDate} onChange={value => update({ weekStartDate: value })} isDateAllowed={isWeekStartDate} validationMessage="Ngày bắt đầu tuần phải là Thứ Hai." /></>}
-      actions={<Button variant="outline" onClick={() => void workspace.refresh()} disabled={workspace.stateProps.isFetching}>Làm mới</Button>} />
-    <div className="min-h-11 flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-1.5 border-b border-slate-200 bg-slate-50/80 text-xs shrink-0">
-      <div role="status" aria-label="Nguồn định lượng" className="text-slate-600">
+      actions={<RefreshButton loading={workspace.stateProps.isFetching} onClick={() => void workspace.refresh()} />} />
+    <div className="mrx-inspection-toolbar min-h-11 flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-1.5 border-b border-slate-200 bg-slate-50/80 text-xs shrink-0">
+      <div role="status" aria-label="Nguồn định lượng" className="mrx-inspection-scope-label text-slate-600">
         Nguồn dự kiến{workspace.source?.menuVersionNo != null && <>: <strong className="font-mono tabular-nums">v<Num value={workspace.source.menuVersionNo} /></strong></>}
         {workspace.stateProps.isPreviousData && ' · Bản trước'}
       </div>
       <Link className="inline-flex h-8 items-center rounded border border-slate-300 px-3 font-medium text-slate-700 underline-offset-2 hover:bg-slate-50 hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-400" to={`/weekly-menu?${preparationParams}`}>Chuẩn bị lô đối soát</Link>
-      <Input aria-label={view === 'materials' ? 'Tìm nguyên liệu' : 'Tìm kế hoạch, thực đơn hoặc món'} placeholder={view === 'materials' ? 'Tìm tên, mã nguyên liệu…' : 'Tìm kế hoạch, thực đơn hoặc món…'} value={searchInput} disabled={!canSearch} onChange={event => setSearchDraft({ base: searchKeyword, value: event.target.value })} className="w-full sm:w-72 sm:ml-auto" />
+      <SearchInput aria-label={view === 'materials' ? 'Tìm nguyên liệu' : 'Tìm kế hoạch, thực đơn hoặc món'} placeholder={view === 'materials' ? 'Tìm tên, mã nguyên liệu…' : 'Tìm kế hoạch, thực đơn hoặc món…'} value={searchInput} disabled={!canSearch} onValueChange={setSearchInput} className="w-full sm:w-72 sm:ml-auto" />
     </div>
-    {revisionNotice && <InlineBanner variant="info" title="Nguồn đã thay đổi. Danh sách được nạp lại từ phiên bản hiện hành." />}
     <StateBoundary {...workspace.stateProps} recoverableNoticePlacement="bottom" notFoundAsEmpty={false} loadingGeometry={loadingGeometry} error={workspace.customers.stateProps.error ?? workspace.stateProps.error}
       onRetry={() => void (workspace.customers.stateProps.error ? workspace.customers.refetch(true) : workspace.retry())}>
       {result && <div className="flex-1 min-h-0 flex flex-col">
         {result.view === 'materials' ? <MaterialsTable rows={result.data.page.items} /> : <PlansTable rows={result.data.page.items} />}
       </div>}
     </StateBoundary>
+    {revisionNotice && <InlineBanner variant="info" title="Nguồn đã thay đổi. Danh sách được nạp lại từ phiên bản hiện hành." />}
     <PaginationBar label={title} page={pageNumber} pageSize={pageSize} totalCount={result?.data.page.totalCount} totalPages={result?.data.page.totalPages}
       retainButtonFocus
       hasPrev={pageNumber > 1} hasNext={Boolean(confirmedPage?.hasNext)} pending={workspace.stateProps.isLoading || workspace.stateProps.isFetching}

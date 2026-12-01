@@ -1,6 +1,7 @@
 import React from 'react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
+import { useSearchComposition } from '../../hooks/useSearchComposition';
 
 export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   error?: boolean;
@@ -47,3 +48,20 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
   }
 );
 Input.displayName = 'Input';
+
+interface SearchInputProps extends Omit<InputProps, 'value' | 'defaultValue' | 'onInput' | 'onChange' | 'onCompositionStart' | 'onCompositionEnd'> {
+  value: string;
+  onValueChange: (value: string) => void;
+}
+
+export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
+  ({ value, onValueChange, onKeyDown, ...props }, ref) => {
+    const { inputRef, inputProps, isComposingKey } = useSearchComposition(value, onValueChange);
+    React.useImperativeHandle(ref, () => inputRef.current!, [inputRef]);
+    return <Input ref={inputRef} {...props} {...inputProps} onKeyDown={event => {
+      if (isComposingKey(event)) event.stopPropagation();
+      else onKeyDown?.(event);
+    }} />;
+  }
+);
+SearchInput.displayName = 'SearchInput';

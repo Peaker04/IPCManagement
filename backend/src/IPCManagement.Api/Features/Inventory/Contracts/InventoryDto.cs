@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using IPCManagement.Api.Shared.Contracts;
+using System.Text.Json.Serialization;
 
 namespace IPCManagement.Api.Features.Inventory.Contracts;
 
@@ -31,6 +32,8 @@ public class InventoryReceiptDto
 
 public class InventoryReceiptLineDto
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CurrentMrxSupplierGroupLabel { get; set; }
     public string   ReceiptLineId  { get; set; } = string.Empty;
     public string   IngredientId   { get; set; } = string.Empty;
     public string?  IngredientName { get; set; }
@@ -184,6 +187,8 @@ public static class InventoryIssueSourceFamilies
 
 public class InventoryIssueLineDto
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CurrentMrxSupplierGroupLabel { get; set; }
     public string   IssueLineId    { get; set; } = string.Empty;
     public string?  MaterialRequestLineId { get; set; }
     public string?  ReconciliationBatchLineId { get; set; }

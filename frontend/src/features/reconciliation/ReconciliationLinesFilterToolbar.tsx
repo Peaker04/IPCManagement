@@ -2,7 +2,7 @@ import { useId, useRef, type ReactNode } from 'react';
 import { Search, X } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import { Num } from '../../components/ui/num';
-import { Input } from '../../components/ui/input';
+import { SearchInput } from '../../components/ui/input';
 
 export type LineStatusFilter = 'ALL' | 'NEEDS_REVIEW' | 'DISPOSED' | 'MATCHED';
 
@@ -54,9 +54,9 @@ export function ReconciliationLinesFilterToolbar({
       {isSearchOpen ? <div id={`${scopeId}-search`} className="reconciliation-search-controls" onKeyDown={event => {
         if (event.key === 'Escape') { event.stopPropagation(); closeSearch(); }
       }}>
-        <Input ref={searchInput} id={scopeId} autoFocus aria-label="Tìm kiếm nguyên liệu đối soát" aria-describedby={`${scopeId}-help`}
+        <SearchInput ref={searchInput} id={scopeId} autoFocus aria-label="Tìm kiếm nguyên liệu đối soát" aria-describedby={`${scopeId}-help`}
           placeholder="Tên hoặc mã không dấu..." value={searchTerm}
-          onChange={event => onSearchChange(event.target.value)} className="h-8 min-w-0 text-xs" />
+          onValueChange={onSearchChange} className="h-8 min-w-0 text-xs" />
         <Button variant="outline" className="h-8 text-xs shrink-0" aria-label="Xóa bộ lọc đối soát" disabled={!searchTerm && statusFilter === 'ALL'} onClick={() => { onClear(); searchInput.current?.focus(); }}>Xóa</Button>
         <Button variant="outline" size="icon" className="h-8 w-8" aria-label="Đóng tìm kiếm nguyên liệu" onClick={closeSearch}><X size={16} /></Button>
       </div> : dayNavigation}

@@ -18,6 +18,7 @@ export interface PagedQueryParams {
 
 export interface IngredientItem {
   preparationGroupCode?: string;
+  mrxSupplierGroup?: MrxSupplierGroup;
   ingredientId: string;
   ingredientCode: string;
   ingredientName: string;
@@ -28,6 +29,19 @@ export interface IngredientItem {
   referencePrice: number;
   isFreshDaily?: boolean;
   isActive: boolean;
+}
+
+export interface MrxSupplierGroup {
+  code: string | null;
+  label: string;
+}
+
+export interface MrxSupplierGroupChange {
+  auditId: string;
+  changedAt: string;
+  changedByName: string;
+  previousGroupLabel: string;
+  newGroupLabel: string;
 }
 
 export interface UnitItem {
@@ -74,6 +88,7 @@ export interface ApprovalRuleItem {
 
 export interface RawIngredient {
   preparationGroupCode?: string;
+  mrxSupplierGroup?: MrxSupplierGroup;
   ingredientId: string;
   ingredientCode: string;
   ingredientName: string;
@@ -114,7 +129,20 @@ export const adminApi = {
     return apiClient<IngredientItem>('/ingredients', { method: 'POST', body: JSON.stringify(input) });
   },
   getIngredient(id: string): Promise<IngredientItem> {
-    return apiClient<IngredientItem>(`/ingredients/${encodeURIComponent(id)}`);
+    return apiClient<IngredientItem>(`/ingredients/${encodeURIComponent(id)}`, { cache: 'no-store' });
+  },
+  getMrxSupplierGroups(signal?: AbortSignal): Promise<MrxSupplierGroup[]> {
+    return apiClient<MrxSupplierGroup[]>('/ingredients/mrx-supplier-groups', { signal });
+  },
+  getMrxSupplierGroupHistory(id: string, pageNumber: number, signal?: AbortSignal): Promise<PagedResult<MrxSupplierGroupChange>> {
+    const query = buildPagedQuery({ pageNumber, pageSize: 5 });
+    return apiClient<PagedResult<MrxSupplierGroupChange>>(`/ingredients/${encodeURIComponent(id)}/mrx-supplier-group/history${query}`, { cache: 'no-store', signal });
+  },
+  updateMrxSupplierGroup(id: string, input: { expectedCode: string | null; code: string | null }): Promise<MrxSupplierGroup> {
+    return apiClient<MrxSupplierGroup>(`/ingredients/${encodeURIComponent(id)}/mrx-supplier-group`, {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    });
   },
   updateIngredient(id: string, input: UpdateIngredientInput): Promise<IngredientItem> {
     return apiClient<IngredientItem>(`/ingredients/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(input) });
@@ -138,6 +166,7 @@ export const adminApi = {
           ingredientCode: i.ingredientCode,
           ingredientName: i.ingredientName,
           preparationGroupCode: i.preparationGroupCode,
+          mrxSupplierGroup: i.mrxSupplierGroup,
           unitId: i.unitId,
           unitName: i.unitName || '—',
           warehouseId: i.warehouseId,
@@ -168,7 +197,8 @@ export const adminApi = {
         ingredientId: i.ingredientId,
         ingredientCode: i.ingredientCode,
         ingredientName: i.ingredientName,
-          preparationGroupCode: i.preparationGroupCode,
+        preparationGroupCode: i.preparationGroupCode,
+        mrxSupplierGroup: i.mrxSupplierGroup,
         unitId: i.unitId,
         unitName: i.unitName || '—',
         warehouseId: i.warehouseId,

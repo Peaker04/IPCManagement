@@ -87,16 +87,21 @@ describe('Dashboard Feature (FR-DASH — Bàn điều hành hôm nay)', () => {
   it('cancels the previous KPI read and keeps the newest refresh result', async () => {
     let previousSignal: AbortSignal | undefined;
     let resolvePrevious!: (data: typeof MOCK_DASHBOARD_DATA) => void;
+    let resolveRefresh!: (data: typeof MOCK_DASHBOARD_DATA) => void;
     const fetchDashboard = vi.spyOn(dashboardApi, 'getDashboardData').mockImplementationOnce((options) => {
       previousSignal = options?.signal;
       return new Promise((resolve) => { resolvePrevious = resolve; });
-    });
+    }).mockImplementationOnce(() => new Promise(resolve => { resolveRefresh = resolve; }));
 
     renderDashboard();
     await waitFor(() => expect(fetchDashboard).toHaveBeenCalledTimes(1));
     await userEvent.click(screen.getByRole('button', { name: 'Làm mới' }));
 
     expect(previousSignal?.aborted).toBe(true);
+    const refresh = screen.getByRole('button', { name: 'Làm mới' });
+    expect(refresh).toBeDisabled();
+    expect(refresh).toHaveAttribute('aria-busy', 'true');
+    await act(async () => resolveRefresh(MOCK_DASHBOARD_DATA));
     expect(await screen.findByText('Suất ăn theo KHSX')).toBeVisible();
     await act(async () => resolvePrevious({ ...MOCK_DASHBOARD_DATA, metrics: [] }));
     expect(screen.getByText('Suất ăn theo KHSX')).toBeVisible();

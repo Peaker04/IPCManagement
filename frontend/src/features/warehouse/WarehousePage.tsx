@@ -6,7 +6,7 @@ import { TelemetrySubbar } from '../../components/workbench/TelemetrySubbar';
 import { DataGrid, type ColumnDef } from '../../components/workbench/DataGrid';
 import { StateBoundary } from '../../components/workbench/StateBoundary';
 import { Select } from '../../components/ui/select';
-import { Button } from '../../components/ui/button';
+import { Button, RefreshButton } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
 import { IdentifierText } from '../../components/ui/identifier-text';
 import { Modal } from '../../components/ui/modal';
@@ -293,15 +293,7 @@ function DefaultWarehousePage() {
           </>
         }
         actions={
-          <Button
-            variant="outline"
-            size="default"
-            onClick={loadData}
-            disabled={activeView !== 'stock' && (isLoading || isFetching)}
-            className="h-9 text-sm font-medium"
-          >
-            Làm mới
-          </Button>
+          <RefreshButton loading={activeView === 'stock' ? catalog.stateProps.isFetching : isFetching || catalog.stateProps.isFetching} onClick={loadData} />
         }
       />
 

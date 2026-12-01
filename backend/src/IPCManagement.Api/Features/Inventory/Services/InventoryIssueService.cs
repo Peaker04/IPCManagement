@@ -91,7 +91,8 @@ public class InventoryIssueService : IInventoryIssueService
             ? await _issueRepository.GetByIdWithLinesAsync(bytes, sourceFamily)
             : await _issueRepository.GetByCodeWithLinesAsync(id, sourceFamily);
         if (issue is null) return null;
-        var result = InventoryMapper.MapIssue(issue, includeLines: true);
+        var result = InventoryMapper.MapIssue(issue, includeLines: true,
+            includeMrxGroup: string.Equals(sourceFamily, InventoryIssueSourceFamilies.MaterialReconciliation, StringComparison.OrdinalIgnoreCase));
         if (issue.ReconciliationBatchId is not null && _context is not null)
             result.Provisions = (await new MrxIssueProvisionQuery(_context).GetDtosByIssueIdAsync(issue.IssueId)).ToList();
         return result;

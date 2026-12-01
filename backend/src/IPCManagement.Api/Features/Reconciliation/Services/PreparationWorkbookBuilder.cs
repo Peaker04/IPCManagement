@@ -59,7 +59,52 @@ public static class PreparationWorkbookBuilder
         foreach (var merge in merges) xml.Append($"<mergeCell ref=\"{merge}\"/>");
         return xml.Append("</mergeCells>" + PrintSettings + "</worksheet>").ToString();
     }
-    public static byte[] BuildXlsx(ReconciliationPreparationWorkbookDto workbook, bool includeMenus = false, bool supplierDemand = false)
+    private const string GroupDemandSheetName = "Nhu cầu theo nhóm NCC";
+
+    private static string BuildSupplierGroupDemandSheet(ReconciliationPreparationWorkbookDto workbook)
+    {
+        var headers = new List<string> { "Mã nguyên liệu", "Nguyên liệu", "ĐVT" };
+        headers.AddRange(workbook.CustomerColumns);
+        headers.Add("Tổng nhu cầu");
+        var last = GetColumnLetter(headers.Count - 1);
+        var numericColumns = Enumerable.Range(3, headers.Count - 3).ToHashSet();
+        var xml = new StringBuilder("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0"><pane xSplit="2" ySplit="4" topLeftCell="C5" activePane="bottomRight" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="1" width="20" customWidth="1"/><col min="2" max="2" width="38" customWidth="1"/><col min="3" max="3" width="13" customWidth="1"/>""");
+        var lastCustomerColumn = headers.Count - 1;
+        if (lastCustomerColumn >= 4)
+            xml.Append($"<col min=\"4\" max=\"{lastCustomerColumn}\" width=\"22\" customWidth=\"1\" hidden=\"1\"/>");
+        xml.Append($"<col min=\"{headers.Count}\" max=\"{headers.Count}\" width=\"22\" customWidth=\"1\"/></cols><sheetData>");
+        AppendXlsxRow(xml, 1, ["NHU CẦU THEO NHÓM NCC"], true);
+        AppendXlsxRow(xml, 2, [ScopeLabel(workbook)], false);
+        var lotCount = workbook.DetailRows.Select(row => row.BatchId).Distinct(StringComparer.Ordinal).Count();
+        AppendXlsxRow(xml, 3, [$"Số lô có nhu cầu: {lotCount}"], false);
+        AppendXlsxRow(xml, 4, headers, true, height: 32);
+        var rowNumber = 5;
+        var merges = new List<string> { $"A1:{last}1", $"A2:{last}2", $"A3:{last}3" };
+        foreach (var group in workbook.SummaryRows.GroupBy(row => row.MrxSupplierGroup))
+        {
+            merges.Add($"A{rowNumber}:{last}{rowNumber}");
+            AppendXlsxRow(xml, rowNumber++, [group.Key!.Label], true);
+            if (group.Key.Code is null)
+            {
+                merges.Add($"A{rowNumber}:{last}{rowNumber}");
+                AppendXlsxRow(xml, rowNumber++, ["Danh mục chưa có nhóm NCC hợp lệ cho các nguyên liệu dưới đây."], false);
+            }
+            foreach (var row in group)
+            {
+                var values = new List<string> { row.IngredientCode, row.IngredientName, row.CanonicalUnitName };
+                values.AddRange(workbook.CustomerColumnDefinitions.Select(customer => Number(row.CustomerQuantities[customer.CustomerId])));
+                values.Add(Number(row.TotalQuantity));
+                AppendXlsxRow(xml, rowNumber++, values, false, numericColumns, wrap: true,
+                    height: WrappedHeight(row.IngredientName, 32));
+            }
+        }
+        xml.Append($"</sheetData><mergeCells count=\"{merges.Count}\">");
+        foreach (var merge in merges) xml.Append($"<mergeCell ref=\"{merge}\"/>");
+        return xml.Append("</mergeCells>" + PrintSettings + "</worksheet>").ToString();
+    }
+
+    public static byte[] BuildXlsx(ReconciliationPreparationWorkbookDto workbook, bool includeMenus = false,
+        bool supplierDemand = false, bool supplierGroupDemand = false)
     {
         var customerIds = workbook.CustomerColumnDefinitions.Select(customer => customer.CustomerId).ToHashSet(StringComparer.Ordinal);
         if (customerIds.Count != workbook.CustomerColumnDefinitions.Count || customerIds.Any(string.IsNullOrWhiteSpace)
@@ -67,13 +112,15 @@ public static class PreparationWorkbookBuilder
             || workbook.SummaryRows.Any(row => row.CustomerQuantities.Count != customerIds.Count || row.CustomerQuantities.Keys.Any(key => !customerIds.Contains(key)))
             || workbook.MenuRows.Any(row => !customerIds.Contains(row.CustomerId)))
             throw new InvalidOperationException("Thiếu hoặc không khớp định danh khách hàng trong bảng chuẩn bị.");
-        var includesMenus = !supplierDemand && (includeMenus || workbook.MenuRows.Count > 0);
-        var secondSheetType = supplierDemand ? "" : """<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>""";
-        var secondSheet = supplierDemand ? "" : """<sheet name="Chi tiết phân bổ" sheetId="2" r:id="rId2"/>""";
-        var secondSheetLink = supplierDemand ? "" : """<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>""";
+        var demand = supplierDemand || supplierGroupDemand;
+        var includesMenus = !demand && (includeMenus || workbook.MenuRows.Count > 0);
+        var secondSheetType = demand ? "" : """<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>""";
+        var secondSheet = demand ? "" : """<sheet name="Chi tiết phân bổ" sheetId="2" r:id="rId2"/>""";
+        var secondSheetLink = demand ? "" : """<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>""";
         if (includesMenus) secondSheet = secondSheet.Replace("Chi tiết phân bổ", "Thực đơn cho bếp");
-        var firstSheetName = supplierDemand ? "Nhu cầu theo NCC" : includesMenus ? "Nhu cầu nguyên liệu" : "Chuẩn bị nguyên liệu";
-        var titles = supplierDemand ? "<definedNames><definedName name=\"_xlnm.Print_Titles\" localSheetId=\"0\">'Nhu cầu theo NCC'!$1:$4</definedName></definedNames>" : includesMenus
+        var firstSheetName = supplierGroupDemand ? GroupDemandSheetName
+            : supplierDemand ? "Nhu cầu theo NCC" : includesMenus ? "Nhu cầu nguyên liệu" : "Chuẩn bị nguyên liệu";
+        var titles = demand ? $"<definedNames><definedName name=\"_xlnm.Print_Titles\" localSheetId=\"0\">'{firstSheetName}'!$1:$4</definedName></definedNames>" : includesMenus
             ? "<definedNames><definedName name=\"_xlnm.Print_Titles\" localSheetId=\"0\">'Nhu cầu nguyên liệu'!$1:$4</definedName><definedName name=\"_xlnm.Print_Titles\" localSheetId=\"1\">'Thực đơn cho bếp'!$1:$3</definedName></definedNames>"
             : "<definedNames><definedName name=\"_xlnm.Print_Titles\" localSheetId=\"0\">'Chuẩn bị nguyên liệu'!$1:$1</definedName><definedName name=\"_xlnm.Print_Titles\" localSheetId=\"1\">'Chi tiết phân bổ'!$1:$1</definedName></definedNames>";
         using var output = new MemoryStream();
@@ -83,9 +130,11 @@ public static class PreparationWorkbookBuilder
             WriteEntry(archive, "_rels/.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>""");
             WriteEntry(archive, "xl/workbook.xml", $"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="{firstSheetName}" sheetId="1" r:id="rId1"/>{secondSheet}</sheets>{titles}</workbook>""");
             WriteEntry(archive, "xl/_rels/workbook.xml.rels", $"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>{secondSheetLink}<Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>""");
-            WriteEntry(archive, "xl/styles.xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.######"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Aptos"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Aptos"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1F4E78"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"><alignment horizontal="right"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf><xf numFmtId="1" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs></styleSheet>""");
-            WriteEntry(archive, "xl/worksheets/sheet1.xml", supplierDemand || includesMenus ? BuildPreparationSheet(workbook, supplierDemand) : BuildSummarySheet(workbook));
-            if (!supplierDemand)
+            WriteEntry(archive, "xl/styles.xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.######"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Aptos"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Aptos"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1F4E78"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="6"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"><alignment horizontal="right"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf><xf numFmtId="1" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"><alignment horizontal="right"/></xf></cellXfs></styleSheet>""");
+            var firstSheet = supplierGroupDemand ? BuildSupplierGroupDemandSheet(workbook)
+                : supplierDemand || includesMenus ? BuildPreparationSheet(workbook, supplierDemand) : BuildSummarySheet(workbook);
+            WriteEntry(archive, "xl/worksheets/sheet1.xml", firstSheet);
+            if (!demand)
                 WriteEntry(archive, "xl/worksheets/sheet2.xml", includesMenus ? BuildMenuSheet(workbook) : BuildDetailSheet(workbook.DetailRows));
 
         }
@@ -223,7 +272,11 @@ public static class PreparationWorkbookBuilder
             var reference = $"{colLetter}{rowNumber}";
             var style = header ? " s=\"1\"" : wrap ? " s=\"3\"" : string.Empty;
             if (numericColumns?.Contains(index) == true && values[index] != "Chưa xác định")
-                xml.Append($"<c r=\"{reference}\" s=\"{(integer ? 4 : 2)}\" t=\"n\"><v>{values[index]}</v></c>");
+            {
+                // An optional fractional format still displays the separator on whole numbers in Excel.
+                var quantityStyle = values[index].Contains('.') ? 2 : 5;
+                xml.Append($"<c r=\"{reference}\" s=\"{(integer ? 4 : quantityStyle)}\" t=\"n\"><v>{values[index]}</v></c>");
+            }
             else
                 xml.Append($"<c r=\"{reference}\" t=\"inlineStr\"{style}><is><t>{SecurityElement.Escape(values[index])}</t></is></c>");
         }

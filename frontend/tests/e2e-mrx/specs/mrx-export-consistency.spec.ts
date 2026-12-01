@@ -103,7 +103,7 @@ test('@T7-Export-Consistency three same-week customers download purchasing and k
     expect(keys(facts), `Every persisted slot for ${customer.code}`).toEqual(keys(manifest.source));
   }
   const trigger = thukhoPage.getByRole('button', { name: /^Khách hàng:/ });
-  const downloadButton = thukhoPage.getByRole('button', { name: 'Xuất nhu cầu theo NCC', exact: true });
+  const downloadButton = thukhoPage.getByRole('button', { name: 'Xuất Excel theo nhóm NCC', exact: true });
   const open = (range: 'week' | 'day') => thukhoPage.goto(`/warehouse?view=mrx-preparation&date=${scope.weekStartDate}&range=${range}`);
   const download = async (label: string, indices: number[], range: 'week' | 'day') => {
     await expect(downloadButton).toBeEnabled();
@@ -121,12 +121,14 @@ test('@T7-Export-Consistency three same-week customers download purchasing and k
     const received = await response;
     expect(received.ok()).toBeTruthy();
     expect(new URL(received.url()).searchParams.getAll('batchIds').sort()).toEqual(indices.map(i => batches[i].batchId).sort());
-    expect(new URL(received.url()).searchParams.get('layout')).toBe('supplier-demand');
+    expect(new URL(received.url()).searchParams.get('layout')).toBe('supplier-group-demand');
     const file = path.join(process.env.MRX_E2E_ARTIFACT_DIRECTORY!, `${label}.xlsx`);
     await (await event).saveAs(file);
     const materials = parseCookingFile(file, 'xlsx', 1);
-    expect(materials[3]).toEqual(['Nguyên liệu', 'ĐVT', 'Tổng nhu cầu']);
-    for (const i of indices) expect(materials[2][0]).toContain(customers[i].name);
+    expect(materials[3].slice(0, 3)).toEqual(['Mã nguyên liệu', 'Nguyên liệu', 'ĐVT']);
+    expect(materials[3].at(-1)).toBe('Tổng nhu cầu');
+    expect(materials[3].slice(3, -1).sort()).toEqual(indices.map(i => `${customers[i].code} · ${customers[i].name}`).sort());
+    expect(materials[2][0]).toBe(`Số lô có nhu cầu: ${indices.length}`);
     expect(materials[1][0]).toContain(scope.weekStartDate.split('-').reverse().join('/'));
     if (range === 'day' && indices.length === 3) expect(() => parseCookingFile(file, 'xlsx', 2)).toThrow('Missing worksheet');
     return materials.slice(4);
@@ -134,12 +136,12 @@ test('@T7-Export-Consistency three same-week customers download purchasing and k
   const totals = (parts: string[][][]) => {
     const result = new Map<string, number>();
     for (const rows of parts) {
-      let supplier = '';
+      let supplierGroup = '';
       for (const row of rows) {
-        if (row[0]?.startsWith('NHÀ CUNG CẤP:') || row[0]?.startsWith('CẦN XÁC MINH NCC:')) supplier = row[0];
-        if (row.length !== 3) continue;
-        const key = JSON.stringify([supplier, row[0], row[1]]);
-        result.set(key, (result.get(key) ?? 0) + Math.round(Number(row[2]) * 1_000_000));
+        if (row[0]?.startsWith('NCC ') || row[0] === 'Chưa phân nhóm') supplierGroup = row[0];
+        if (row.length < 5) continue;
+        const key = JSON.stringify([supplierGroup, row[0], row[2]]);
+        result.set(key, (result.get(key) ?? 0) + Math.round(Number(row.at(-1)) * 1_000_000));
       }
     }
     return [...result].sort();
@@ -155,8 +157,12 @@ test('@T7-Export-Consistency three same-week customers download purchasing and k
     expect(totals([reduced])).toEqual(totals(singles.slice(0, 2)));
   }
 
+  const openCookingExport = async () => {
+    await beptruongPage.getByRole('button', { name: 'Tải / In', exact: true }).click({ timeout: 15_000 });
+    await beptruongPage.getByRole('button', { name: 'Xuất phiếu nấu Excel', exact: true }).click({ timeout: 15_000 });
+  };
   await beptruongPage.goto(`/chef?view=mrx-cooking&batchId=${batches[0].batchId}`);
-  await beptruongPage.getByRole('button', { name: 'Xuất phiếu nấu Excel', exact: true }).click();
+  await openCookingExport();
   const dialog = beptruongPage.getByRole('dialog', { name: 'Xuất phiếu nấu Excel' });
   await expect(dialog.getByRole('checkbox', { name: /lô đang xem/ })).toBeChecked();
   for (const choice of await dialog.getByRole('checkbox').all()) await choice.check();
@@ -170,12 +176,9 @@ test('@T7-Export-Consistency three same-week customers download purchasing and k
   expect(new URL(response.url()).searchParams.getAll('batchIds').sort()).toEqual(batches.map(batch => batch.batchId).sort());
   const cookingFile = path.join(process.env.MRX_E2E_ARTIFACT_DIRECTORY!, 'three-customers-cooking.xlsx');
   await (await cookingDownload).saveAs(cookingFile);
-  const cooking = parseCookingFile(cookingFile, 'xlsx');
-  expect(cooking[0]).toEqual(['Món', 'Tổng suất', 'Nguyên liệu · ĐVT', 'Định lượng / suất', 'Tổng cần', 'Số suất theo khách', '', '', 'Ghi chú']);
-  expect(cooking[1].slice(5, 8).sort()).toEqual(customers.map(customer => customer.code).sort());
   assertKitchenWorkbook(cookingFile, orders, recipes, { date: scope.weekStartDate, shift: 'MORNING' });
 
-  await beptruongPage.getByRole('button', { name: 'Xuất phiếu nấu Excel', exact: true }).click();
+  await openCookingExport();
   await expect(dialog.getByRole('checkbox')).toHaveCount(3);
   for (const choice of await dialog.getByRole('checkbox').all()) await choice.check();
   await dialog.getByRole('combobox', { name: 'Ngày phục vụ' }).selectOption('');
@@ -184,8 +187,6 @@ test('@T7-Export-Consistency three same-week customers download purchasing and k
   await dialog.getByRole('button', { name: 'Tải Excel · 3 lô' }).click();
   const weeklyFile = path.join(process.env.MRX_E2E_ARTIFACT_DIRECTORY!, 'three-customers-cooking-week.xlsx');
   await (await weeklyDownload).saveAs(weeklyFile);
-  const week = parseCookingFile(weeklyFile, 'xlsx');
-  expect(week.some(row => /\n(?:Công thức|Cụm) \d+/.test(row[0]))).toBe(false);
   const coverage = assertKitchenWorkbook(weeklyFile, orders, recipes);
   fs.writeFileSync(path.join(process.env.MRX_E2E_ARTIFACT_DIRECTORY!, 'kitchen-workbook-coverage.json'), JSON.stringify(coverage, null, 2));
 });

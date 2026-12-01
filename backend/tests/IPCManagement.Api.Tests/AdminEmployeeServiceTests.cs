@@ -250,7 +250,7 @@ public class AdminEmployeeServiceTests
 
                 CREATE TABLE auditlogs (
                     auditId BLOB PRIMARY KEY,
-                    changedAt TEXT NOT NULL,
+                    changedAt TEXT NOT NULL, mrxSupplierGroupChangedAt TEXT NULL,
                     changedBy BLOB NOT NULL,
                     businessArea TEXT NOT NULL,
                     entityName TEXT NOT NULL,

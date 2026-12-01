@@ -108,6 +108,40 @@ describe('Reconciliation business-month scope', () => {
     expect(screen.queryByText('Nguyên liệu remembered')).not.toBeInTheDocument();
   });
 
+  it('clears the active customer rows while the other customer catalogue is pending and after it resolves empty', async () => {
+    let finishCatalogue!: (response: Response) => void;
+    const pending = new Promise<Response>(resolve => { finishCatalogue = resolve; });
+    transport([batch('active')], url => url.pathname.endsWith('/batches') && url.searchParams.get('CustomerId') === 'customer-2' ? pending : undefined);
+    const { router } = open('/reconciliation?customerId=customer-1&month=2026-09&date=2026-09-21&batchId=active');
+    expect(await screen.findByText('Nguyên liệu active')).toBeVisible();
+    const customer = screen.getByRole('combobox', { name: 'Chọn khách hàng đối soát' });
+    const batchPicker = screen.getByRole('combobox', { name: 'Chọn lô đối soát' });
+    await userEvent.selectOptions(customer, 'ANV');
+    expect(screen.queryByText('Nguyên liệu active')).not.toBeInTheDocument();
+    expect(batchPicker).toBeDisabled();
+    expect(screen.queryByRole('heading', { name: /Chưa có lô đối soát/ })).not.toBeInTheDocument();
+    await act(async () => finishCatalogue(Response.json({ success: true, data: page([], 1, 5) })));
+    expect(await screen.findByRole('heading', { name: /Chưa có lô đối soát.*tháng/ })).toBeVisible();
+    expect(customer).toHaveValue('ANV');
+    expect(batchPicker).toHaveValue('');
+    expect(router.state.location.search).not.toContain('batchId');
+    expect(workspaceSessionStore.getScope().batchId).toBe('');
+    await userEvent.selectOptions(customer, 'DAV');
+    expect(await screen.findByText('Nguyên liệu active')).toBeVisible();
+  });
+
+  it.each(['lines', 'audit', 'transactions', 'variances'])('drops a stale batch ID in a %s link for another customer', async view => {
+    const reads = transport([batch('active')]);
+    const { router } = open(`/reconciliation?customerId=customer-2&date=2026-09-21&month=2026-09&batchId=active&view=${view}`);
+    await waitFor(() => {
+      expect(router.state.location.search).not.toContain('batchId');
+      expect(screen.getByRole('combobox', { name: 'Chọn lô đối soát' })).toHaveValue('');
+    });
+    expect(screen.getByRole('combobox', { name: 'Chọn khách hàng đối soát' })).toHaveValue('ANV');
+    expect(screen.queryByText('Nguyên liệu active')).not.toBeInTheDocument();
+    expect(reads.mock.calls.some(([url]) => String(url).includes('/reports/') && String(url).includes('active'))).toBe(false);
+  });
+
   it('opens the latest MRX session batch instead of an older page snapshot on a menu route', async () => {
     const older = batch('older', '2026-09-21');
     const latest = batch('latest', '2020-01-06');
@@ -239,13 +273,19 @@ describe('Reconciliation business-month scope', () => {
     if (scope === 'customer') await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Chọn khách hàng đối soát' }), 'ANV');
     else await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Chọn lô đối soát' }), 'b');
     await waitFor(() => expect(resolve).toBeTypeOf('function'));
-    expect(screen.getByRole('textbox', { name: 'Tìm kiếm nguyên liệu đối soát' })).toBe(input);
-    expect(input).toHaveValue('Nguyên liệu a');
+    if (scope === 'customer') {
+      expect(screen.queryByRole('textbox', { name: 'Tìm kiếm nguyên liệu đối soát' })).not.toBeInTheDocument();
+      expect(screen.queryByText('Nguyên liệu a')).not.toBeInTheDocument();
+    } else {
+      expect(screen.getByRole('textbox', { name: 'Tìm kiếm nguyên liệu đối soát' })).toBe(input);
+      expect(input).toHaveValue('Nguyên liệu a');
+    }
     expect(screen.getByRole('navigation', { name: 'Tiến trình vòng đời lô đối soát' }).querySelector('[aria-current="step"]')).toBeNull();
     expect(screen.queryByText('Lô đối soát tuần đã hoàn tất và đóng băng số liệu.')).not.toBeInTheDocument();
     await act(async () => resolve(Response.json({ success: true, data: b })));
     expect(await screen.findByText('Nguyên liệu b')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Mở tìm kiếm nguyên liệu' })).toBe(search);
+    expect(screen.getByRole('button', { name: 'Mở tìm kiếm nguyên liệu' })).toBeVisible();
+    if (scope === 'batch') expect(screen.getByRole('button', { name: 'Mở tìm kiếm nguyên liệu' })).toBe(search);
     expect(within(screen.getByRole('navigation', { name: 'Tiến trình vòng đời lô đối soát' })).getByText('Chuẩn bị').closest('[aria-current]')).toHaveAttribute('aria-current', 'step');
   });
 

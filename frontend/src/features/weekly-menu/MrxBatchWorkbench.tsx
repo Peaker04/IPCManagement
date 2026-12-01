@@ -169,6 +169,9 @@ export function MrxBatchWorkbench() {
   const isSplitScopeUnavailable = Boolean(source && (sourceEdit.isLoading || sourceEdit.isTransitioningScope || !sourceEdit.editScope));
   const footerNeedsServings = primaryAction?.label === 'Kiểm tra định lượng';
   const footerPrimaryLabel = footerNeedsServings ? 'Lưu & kiểm tra định lượng' : primaryAction?.label;
+  const quantityCheckStatus = !batch && preview
+    ? (preview.diagnostics.length > 0 ? 'Cần xử lý lỗi định lượng' : 'Đã kiểm tra định lượng')
+    : 'Nguồn tuần đã sẵn sàng kiểm tra định lượng';
   const changeServings = (date: string, shift: string, variant: 'savory' | 'vegetarian', value: number | null) => {
     if (!canEditSource) return;
     invalidateQuantityPreview();
@@ -380,7 +383,7 @@ export function MrxBatchWorkbench() {
           {...stateProps}
           isLoading={stateProps.isLoading || Boolean(source && !sourceEdit.editScope && !sourceEdit.error)}
           hasExistingData={Boolean(source && sourceEdit.editScope)}
-          error={stateProps.error || (!sourceEdit.editScope ? sourceEdit.error : null)}
+          error={stateProps.error || (!sourceEdit.editScope ? sourceEdit.readError ?? sourceEdit.error : null)}
           isPreviousData={Boolean(stateProps.isPreviousData || sourceEdit.isTransitioningScope)}
           onRetry={() => { if (source && !sourceEdit.editScope) void sourceEdit.reload(); else void loadSource(true); }}
           loadingVariant="matrix"
@@ -424,6 +427,22 @@ export function MrxBatchWorkbench() {
               />
             ) : (
               <div className="flex h-full min-h-0 flex-col bg-white">
+                {preview?.diagnostics.length && sourceEdit.changedLines.length === 0 ? (
+                  <InlineBanner variant="warning" title="Chưa thể tạo lô đối soát">
+                    <ul>{preview.diagnostics.map((item, index) => <li key={index}>{item}</li>)}</ul>
+                  </InlineBanner>
+                ) : null}
+
+                {sourceEdit.error && <InlineBanner variant="error"
+                  actionLabel={sourceEdit.readError && !sourceDirty && !sourceEdit.reloadRequired ? 'Thử lại' : undefined}
+                  isActionLoading={sourceEdit.isLoading}
+                  onAction={() => void sourceEdit.reload()}>
+                  {sourceEdit.error.message}
+                </InlineBanner>}
+                <div ref={sourceGridRef} tabIndex={-1} className="min-h-0 flex-1">
+                  <MrxSourceEditGrid disabled={busy || sourceEdit.isLoading || sourceEdit.isTransitioningScope} servingErrorId={showServingErrors && hasMissingSplit ? servingErrorId : undefined} mode={sourceMode} readOnly={!canEditSource} editScope={sourceEdit.editScope} draft={sourceEdit.draft} dishOptions={sourceEdit.dishOptions} onServingsChange={changeServings} onDishChange={changeDish} lockedHighlight={sourceEdit.lockedHighlight} />
+                </div>
+
                 {missingBoms.length > 0 && (
                   <InlineBanner variant="warning" title="Thực đơn đã lưu"
                     actionLabel={canWriteBom && !busy && !bomCoverageQuery.stateProps.isFetching ? 'Bổ sung BOM' : undefined}
@@ -446,26 +465,16 @@ export function MrxBatchWorkbench() {
                     actionLabel="Thử lại" onAction={() => void bomCoverageQuery.refetch(true)}>
                     {bomCoverageQuery.stateProps.error.message}
                   </InlineBanner>}
-                {preview?.diagnostics.length && sourceEdit.changedLines.length === 0 ? (
-                  <InlineBanner variant="warning" title="Chưa thể tạo lô đối soát">
-                    <ul>{preview.diagnostics.map((item, index) => <li key={index}>{item}</li>)}</ul>
-                  </InlineBanner>
-                ) : null}
-
-                {sourceEdit.error && <InlineBanner variant="error">{sourceEdit.error.message}</InlineBanner>}
-                <div ref={sourceGridRef} tabIndex={-1} className="min-h-0 flex-1">
-                  <MrxSourceEditGrid disabled={busy || sourceEdit.isLoading || sourceEdit.isTransitioningScope} servingErrorId={showServingErrors && hasMissingSplit ? servingErrorId : undefined} mode={sourceMode} readOnly={!canEditSource} editScope={sourceEdit.editScope} draft={sourceEdit.draft} dishOptions={sourceEdit.dishOptions} onServingsChange={changeServings} onDishChange={changeDish} lockedHighlight={sourceEdit.lockedHighlight} />
-                </div>
 
                 {!isCompleted && <div className="flex shrink-0 items-center justify-between gap-3 border-t border-slate-200 bg-white px-3 py-2">
-                  <span id={showServingErrors && hasMissingSplit ? servingErrorId : undefined} role={showServingErrors && hasMissingSplit ? 'alert' : undefined} className="text-xs text-slate-600">
+                  <span id={showServingErrors && hasMissingSplit ? servingErrorId : undefined} role={showServingErrors && hasMissingSplit ? 'alert' : 'status'} className="text-xs text-slate-600">
                     {showServingErrors && hasMissingSplit
                       ? `Cần nhập đủ suất Mặn và Chay. Còn thiếu ${missingServingsCount} ô số suất.`
                       : sourceEdit.changedLines.length > 0
                         ? `${sourceEdit.changedLines.length} thay đổi chưa xem ảnh hưởng`
                         : hasMissingSplit ? `Thiếu ${missingServingsCount} ô số suất`
                           : batch?.status === 'TRANSFERRED' || batch?.status === 'IN_PROGRESS' ? 'Đã bàn giao Kho; ngày đã xuất được khóa sửa'
-                              : 'Nguồn tuần đã sẵn sàng kiểm tra định lượng'}
+                              : quantityCheckStatus}
                   </span>
                   {canEditSource && (sourceEdit.changedLines.length > 0 ? (
                     <Button ref={reviewTriggerRef} variant="default" size="sm" disabled={busy} onClick={() => void reviewSource()}>
@@ -502,6 +511,16 @@ export function MrxBatchWorkbench() {
             </div>
           ))}
         </StateBoundary>}
+        {actionError && !reviewRequest && (
+          <InlineBanner
+            variant="error"
+            title="Lỗi thao tác"
+            onClose={() => setActionError(null)}
+            className="shrink-0 rounded-none border-x-0"
+          >
+            {actionError.message}
+          </InlineBanner>
+        )}
       </WorkspaceFrame.Body>
 
       {changeMessage && !reviewRequest && (

@@ -3,7 +3,7 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { Utensils } from 'lucide-react';
 import { Modal } from '../ui/modal';
 import { Button } from '../ui/button';
-import { Input } from '../ui/input';
+import { SearchInput } from '../ui/input';
 import { Badge } from '../ui/badge';
 import { Num } from '../ui/num';
 import { IdentifierText } from '../ui/identifier-text';
@@ -157,11 +157,11 @@ function MrxBatchDishesDialog({
             {/* Dish list and filters share the dialog's vertical scroll owner. */}
             <div className="md:col-span-5 min-w-0 flex flex-col bg-white">
               <div className="p-2 border-b border-slate-200 bg-slate-50 space-y-1.5 shrink-0">
-                <Input
+                <SearchInput
                   aria-label="Tìm món ăn"
                   placeholder="Tìm theo tên hoặc mã món..."
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onValueChange={setSearchQuery}
                   className="h-7 text-xs"
                 />
                 <div className="flex gap-1" role="toolbar" aria-label="Lọc theo ca">

@@ -1,12 +1,13 @@
 using IPCManagement.Api.Helpers;
 using IPCManagement.Api.Models.Entities;
 using IPCManagement.Api.Features.Inventory.Contracts;
+using IPCManagement.Api.Shared.Contracts;
 
 namespace IPCManagement.Api.Helpers.Mappers;
 
 public static class InventoryMapper
 {
-    public static InventoryReceiptDto MapReceipt(InventoryReceipt receipt, bool includeLines = false) => new()
+    public static InventoryReceiptDto MapReceipt(InventoryReceipt receipt, bool includeLines = false, bool includeMrxGroup = false) => new()
     {
         ReceiptId = GuidHelper.ToGuidString(receipt.ReceiptId),
         ReceiptCode = receipt.ReceiptCode,
@@ -31,15 +32,16 @@ public static class InventoryMapper
         ManagerApprovedAt = receipt.ManagerApprovedAt,
         PostedAt = receipt.PostedAt,
         Lines = includeLines
-            ? receipt.Inventoryreceiptlines.Select(MapReceiptLine).ToList()
+            ? receipt.Inventoryreceiptlines.Select(line => MapReceiptLine(line, includeMrxGroup)).ToList()
             : new List<InventoryReceiptLineDto>()
     };
 
-    public static InventoryReceiptLineDto MapReceiptLine(InventoryReceiptLine line) => new()
+    public static InventoryReceiptLineDto MapReceiptLine(InventoryReceiptLine line, bool includeMrxGroup = false) => new()
     {
         ReceiptLineId = GuidHelper.ToGuidString(line.ReceiptLineId),
         IngredientId = GuidHelper.ToGuidString(line.IngredientId),
         IngredientName = line.Ingredient?.IngredientName,
+        CurrentMrxSupplierGroupLabel = includeMrxGroup ? GetHistoricalIngredientGroup(line.Ingredient) : null,
         Quantity = DecimalPolicy.RoundQuantity(line.Quantity),
         UnitId = GuidHelper.ToGuidString(line.UnitId),
         UnitName = line.Unit?.UnitName,
@@ -53,7 +55,7 @@ public static class InventoryMapper
         ExpiredDate = line.ExpiredDate
     };
 
-    public static InventoryIssueDto MapIssue(InventoryIssue issue, bool includeLines = false) => new()
+    public static InventoryIssueDto MapIssue(InventoryIssue issue, bool includeLines = false, bool includeMrxGroup = false) => new()
     {
         IssueId = GuidHelper.ToGuidString(issue.IssueId),
         SourceFamily = issue.MaterialRequestId is not null && issue.ReconciliationBatchId is null &&
@@ -80,11 +82,11 @@ public static class InventoryMapper
         ReceivedAt = issue.ReceivedAt,
         CreatedAt = issue.CreatedAt,
         Lines = includeLines
-            ? issue.Inventoryissuelines.Select(MapIssueLine).ToList()
+            ? issue.Inventoryissuelines.Select(line => MapIssueLine(line, includeMrxGroup)).ToList()
             : new List<InventoryIssueLineDto>()
     };
 
-    public static InventoryIssueLineDto MapIssueLine(InventoryIssueLine line) => new()
+    public static InventoryIssueLineDto MapIssueLine(InventoryIssueLine line, bool includeMrxGroup = false) => new()
     {
         IssueLineId = GuidHelper.ToGuidString(line.IssueLineId),
         MaterialRequestLineId = line.MaterialRequestLineId is null ? null : GuidHelper.ToGuidString(line.MaterialRequestLineId),
@@ -93,11 +95,15 @@ public static class InventoryMapper
         ReconciliationServiceDate = line.ReconciliationServiceDate,
         IngredientId = GuidHelper.ToGuidString(line.IngredientId),
         IngredientName = line.Ingredient?.IngredientName,
+        CurrentMrxSupplierGroupLabel = includeMrxGroup ? GetHistoricalIngredientGroup(line.Ingredient) : null,
         RequestedQty = DecimalPolicy.RoundQuantity(line.RequestedQty),
         IssuedQty = DecimalPolicy.RoundQuantity(line.IssuedQty),
         UnitId = GuidHelper.ToGuidString(line.UnitId),
         UnitName = line.Unit?.UnitName
     };
+
+    private static string GetHistoricalIngredientGroup(Ingredient? ingredient) =>
+        ingredient is null ? "Chưa xác định nguyên liệu" : MrxSupplierGroups.GetLabel(ingredient.MrxSupplierGroupCode);
 
     public static InventoryReturnDto MapReturn(InventoryReturn inventoryReturn, bool includeLines = false) => new()
     {

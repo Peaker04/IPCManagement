@@ -19,6 +19,13 @@ internal static class BomTemplateWorkbookBuilder
         "Mã món", "Mức giá", "Khách hàng", "Hiệu lực từ", "Hiệu lực đến", "Trạng thái"
     ];
 
+    internal const string IngredientCodeMarker = " [Mã: ";
+    private const string IngredientListName = "DanhMucNguyenLieuBOM";
+    private const string UnitListName = "DanhMucDonViBOM";
+
+    internal static string FormatIngredientOption(string name, string code) =>
+        $"{name.Trim()}{IngredientCodeMarker}{code.Trim()}]";
+
     private static readonly int[] DisplayOrder = [1, 4, 5, 6, 7, 11, 0, 2, 3, 8, 9, 10];
     private static readonly int[] VisibleColumnWidths = [32, 32, 12, 16, 12, 34];
     private static readonly HashSet<int> EditableColumns = [2, 3, 4, 5, 6];
@@ -85,6 +92,8 @@ internal static class BomTemplateWorkbookBuilder
                     <definedName name="_xlnm.Print_Area" localSheetId="0">'BOM'!$A$1:$F${{Math.Max(5, rows.Count + 4)}}</definedName>
                     <definedName name="_xlnm.Print_Titles" localSheetId="0">'BOM'!$1:$4</definedName>
                     <definedName name="_xlnm.Print_Area" localSheetId="1">'HUONG_DAN'!$A$1:$C$14</definedName>
+                    <definedName name="{{IngredientListName}}">'DANH_MUC'!$A$2:$A${{Math.Max(2, ingredientNames.Count + 1)}}</definedName>
+                    <definedName name="{{UnitListName}}">'DANH_MUC'!$B$2:$B${{Math.Max(2, unitOptions.Count + 1)}}</definedName>
                   </definedNames>
                 </workbook>
                 """);
@@ -98,7 +107,7 @@ internal static class BomTemplateWorkbookBuilder
                 </Relationships>
                 """);
             AddEntry(archive, "xl/styles.xml", BuildStylesXml());
-            AddEntry(archive, "xl/worksheets/sheet1.xml", BuildSheetXml(priceTier, scope, generatedDate, rows, ingredientNames.Count, unitOptions.Count, editableRows));
+            AddEntry(archive, "xl/worksheets/sheet1.xml", BuildSheetXml(priceTier, scope, generatedDate, rows, editableRows));
             AddEntry(archive, "xl/worksheets/sheet2.xml", BuildInstructionsSheetXml(editableRows));
             AddEntry(archive, "xl/worksheets/sheet3.xml", BuildCatalogSheetXml(ingredientNames, unitOptions));
         }
@@ -133,7 +142,7 @@ internal static class BomTemplateWorkbookBuilder
         </styleSheet>
         """;
 
-    private static string BuildSheetXml(decimal priceTier, string scope, DateOnly generatedDate, IReadOnlyList<IReadOnlyList<string>> rows, int ingredientCount, int unitCount, bool editableRows)
+    private static string BuildSheetXml(decimal priceTier, string scope, DateOnly generatedDate, IReadOnlyList<IReadOnlyList<string>> rows, bool editableRows)
     {
         var builder = new StringBuilder();
         var lastRow = Math.Max(5, rows.Count + 4);
@@ -174,10 +183,8 @@ internal static class BomTemplateWorkbookBuilder
         builder.AppendLine(CultureInfo.InvariantCulture, $"  <autoFilter ref=\"A4:{lastFilterColumn}{lastRow}\"/>");
         builder.AppendLine("  <mergeCells count=\"2\"><mergeCell ref=\"A1:F1\"/><mergeCell ref=\"A3:F3\"/></mergeCells>");
         builder.AppendLine("  <dataValidations count=\"4\">");
-        var ingredientEnd = Math.Max(2, ingredientCount + 1);
-        var unitEnd = Math.Max(2, unitCount + 1);
-        builder.AppendLine(CultureInfo.InvariantCulture, $"    <dataValidation type=\"list\" allowBlank=\"1\" showInputMessage=\"1\" showErrorMessage=\"0\" promptTitle=\"Chọn nguyên liệu\" prompt=\"Chọn từ danh mục hoặc nhập tên mới.\" sqref=\"B5:B{lastRow}\"><formula1>'DANH_MUC'!$A$2:$A${ingredientEnd}</formula1></dataValidation>");
-        builder.AppendLine(CultureInfo.InvariantCulture, $"    <dataValidation type=\"list\" allowBlank=\"1\" showInputMessage=\"1\" showErrorMessage=\"1\" errorStyle=\"stop\" errorTitle=\"Đơn vị không hợp lệ\" error=\"Vui lòng chọn đơn vị trong danh sách.\" sqref=\"C5:C{lastRow}\"><formula1>'DANH_MUC'!$B$2:$B${unitEnd}</formula1></dataValidation>");
+        builder.AppendLine(CultureInfo.InvariantCulture, $"    <dataValidation type=\"list\" allowBlank=\"1\" showInputMessage=\"1\" showErrorMessage=\"0\" promptTitle=\"Chọn nguyên liệu\" prompt=\"Chọn tên kèm mã trong danh sách hoặc nhập tên mới.\" sqref=\"B5:B{lastRow}\"><formula1>{IngredientListName}</formula1></dataValidation>");
+        builder.AppendLine(CultureInfo.InvariantCulture, $"    <dataValidation type=\"list\" allowBlank=\"1\" showInputMessage=\"1\" showErrorMessage=\"1\" errorStyle=\"stop\" errorTitle=\"Đơn vị không hợp lệ\" error=\"Vui lòng chọn đơn vị trong danh sách.\" sqref=\"C5:C{lastRow}\"><formula1>{UnitListName}</formula1></dataValidation>");
         builder.AppendLine(CultureInfo.InvariantCulture, $"    <dataValidation type=\"decimal\" operator=\"greaterThan\" allowBlank=\"1\" showErrorMessage=\"1\" errorStyle=\"stop\" errorTitle=\"Định lượng không hợp lệ\" error=\"Định lượng phải lớn hơn 0.\" sqref=\"D5:D{lastRow}\"><formula1>0</formula1></dataValidation>");
         builder.AppendLine(CultureInfo.InvariantCulture, $"    <dataValidation type=\"decimal\" operator=\"between\" allowBlank=\"1\" showErrorMessage=\"1\" errorStyle=\"stop\" errorTitle=\"Hao hụt không hợp lệ\" error=\"Hao hụt phải từ 0 đến 100%.\" sqref=\"E5:E{lastRow}\"><formula1>0</formula1><formula2>100</formula2></dataValidation>");
         builder.AppendLine("  </dataValidations>");
@@ -194,7 +201,7 @@ internal static class BomTemplateWorkbookBuilder
         AddTextRow(builder, 4, editableRows
             ? ["Mã món / hiệu lực", "Giữ khi sao chép", "Dùng 5 dòng trống có sẵn cho món thiếu BOM. Khi cần thêm, sao chép cả dòng để giữ mã món và ngày hiệu lực."]
             : ["Tên món", "Hệ thống khóa", "Dùng để xác định món đang khai báo"]);
-        AddTextRow(builder, 5, ["Nguyên liệu chính", "Bắt buộc", "Ưu tiên chọn từ danh sách; có thể nhập tên mới"]);
+        AddTextRow(builder, 5, ["Nguyên liệu chính", "Bắt buộc", "Chọn tên kèm mã từ danh sách hoặc nhập tên nguyên liệu mới"]);
         AddTextRow(builder, 6, ["Đơn vị", "Bắt buộc", "Chọn trong danh sách"]);
         AddTextRow(builder, 7, ["Định lượng/suất", "Bắt buộc", "Số dương, theo đúng đơn vị đã chọn"]);
         AddTextRow(builder, 8, ["Hao hụt (%)", "Tùy chọn", "Từ 0 đến 100; để trống được hiểu là 0"]);

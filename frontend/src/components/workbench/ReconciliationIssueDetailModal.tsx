@@ -43,26 +43,27 @@ function ReconciliationIssueDetailDialog({
       const warm = serverStateCache.get<MrxInventoryIssueDetail>(cacheKey);
       if (warm && !warm.isStale) return;
     }
-    let ignore = false;
-    mrxApi.getIssueById(issueId)
+    const controller = new AbortController();
+    const { signal } = controller;
+    mrxApi.getIssueById(issueId, undefined, signal)
       .then((data) => {
-        if (!ignore) {
+        if (!signal.aborted) {
           if (cacheKey) serverStateCache.set(cacheKey, data);
           setIssue(data);
           setError(null);
         }
       })
       .catch((cause: unknown) => {
-        if (!ignore) {
+        if (!signal.aborted) {
           if (cacheKey) serverStateCache.delete(cacheKey);
           setIssue(null);
           setError(cause instanceof Error ? cause : new Error('Không thể tải chi tiết phiếu xuất kho.'));
         }
       })
       .finally(() => {
-        if (!ignore) setIsLoading(false);
+        if (!signal.aborted) setIsLoading(false);
       });
-    return () => { ignore = true; };
+    return () => controller.abort();
   }, [isOpen, issueId, attempt, cacheKey]);
 
   const retry = () => {
@@ -87,7 +88,7 @@ function ReconciliationIssueDetailDialog({
     >
       <div className="flex flex-1 min-h-0 flex-col gap-4 text-sm text-slate-700">
         {isLoading ? (
-          <WorkbenchSkeleton geometry={{ kind: 'table', columns: 5, rows: 8, columnWidths: ['14%', '36%', '10%', '20%', '20%'] }} />
+          <WorkbenchSkeleton geometry={{ kind: 'table', columns: 6, rows: 8, columnWidths: ['12%', '32%', '18%', '8%', '15%', '15%'] }} />
         ) : error ? (
           <InlineBanner variant="error" title="Không thể tải chi tiết phiếu xuất kho" actionLabel="Thử lại" onAction={retry}>
             {error.message}
@@ -106,11 +107,12 @@ function ReconciliationIssueDetailDialog({
             </div>
 
             <div role="region" aria-label="Nguyên liệu phiếu xuất · cuộn để xem đầy đủ" tabIndex={0} className="flex-1 min-h-0 overflow-auto border border-slate-200 rounded focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-400">
-              <table aria-label="Danh sách nguyên liệu của phiếu xuất kho" className="w-full min-w-[680px] text-left text-xs border-separate border-spacing-0">
+              <table aria-label="Danh sách nguyên liệu của phiếu xuất kho" className="w-full min-w-[750px] text-left text-xs border-separate border-spacing-0">
                 <thead className="bg-slate-100 text-slate-700 border-b border-slate-200 sticky top-0 z-20 font-semibold">
                   <tr>
                     <th className="p-2.5">Mã NL</th>
                     <th className="sticky left-0 z-30 min-w-48 bg-slate-100 p-2.5">Tên nguyên liệu</th>
+                    <th className="p-2.5">Nhóm NCC hiện hành</th>
                     <th className="p-2.5 text-center">ĐVT</th>
                     <th className="p-2.5 text-right">Nhu cầu khóa</th>
                     <th className="p-2.5 text-right">Thực xuất</th>
@@ -119,7 +121,7 @@ function ReconciliationIssueDetailDialog({
                 <tbody className="divide-y divide-slate-100">
                   {issue.lines.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="p-4 text-center text-slate-500 italic">
+                      <td colSpan={6} className="p-4 text-center text-slate-500 italic">
                         Phiếu xuất không có dòng chi tiết.
                       </td>
                     </tr>
@@ -151,6 +153,7 @@ function ReconciliationIssueDetailDialog({
 
                             </div>
                           </td>
+                          <td className="p-2.5">{line.currentMrxSupplierGroupLabel ?? '—'}</td>
                           <td className="p-2.5 text-center font-mono text-slate-600">{line.unitName || 'Chưa rõ đơn vị'}</td>
                           <td className="p-2.5 text-right whitespace-nowrap font-mono text-slate-700">
                             <Num value={line.requestedQty} format="plain" decimals={6} />

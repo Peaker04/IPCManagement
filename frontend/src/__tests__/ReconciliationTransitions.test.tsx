@@ -37,14 +37,18 @@ describe('Reconciliation transitions and reports', () => {
       totalCount: search ? 1 : 105, pageNumber: page, pageSize: 50, totalPages: search ? 1 : 3, hasPrev: false, hasNext: !search,
     }));
     renderReconciliation(`/reconciliation?view=audit&batchId=${MOCK_RECONCILIATION.batchId}`);
-    const find = await screen.findByRole('searchbox', { name: 'Tìm trong nhật ký kiểm toán kho' });
+    const find = await screen.findByRole('searchbox', { name: 'Tìm trong nhật ký của lô' });
+    await waitFor(() => expect(find).toBeEnabled());
     await userEvent.type(find, 'Older');
     await waitFor(() => expect(warehouse).toHaveBeenLastCalledWith(MOCK_RECONCILIATION.batchId, 1, 50, 'Older', expect.any(AbortSignal)));
     expect(await screen.findByText('Older warehouse match')).toBeVisible();
-    await userEvent.click(screen.getByRole('button', { name: /Nguồn & BOM/ }));
+    await userEvent.click(screen.getByRole('tab', { name: /Nguồn & BOM/ }));
     expect(await screen.findByText('Older source match')).toBeVisible();
     expect(source).toHaveBeenLastCalledWith(MOCK_RECONCILIATION.batchId, 1, 50, 'Older', expect.any(AbortSignal));
     expect(screen.getByRole('navigation', { name: 'Phân trang nhật ký kiểm toán' })).toHaveTextContent('1 kết quả');
+    await userEvent.click(screen.getByRole('button', { name: 'Xóa tìm kiếm' }));
+    await waitFor(() => expect(source).toHaveBeenLastCalledWith(MOCK_RECONCILIATION.batchId, 1, 50, '', expect.any(AbortSignal)));
+    expect(screen.queryByText('Older source match')).not.toBeInTheDocument();
   });
 
   beforeEach(() => {
@@ -203,9 +207,8 @@ describe('Reconciliation transitions and reports', () => {
 
     expect(screen.queryByText('Chưa có dữ liệu đối soát cho ngày đã chọn')).not.toBeInTheDocument();
 
-    const days = screen.getByRole('group', { name: 'Ngày đối soát' });
-    expect(within(days).getAllByRole('button')).toHaveLength(6);
-    for (const button of within(days).getAllByRole('button')) expect(button).toBeDisabled();
+    expect(screen.queryByRole('group', { name: 'Ngày đối soát' })).not.toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'Đang tải nội dung' })).toBeInTheDocument();
     if (rapid) await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Chọn khách hàng đối soát' }), 'DAV');
     await act(async () => {
       resolveCustomer2Batches({
@@ -647,7 +650,7 @@ describe('Reconciliation transitions and reports', () => {
     });
   });
 
-  it('F1 & F3: retains previous customer table dimmed while switching customers and hydrates warm customer switches synchronously in 0ms', async () => {
+  it('F1 & F3: hides other-customer rows while loading and reuses an exact cached customer scope', async () => {
     let resolveKh2Summary!: (value: typeof MOCK_RECONCILIATION) => void;
     const kh2SummaryPromise = new Promise<typeof MOCK_RECONCILIATION>((resolve) => {
       resolveKh2Summary = resolve;
@@ -696,10 +699,10 @@ describe('Reconciliation transitions and reports', () => {
     renderReconciliation('/reconciliation?customerId=customer-1&batchId=b-dav&date=2026-10-19');
     expect(await screen.findByRole('button', { name: 'Thịt heo khách DAV' })).toBeInTheDocument();
 
-    // Switch to KH2 while b-kh2 summary is deferred: table must NOT unmount!
+    // The old rows are outside the newly selected customer scope.
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Chọn khách hàng đối soát' }), 'KH2');
-    expect(screen.getByRole('button', { name: 'Thịt heo khách DAV' })).toBeInTheDocument();
-    expect(screen.getByRole('progressbar', { name: 'Đang tải trang' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Thịt heo khách DAV' })).not.toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'Đang tải nội dung' })).toBeInTheDocument();
 
     await act(async () => {
       resolveKh2Summary({
@@ -726,9 +729,9 @@ describe('Reconciliation transitions and reports', () => {
   it('G5: Refresh on ReconciliationPage marks sibling MRX caches stale for SWR instead of deleting them', async () => {
     serverStateCache.set('mrx_warehouse_daily_other_batch', { batchId: 'other_batch' });
     renderReconciliation('/reconciliation?customerId=customer-1&batchId=b-dav&date=2026-10-19');
-    expect(await screen.findByRole('button', { name: /Làm mới/i })).toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole('button', { name: /Làm mới/i }));
+    const refresh = await screen.findByRole('button', { name: /Làm mới/i });
+    await waitFor(() => expect(refresh).toBeEnabled());
+    await userEvent.click(refresh);
 
     const sibling = serverStateCache.get<{ batchId: string }>('mrx_warehouse_daily_other_batch');
     expect(sibling).toBeDefined();
@@ -887,16 +890,16 @@ describe('Reconciliation transitions and reports', () => {
 
     renderReconciliation(`/reconciliation?view=audit&batchId=${MOCK_RECONCILIATION.batchId}`);
     expect(await screen.findByText('Bổ sung ca sáng')).toBeInTheDocument();
-    expect(screen.getByLabelText('Tìm trong nhật ký kiểm toán kho')).toBeInTheDocument();
+    expect(screen.getByLabelText('Tìm trong nhật ký của lô')).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Phân trang nhật ký kiểm toán' })).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: /Nguồn & BOM/ }));
+    await userEvent.click(screen.getByRole('tab', { name: /Nguồn & BOM/ }));
     expect(await screen.findByText('Khách báo tăng suất')).toBeInTheDocument();
     expect(screen.getByLabelText('Tìm trong lịch sử nguồn và BOM')).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Phân trang nhật ký kiểm toán' })).toBeInTheDocument();
   });
 
-  it('uses server source-history pages and forwards whole-batch search', async () => {
+  it('renders each server source-history page without repaginating its rows', async () => {
     const { ReconciliationAuditBranch } = await import('../features/reconciliation/branches/ReconciliationAuditBranch');
     const changes = Array.from({ length: 51 }, (_, index) => ({
       changeId: `change-${index + 1}`, changedAt: '2026-10-19T09:00:00Z', actor: 'Quản lý',
@@ -904,19 +907,16 @@ describe('Reconciliation transitions and reports', () => {
       fieldName: 'FinalServings', oldValue: '1', newValue: '2', reason: `Thay đổi ${index + 1}`,
     }));
     const onPageChange = vi.fn();
-    const onSearchChange = vi.fn();
-    const { rerender } = render(<ReconciliationAuditBranch auditReport={null} sourceChanges={changes.slice(0, 50)} auditSubTab="source" sourceTotalCount={51} onPageChange={onPageChange} onSearchChange={onSearchChange} />);
+    const { rerender } = render(<ReconciliationAuditBranch auditReport={null} sourceChanges={changes.slice(0, 50)} auditSubTab="source" sourceTotalCount={51} onPageChange={onPageChange} />);
     const pager = screen.getByRole('navigation', { name: 'Phân trang nhật ký kiểm toán' });
     expect(pager).toHaveTextContent('Trang 1/2');
     expect(screen.getByText('Thay đổi 1')).toBeInTheDocument();
     expect(screen.queryByText('Thay đổi 51')).not.toBeInTheDocument();
     await userEvent.click(within(pager).getByRole('button', { name: 'Trang sau' }));
     expect(onPageChange).toHaveBeenCalledWith(2);
-    rerender(<ReconciliationAuditBranch auditReport={null} sourceChanges={changes.slice(50)} auditSubTab="source" page={2} sourceTotalCount={51} onPageChange={onPageChange} onSearchChange={onSearchChange} />);
+    rerender(<ReconciliationAuditBranch auditReport={null} sourceChanges={changes.slice(50)} auditSubTab="source" page={2} sourceTotalCount={51} onPageChange={onPageChange} />);
     expect(pager).toHaveTextContent('Trang 2/2');
     expect(screen.getByText('Thay đổi 51')).toBeInTheDocument();
-    await userEvent.type(screen.getByLabelText('Tìm trong lịch sử nguồn và BOM'), 'x');
-    expect(onSearchChange).toHaveBeenCalledWith('x');
   });
 
   it('shows resolved dish names in source audit while retaining the original identifier for traceability', async () => {
@@ -927,7 +927,35 @@ describe('Reconciliation transitions and reports', () => {
       oldValue: null, newValue: '00000000-0000-0000-0000-000000000007', newDisplayValue: 'Cá kho (DISH-07)', reason: 'Đổi món',
     }]} onPageChange={() => {}} />);
     expect(screen.getByText('Cá kho (DISH-07)')).toBeInTheDocument();
-    expect(screen.getByTitle(/00000000-0000-0000-0000-000000000007/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Chi tiết' }));
+    const detail = within(screen.getByRole('dialog', { name: 'Chi tiết sự kiện kiểm toán' }));
+    await userEvent.click(detail.getByText('Dữ liệu gốc'));
+    expect(detail.getByText('00000000-0000-0000-0000-000000000007')).toBeVisible();
+  });
+
+  it('reads the service date and shift in source audit while retaining the stored value', async () => {
+    const { ReconciliationAuditBranch } = await import('../features/reconciliation/branches/ReconciliationAuditBranch');
+    const stored = '2026-09-21|MORNING|844';
+    render(<ReconciliationAuditBranch auditReport={null} auditSubTab="source" sourceChanges={[{
+      changeId: 'plan-1', changedAt: '2026-09-13T05:50:00Z', actor: 'Admin User', businessArea: 'Coordination',
+      entityName: 'MealQuantityPlan', fieldName: 'QuickCompleteServings', entityId: 'plan-a', oldValue: null, newValue: stored,
+    }, {
+      changeId: 'plan-2', changedAt: '2026-09-13T05:53:00Z', actor: 'Người điều phối', businessArea: 'Coordination',
+      entityName: 'MealQuantityPlan', fieldName: 'QuickForecastServings', entityId: 'plan-b', oldValue: null,
+      newValue: '2026-09-22|AFTERNOON|20|savory=20|vegetarian=0',
+    }]} />);
+    const row = screen.getByRole('row', { name: /Admin User/ });
+    expect(within(row).getByText('21/09/2026 · Ca sáng · 844 suất')).toBeVisible();
+    expect(within(row).getByText('Chưa ghi nhận')).toBeVisible();
+    expect(screen.getByText(/22\/09\/2026 · Ca chiều · 20 suất.*0 suất chay/)).toBeVisible();
+    expect(screen.queryByText(stored)).not.toBeInTheDocument();
+    const trigger = within(row).getByRole('button', { name: 'Chi tiết' });
+    await userEvent.click(trigger);
+    const detail = within(screen.getByRole('dialog', { name: 'Chi tiết sự kiện kiểm toán' }));
+    await userEvent.click(detail.getByText('Dữ liệu gốc'));
+    expect(detail.getByText(stored)).toBeVisible();
+    await userEvent.keyboard('{Escape}');
+    expect(trigger).toHaveFocus();
   });
 
   it('looks up historical batches across all months when no month is selected', async () => {
@@ -957,7 +985,7 @@ describe('Reconciliation transitions and reports', () => {
       weekTo: '2020-12-31', batchId: '00000000-0000-0000-0000-000000000002', pageNumber: 1, pageSize: 25 }));
   });
 
-  it('I1 & I8: selects batch matching target week on cross-week date switch and retains report table across customer switch without flashing Chưa chọn lô đối soát', async () => {
+  it('I1 & I8: selects the target week and loads the next customer report without flashing an empty state', async () => {
     serverStateCache.clearAll();
     vi.spyOn(weeklyMenuApi, 'getCustomers').mockResolvedValue([
       { customerId: 'customer-1', customerCode: 'DAV', customerName: 'Draxlmaier' },
@@ -1045,9 +1073,9 @@ describe('Reconciliation transitions and reports', () => {
     const customerSelect = screen.getByRole('combobox', { name: 'Chọn khách hàng đối soát' });
     await userEvent.selectOptions(customerSelect, 'ANV');
 
-    // Must NOT flash "Chưa chọn lô đối soát" and must keep previous variance row mounted while loading
+    // The other customer's rows and the final empty message are both absent while loading.
     expect(screen.queryByText('Chưa chọn lô đối soát')).not.toBeInTheDocument();
-    expect(screen.getByText(/Thịt bò DAV/)).toBeInTheDocument();
+    expect(screen.queryByText(/Thịt bò DAV/)).not.toBeInTheDocument();
 
     await act(async () => {
       resolveAnvBatches({
@@ -1142,9 +1170,8 @@ describe('Reconciliation transitions and reports', () => {
     await waitFor(() => {
       expect(mrxApi.getBatchSummary).toHaveBeenCalledWith('b-kh2', '2026-10-19');
     });
-    // While b-kh2 summary is still pending, batch options must NOT have switched to KH2 · 19/10/2026 while table still shows DAV!
-    expect(screen.getByRole('progressbar', { name: 'Đang tải trang' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Thịt heo khách DAV' })).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'Đang tải nội dung' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Thịt heo khách DAV' })).not.toBeInTheDocument();
 
     await act(async () => {
       resolveKh2Summary({
@@ -1203,9 +1230,8 @@ describe('Reconciliation transitions and reports', () => {
 
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Chọn khách hàng đối soát' }), 'KH2');
     await waitFor(() => expect(mrxApi.getVarianceRegister).toHaveBeenCalledWith('b-kh2', undefined, expect.any(AbortSignal)));
-    // While b-kh2 variance report is still pending, header batch option must NOT have flipped to KH2 · 19/10/2026 ahead of the table!
     expect(screen.getByRole('button', { name: 'Tải Excel Sổ chênh lệch' })).toBeDisabled();
-    expect(screen.getByText('Thịt bò DAV')).toBeInTheDocument();
+    expect(screen.queryByText('Thịt bò DAV')).not.toBeInTheDocument();
 
     await act(async () => {
       resolveKh2Variances({
@@ -1246,7 +1272,7 @@ describe('Reconciliation transitions and reports', () => {
       resolveSourceChanges = r;
     }));
 
-    const { container } = renderReconciliation('/reconciliation?view=audit&customerId=customer-1&batchId=b-dav&date=2026-10-19');
+    const { container } = renderReconciliation(`/reconciliation?view=audit&customerId=customer-1&batchId=${MOCK_RECONCILIATION.batchId}&date=2026-10-19`);
     expect(await screen.findByText('Xuất bổ sung ca sáng')).toBeInTheDocument();
 
     // M5: "Phạm vi: cả lô" span in ReconciliationHeaderBranch must have h-9 and min-w-[155px] to match VietnameseDateInput
@@ -1256,7 +1282,7 @@ describe('Reconciliation transitions and reports', () => {
     // M4: Click "Nguồn & BOM" sub-tab while getSourceChanges is pending: LocalFindBar and DataGrid MUST NOT unmount into WorkbenchSkeleton!
     const findBar = screen.getByRole('searchbox', { name: /Tìm trong/i });
     await userEvent.type(findBar, 'ca');
-    await userEvent.click(screen.getByRole('button', { name: /Nguồn & BOM/i }));
+    await userEvent.click(screen.getByRole('tab', { name: /Nguồn & BOM/i }));
     expect(screen.getByRole('status', { name: 'Đang tải nội dung' })).toBeInTheDocument();
     expect(container.querySelectorAll('table')).toHaveLength(0);
     expect(screen.queryByText('Xuất bổ sung ca sáng')).not.toBeInTheDocument();
@@ -1332,6 +1358,7 @@ describe('Reconciliation transitions and reports', () => {
 
   it('N2: replaces a foreign report schema with the target skeleton while the uncached tab loads', async () => {
     serverStateCache.clearAll();
+    vi.mocked(mrxApi.getBatchSummary).mockResolvedValue({ ...MOCK_RECONCILIATION, batchId: 'b-dav' });
     let resolveTransactions!: (val: Awaited<ReturnType<typeof mrxApi.getTransactionsHistory>>) => void;
     vi.spyOn(mrxApi, 'getVarianceRegister').mockResolvedValue({
       rows: [{
@@ -1399,8 +1426,8 @@ describe('Reconciliation transitions and reports', () => {
 
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Chọn khách hàng đối soát' }), 'KH2');
     expect(screen.queryByRole('heading', { name: /Chưa có lô đối soát cho tháng/ })).not.toBeInTheDocument();
-    expect(screen.getByText('Thịt đùi heo tươi')).toBeInTheDocument();
-    expect(screen.getByRole('progressbar', { name: 'Đang tải trang' })).toBeVisible();
+    expect(screen.queryByText('Thịt đùi heo tươi')).not.toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'Đang tải nội dung' })).toBeInTheDocument();
     await act(async () => resolvePage({ items: [], totalCount: 0, pageNumber: 1, pageSize: 2, totalPages: 0, hasPrev: false, hasNext: false }));
     expect(await screen.findByRole('heading', { name: /Chưa có lô đối soát cho tháng/ })).toBeVisible();
     expect(screen.queryByText('Thịt đùi heo tươi')).not.toBeInTheDocument();

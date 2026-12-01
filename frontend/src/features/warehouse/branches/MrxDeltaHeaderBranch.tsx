@@ -1,8 +1,6 @@
-import { RefreshCw } from 'lucide-react';
-import { clsx } from 'clsx';
 import type { ReactNode } from 'react';
 import { WorkspaceHeader } from '../../../components/workbench/WorkspaceHeader';
-import { Button } from '../../../components/ui/button';
+import { Button, RefreshButton } from '../../../components/ui/button';
 
 export interface MrxDeltaHeaderBranchProps {
   onNavigateDaily: () => void;
@@ -26,20 +24,7 @@ export function MrxDeltaHeaderBranch({
       contextSelectors={filters}
       actions={
         <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="default"
-            disabled={isRefreshing}
-            onClick={onRefresh}
-            className="flex items-center gap-1.5"
-          >
-            <RefreshCw
-              size={14}
-              className={clsx('transition-transform', isRefreshing && 'animate-spin')}
-              aria-hidden="true"
-            />
-            <span>Làm mới</span>
-          </Button>
+          <RefreshButton loading={isRefreshing} onClick={onRefresh} />
           <Button
             variant="outline"
             size="default"

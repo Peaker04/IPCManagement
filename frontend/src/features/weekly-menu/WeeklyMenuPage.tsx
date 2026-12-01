@@ -5,7 +5,7 @@ import { WorkspaceHeader } from '../../components/workbench/WorkspaceHeader';
 import { StateBoundary } from '../../components/workbench/StateBoundary';
 import { Select } from '../../components/ui/select';
 import { VietnameseDateInput } from '../../components/ui/vietnamese-date-input';
-import { Button } from '../../components/ui/button';
+import { Button, RefreshButton } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
 import { InlineBanner } from '../../components/ui/inline-banner';
 import { weeklyMenuApi, type WeeklyMenuData } from '../../api/weeklyMenuApi';
@@ -314,9 +314,7 @@ function DefaultWeeklyMenuPage() {
                 Xuất bản thực đơn
               </Button>
             )}
-            <Button variant="outline" size="default" onClick={handleRefresh} className="h-9 text-sm font-medium">
-              Làm mới
-            </Button>
+            <RefreshButton loading={isFetching} onClick={handleRefresh} />
           </div>
         }
       />

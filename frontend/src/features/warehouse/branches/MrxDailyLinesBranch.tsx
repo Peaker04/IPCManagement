@@ -41,6 +41,7 @@ export interface MrxDailyLinesBranchProps {
   setReasons: React.Dispatch<React.SetStateAction<Record<string, string>>>;
   hasInitialIssue: boolean;
   readOnly?: boolean;
+  awaitingIssueProjection?: boolean;
   lastRevisionAt?: string | null;
   lastRevisionByName?: string | null;
   lastRevisionByRole?: string | null;
@@ -87,6 +88,7 @@ export function MrxDailyLinesBranch({
   setReasons,
   hasInitialIssue,
   readOnly = false,
+  awaitingIssueProjection = false,
   lastRevisionAt,
   lastRevisionByName,
   lastRevisionByRole,
@@ -191,6 +193,7 @@ export function MrxDailyLinesBranch({
       minWidth: '156px',
       align: 'center',
       cell: (line) => {
+        if (awaitingIssueProjection) return <Badge variant="neutral" size="sm">Chờ cập nhật</Badge>;
         if (hasInitialIssue || readOnly) {
           if (line.quantityStatus === 'UNTOUCHED') return <Badge variant="neutral" size="sm">Chưa xuất</Badge>;
           if (line.quantityStatus === 'EXACT') return <Badge variant="success" size="sm">Đã xuất đủ</Badge>;
@@ -205,7 +208,7 @@ export function MrxDailyLinesBranch({
         return <Badge variant={numVal < req ? 'warning' : 'info'} size="sm">{numVal < req ? 'Dự kiến xuất thiếu' : 'Dự kiến xuất vượt'}</Badge>;
       },
     },
-  ], [hasInitialIssue, readOnly, quantities, reasons, setQuantities, setReasons]);
+  ], [hasInitialIssue, readOnly, awaitingIssueProjection, quantities, reasons, setQuantities, setReasons]);
 
   const searchToolbar = (
     <LocalFindBar label="Tìm kiếm nguyên liệu xuất kho" value={searchTerm} onChange={setSearchTerm}
