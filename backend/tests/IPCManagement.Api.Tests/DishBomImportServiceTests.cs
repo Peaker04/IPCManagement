@@ -1,6 +1,8 @@
 using IPCManagement.Api.Features.Inventory.Services;
 using IPCManagement.Api.Features.Reconciliation.Services;
 using IPCManagement.Api.Features.SystemOperation.Services;
+using DocumentFormat.OpenXml.Packaging;
+using DocumentFormat.OpenXml.Spreadsheet;
 using FluentAssertions;
 using IPCManagement.Api.Data;
 using IPCManagement.Api.Data.Repositories;
@@ -38,8 +40,10 @@ public class DishBomImportServiceTests
             .WithMessage("File BOM không đọc được. Vui lòng chọn đúng file Excel/CSV theo mẫu BOM rồi thử lại.");
     }
 
-    [Fact]
-    public async Task CommitAsync_Should_PersistRowsAndClearBothCatalogCaches()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CommitAsync_Should_PersistRowsAndClearBothCatalogCaches(bool mrxExcel)
     {
         var options = new DbContextOptionsBuilder<IpcManagementContext>()
             .UseInMemoryDatabase($"dish-bom-import-{Guid.NewGuid():N}")
@@ -81,10 +85,16 @@ public class DishBomImportServiceTests
             DISH-IMPORT,Món import,25000,,,Nguyên liệu mới,KG,0.12,5,2026-07-01,,PUBLISHED,Import
             """;
 
-        var request = new BomImportCommitRequestDto { PriceTier = 25000m };
-        var bytes = Encoding.UTF8.GetBytes(csv);
+        var request = new BomImportCommitRequestDto { PriceTier = 25000m, MrxShared = mrxExcel };
+        var bytes = mrxExcel ? BuildWorkbookWithScientificNotation() : Encoding.UTF8.GetBytes(csv);
         var preview = await service.PreviewAsync(new MemoryStream(bytes), request);
         preview.CanCommit.Should().BeTrue(string.Join("; ", preview.Rows.SelectMany(row => row.Errors)));
+        var expectedQuantity = mrxExcel ? 0.0005m : 0.12m;
+        var expectedWaste = mrxExcel ? 0.025m : 5m;
+        var previewRow = Assert.Single(preview.Rows);
+        previewRow.GrossQtyPerServing.Should().Be(expectedQuantity);
+        previewRow.WasteRatePercent.Should().Be(expectedWaste);
+        request.PreviewFingerprint = preview.PreviewFingerprint;
 
         var result = await service.CommitAsync(
             new MemoryStream(bytes),
@@ -92,9 +102,29 @@ public class DishBomImportServiceTests
             userId: null);
 
         result.CreatedRows.Should().Be(1);
-        context.Dishboms.Should().ContainSingle();
+        var saved = Assert.Single(context.Dishboms);
+        saved.GrossQtyPerServing.Should().Be(expectedQuantity);
+        saved.WasteRatePercent.Should().Be(expectedWaste);
         cache.TryGetValue("DishCatalog", out _).Should().BeFalse();
         cache.TryGetValue("DishCatalog:all", out _).Should().BeFalse();
+    }
+
+    private static byte[] BuildWorkbookWithScientificNotation()
+    {
+        var effectiveFrom = new DateOnly(2026, 7, 1);
+        var bytes = BomTemplateWorkbookBuilder.Build(25000, "Dùng chung", effectiveFrom,
+            [["DISH-IMPORT", "Món import", "25000", "", "Nguyên liệu mới", "KG", "0.0005", "0.025", "2026-07-01", "", "PUBLISHED", "Import"]]);
+        using var output = new MemoryStream();
+        output.Write(bytes);
+        output.Position = 0;
+        using (var document = SpreadsheetDocument.Open(output, true))
+        {
+            var sheet = document.WorkbookPart!.WorksheetParts.Single(part => part.Uri.OriginalString == "/xl/worksheets/sheet1.xml");
+            var cells = sheet.Worksheet.Descendants<Cell>().ToDictionary(cell => cell.CellReference!.Value!);
+            cells["D5"].CellValue = new CellValue("5E-4");
+            cells["E5"].CellValue = new CellValue("2.5E-2");
+        }
+        return output.ToArray();
     }
 
     [Fact]
