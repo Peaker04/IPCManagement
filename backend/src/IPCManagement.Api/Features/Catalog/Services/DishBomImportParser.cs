@@ -215,7 +215,7 @@ internal sealed class DishBomImportParser(IpcManagementContext context)
                 }
             }
 
-            if (!decimal.TryParse(grossQtyText, NumberStyles.Number, CultureInfo.InvariantCulture, out var grossQty) || grossQty <= 0)
+            if (!TryParseImportDecimal(grossQtyText, out var grossQty) || grossQty <= 0)
             {
                 errors.Add("Định lượng/suất phải lớn hơn 0.");
             }
@@ -224,7 +224,7 @@ internal sealed class DishBomImportParser(IpcManagementContext context)
             {
                 wasteRate = 0m;
             }
-            else if (!decimal.TryParse(wasteRateText, NumberStyles.Number, CultureInfo.InvariantCulture, out var parsedWaste) || parsedWaste < 0 || parsedWaste > 100)
+            else if (!TryParseImportDecimal(wasteRateText, out var parsedWaste) || parsedWaste < 0 || parsedWaste > 100)
             {
                 errors.Add("Hao hụt (%) phải nằm trong 0-100.");
             }
@@ -519,6 +519,11 @@ internal sealed class DishBomImportParser(IpcManagementContext context)
 
     private static string NormalizeHeader(string value)
         => value.Trim().Replace(" ", string.Empty, StringComparison.OrdinalIgnoreCase).ToUpperInvariant();
+
+    // Excel can serialize numeric cells with an exponent, without group separators.
+    private static bool TryParseImportDecimal(string value, out decimal result)
+        => decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out result) ||
+           decimal.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out result);
 
     private static bool IsBlankBomEntry(
         string ingredientCode,
