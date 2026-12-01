@@ -30,6 +30,8 @@ Read only the relevant section, then actual source/primitives and rendered tests
 | `UXR-04` | Vietnamese Domain Microcopy | 100% nhãn giao diện, trạng thái, tiêu đề cột phải dùng tiếng Việt chuyên ngành chuẩn hóa theo `DOM-LANG-1` (Thực đơn, KHSX, Phiếu xuất, Đối soát, v.v.). | Không hiển thị mã enum tiếng Anh, thuật ngữ kỹ thuật (UUID, Raw ID, null), hoặc văn phong tự do của lập trình viên. |
 | `UXR-05` | Destructive & Terminal Guards | Các thao tác xóa, từ chối phê duyệt, hoặc chuyển trạng thái sang chốt sổ bất biến (`Approved`, `Posted`, `Locked`) bắt buộc phải xác nhận qua `ConfirmDialog`. | Cấm thực hiện các thao tác phá hủy hoặc chốt sổ bất biến chỉ với 1 click chuột trực tiếp mà không có bước xác nhận an toàn. |
 
+Áp dụng `UXR-04` ở màn hình vận hành. Chữ hiển thị thường trực cần giúp nhận diện dữ liệu hoặc trạng thái, chọn hành động, tránh sai sót hoặc phục hồi. Đặt thông tin ở nơi cần dùng và bỏ phần lặp lại tiêu đề, nhãn hoặc trạng thái đã rõ. Giữ lý do bị chặn (`UXR-02`), cảnh báo mất dữ liệu (`UXR-03`), phạm vi và hệ quả của thao tác cần xác nhận (`UXR-05`), cùng nhãn trợ năng. Khi bỏ phần trang trí, dùng khoảng cách và thứ bậc hiện có để nhóm thông tin.
+
 ---
 
 ## 3. UI Non-Functional Requirements (NFR-UI)
@@ -126,3 +128,11 @@ Nhằm triệt tiêu hoàn toàn hiện tượng nháy giật layout shift (CLS)
 2. **Cấp độ 2 — Phân trang (Pagination Next/Prev Page)**: **CẤM HIỆN SKELETON**. Giữ nguyên bảng cũ ở độ sáng đầy đủ, giữ header/divider và vùng cuộn. Không vẽ thanh tiến trình sát divider và không dim bảng. Dùng `aria-busy`, trạng thái screen reader và `inert` để khóa thao tác trên phạm vi cũ; thay dữ liệu khi phản hồi đúng phạm vi hoàn tất.
 3. **Cấp độ 3 — Đổi bộ lọc / Đổi ngày / Đổi phạm vi trong trang**: **CẤM gọi `setData(null)`**. Giữ nội dung cũ, định danh DOM và focus của form/bộ lọc. Không nhấp nháy đường phân cách, badge hoặc skeleton; phản hồi tải qua trạng thái truy cập và pending của công cụ hiện hữu. Khóa hành động dùng dữ liệu cũ đến khi đúng phạm vi; không thay đổi giá trị nháp đang nhập bằng keyed remount.
 4. **Cấp độ 4 — Ghi dữ liệu & Mutations (Submit form, Xuất kho, Chốt sổ)**: **CẤM skeleton toàn trang**. Nút bấm chuyển sang `disabled` + icon spinner xoay nhẹ + nhãn `"Đang xử lý..."`. Gặp lỗi 409 xung đột thì giữ nguyên modal/form và hiển thị cảnh báo đối soát ngay tại chỗ.
+
+### Bố cục và phản hồi MRX
+
+- Giữ hàng công cụ và đầu bảng khi lớp phản hồi đọc lại xuất hiện. Đặt thông báo bên dưới vùng dữ liệu nếu việc chèn vào trên làm thay đổi điểm bám. Biên nhận xuất kho phải chỉ rõ mã phiếu đã được máy chủ xác nhận. Lỗi đọc lại giữ trạng thái đã ghi và cung cấp đường thử lại dữ liệu.
+- Với desktop/tablet, thay đổi bố cục theo chiều rộng vùng làm việc. Sidebar theo N6. Toolbar xuống dòng và giữ rõ scope, tìm kiếm và hành động chính. Với con trỏ thô, dùng đích chạm 44 px cho nút chính và ô tìm kiếm khi bố cục cho phép. Vùng lệnh Kho giữ chiều cao 44 px từ lúc xác minh dữ liệu đến lúc hiện nút. D6, T7 và T8 điều chỉnh riêng chữ và mật độ bảng. Kiểm ở 834, 1024 và 1440 px, thêm 390 px để phát hiện tràn.
+- Khi vùng làm việc MRX còn tối đa 560 px, `WorkspaceHeader` có `responsive` xếp tiêu đề, bộ chọn phạm vi và lệnh thành ba hàng. Tiêu đề được xuống dòng và cụm lệnh được ngắt hàng trong khung. Chữ gợi ý trong ô nhập MRX đang hoạt động trên nền `bg-surface` dùng `text-muted` để đạt ít nhất 4,5:1.
+- Motion điều khiển, popup và phản hồi ghi dùng `--motion-feedback-duration` 120 ms. Hiệu ứng hữu hạn tối đa theo `--motion-maximum-duration` 150 ms. Biên nhận hiện ngay cùng nội dung, chỉ đổi opacity. Reduced motion giữ nguyên nhãn, thứ tự xuất hiện và khả năng thao tác.
+- Nút làm mới dùng `RefreshButton` và trạng thái request của màn hình. Chữ **Làm mới** và kích thước nút giữ nguyên. Biểu tượng xoay một vòng khi bấm theo token 150 ms và quay tiếp nếu request còn chờ. Nút chặn bấm lặp và báo bận qua `aria-busy` trong thời gian request, rồi nhận thao tác lại ngay khi request kết thúc. Khi giảm chuyển động, biểu tượng đứng yên và giảm nhẹ độ đậm trong lúc chờ. Hộp thoại dùng hiệu ứng vào chung và giữ quy tắc trả focus khi đóng.

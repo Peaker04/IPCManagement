@@ -63,7 +63,8 @@ public static class SystemOperationEligibility
     public static OperationDisposition Classify(string controller, string action)
     {
         if (controller == "MrxWeeklyBomCoverage" ||
-            (controller == "DishBomImports" && action is "DownloadMrxBomTemplate" or "PreviewMrxBomImport" or "CommitMrxBomImport"))
+            (controller == "DishBomImports" && action is "DownloadMrxBomTemplate" or "PreviewMrxBomImport" or "CommitMrxBomImport")
+            || (controller == "Ingredients" && action is "GetMrxSupplierGroups" or "GetMrxSupplierGroupHistory" or "UpdateMrxSupplierGroup"))
             return OperationDisposition.ReconciliationOnly;
         if (controller.Equals("ReconciliationActuals", StringComparison.OrdinalIgnoreCase)
             && (action.Equals("Purchased", StringComparison.OrdinalIgnoreCase) || action.Equals("Issued", StringComparison.OrdinalIgnoreCase)))

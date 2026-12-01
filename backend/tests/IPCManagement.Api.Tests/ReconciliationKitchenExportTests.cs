@@ -60,7 +60,7 @@ public sealed class ReconciliationKitchenExportTests
         Assert.Equal(100, fixture.Contributors[0].FrozenServings);
     }
     [Fact]
-    public async Task Scoped_xlsx_groups_only_equal_frozen_recipes_and_adds_quantities_once()
+    public async Task Scoped_xlsx_keeps_each_customer_servings_and_frozen_recipe_on_its_own_sheet()
     {
         await using var database = await WorkflowGenerationTests.WorkflowFixture.CreateAsync();
         await using var context = database.CreateContext();
@@ -90,47 +90,31 @@ public sealed class ReconciliationKitchenExportTests
         var bytes = file.FileContents;
         PreparationWorkbookSchemaTests.Validate(bytes);
         using var archive = new ZipArchive(new MemoryStream(bytes));
-        using var sheet = archive.GetEntry("xl/worksheets/sheet1.xml")!.Open();
-        var xml = XDocument.Load(sheet);
-        var ns = xml.Root!.Name.Namespace;
-        var cells = xml.Descendants(ns + "c").ToDictionary(cell => (string)cell.Attribute("r")!);
-        using var stylesStream = archive.GetEntry("xl/styles.xml")!.Open();
-        var styles = XDocument.Load(stylesStream).Root!;
-        XElement Format(string cell) =>
-            styles.Element(ns + "cellXfs")!.Elements(ns + "xf").ElementAt((int)cells[cell].Attribute("s")!);
-        foreach (var cell in new[] { "A1", "F1", "F2", "I1" })
+        Assert.Equal(new[] { "Phiếu nấu KH1", "Phiếu nấu KH2", "Phiếu nấu KH3" }, SheetNames(archive));
+        for (var i = 1; i <= 3; i++)
         {
-            var header = Format(cell);
-            Assert.Equal("1", (string?)header.Attribute("applyBorder"));
-            var border = styles.Element(ns + "borders")!.Elements(ns + "border").ElementAt((int)header.Attribute("borderId")!);
-            Assert.All(new[] { "left", "right", "top", "bottom" }, edge =>
-                Assert.NotNull(border.Element(ns + edge)?.Attribute("style")));
+            var cells = SheetCells(archive, i);
+            Assert.Equal($"Số suất KH{i}", cells["B1"].Value);
+            Assert.Equal("Thứ 2 · 14/09/2026", cells["A3"].Value);
+            Assert.Equal("Cơm rang", cells["A5"].Value);
+            Assert.Equal("100", cells["B5"].Value);
+            Assert.Equal(i == 3 ? "0.12" : "0.08", cells["D5"].Value);
+            Assert.Equal(i == 3 ? "12" : "8", cells["E5"].Value);
+            Assert.Equal("5", cells["E6"].Value);
+            Assert.Equal("Ghi chú", cells["F1"].Value);
+            Assert.Equal("–", cells["F5"].Value);
+            Assert.DoesNotContain(cells.Values, cell => cell.Value.Contains("Số suất theo khách", StringComparison.Ordinal));
         }
-        Assert.Equal("Thứ 2 · 14/09/2026", cells["A3"].Value);
-        Assert.NotEqual((int)Format("A1").Attribute("fillId")!, (int)Format("A3").Attribute("fillId")!);
-        Assert.NotEqual((int)Format("A4").Attribute("fillId")!, (int)Format("A3").Attribute("fillId")!);
-        var dishAlignment = Format("A5").Element(ns + "alignment");
-        Assert.Equal("center", (string?)dishAlignment?.Attribute("horizontal"));
-        Assert.Equal("center", (string?)dishAlignment?.Attribute("vertical"));
-        Assert.Equal("Ghi chú", cells["I1"].Value);
-        Assert.All(new[] { "A5:A6", "B5:B6", "F5:F6", "I5:I6", "A7:A8" }, expected =>
-            Assert.Contains(xml.Descendants(ns + "mergeCell"), cell => (string?)cell.Attribute("ref") == expected));
-        Assert.Equal(new[] { "200", "100", "100", "–" }, new[] { "B5", "F5", "G5", "H5" }.Select(r => cells[r].Value));
-        Assert.Equal(new[] { "100", "–", "–", "100" }, new[] { "B7", "F7", "G7", "H7" }.Select(r => cells[r].Value));
-        Assert.Equal(new[] { "16", "10", "12", "5" }, new[] { "E5", "E6", "E7", "E8" }.Select(r => cells[r].Value));
-        Assert.Equal("–", cells["I5"].Value);
 
         fixtures[1].Contributors[0].FrozenCanonicalUnitToBaseRate = null;
         await context.SaveChangesAsync();
         var incomplete = await new ReconciliationKitchenExportService(context).BuildScopedXlsxAsync(first.Monday, ids, first.Monday, "MORNING");
         using var incompleteArchive = new ZipArchive(new MemoryStream(incomplete));
-        using var incompleteSheet = incompleteArchive.GetEntry("xl/worksheets/sheet1.xml")!.Open();
-        var incompleteCells = XDocument.Load(incompleteSheet).Descendants(ns + "c").ToDictionary(cell => (string)cell.Attribute("r")!);
-        Assert.Equal(new[] { "100", "100", "100" }, new[] { "B5", "B7", "B9" }.Select(r => incompleteCells[r].Value));
-        Assert.Equal("Chưa đủ dữ liệu", incompleteCells["D7"].Value);
-        Assert.Contains("Cần kiểm tra định lượng", incompleteCells["I7"].Value);
+        var incompleteCells = SheetCells(incompleteArchive, 2);
+        Assert.Equal("100", incompleteCells["B5"].Value);
+        Assert.Equal("Chưa đủ dữ liệu", incompleteCells["D5"].Value);
+        Assert.Contains("Cần kiểm tra định lượng", incompleteCells["F5"].Value);
 
-        // A second selected lot for KH1 must not stop two other customers with the same recipe from sharing a block.
         fixtures[1].Contributors[0].FrozenCanonicalUnitToBaseRate = 1m;
         changed.FrozenBomQuantityPerServing = 0.08m;
         changed.SourceQuantity -= 4m;
@@ -147,14 +131,13 @@ public sealed class ReconciliationKitchenExportTests
         var duplicateFile = Assert.IsType<FileContentResult>(await reloadedController.ScopedXlsx(
             first.Monday, [.. ids, GuidHelper.ToGuid(duplicate.BatchId)], first.Monday, "MORNING"));
         using var duplicateArchive = new ZipArchive(new MemoryStream(duplicateFile.FileContents));
-        using var duplicateSheet = duplicateArchive.GetEntry("xl/worksheets/sheet1.xml")!.Open();
-        var duplicateXml = XDocument.Load(duplicateSheet);
-        Assert.Equal(6, duplicateXml.Descendants(ns + "row").Skip(4).Count());
-        var duplicateCells = duplicateXml.Descendants(ns + "c").ToDictionary(cell => (string)cell.Attribute("r")!);
-        Assert.Equal(new[] { "100", "100", "200" }, new[] { "B5", "B7", "B9" }.Select(r => duplicateCells[r].Value));
-        Assert.Equal(new[] { "–", "–", "100", "100" }, new[] { "F9", "G9", "H9", "I9" }.Select(r => duplicateCells[r].Value));
-        Assert.Equal("Cơm rang", duplicateCells["A9"].Value);
-        Assert.Equal("16", duplicateCells["E9"].Value);
+        Assert.Equal(new[] { "Phiếu nấu KH1", "Phiếu nấu KH2", "Phiếu nấu KH3" }, SheetNames(duplicateArchive));
+        var duplicateCells = SheetCells(duplicateArchive, 1);
+        Assert.Equal("100", duplicateCells["B5"].Value);
+        Assert.Equal("100", duplicateCells["B7"].Value);
+        Assert.Contains("Đối chiếu các lô cùng khách", duplicateCells["F5"].Value);
+        Assert.Contains("Lô 2", duplicateCells["F7"].Value);
+        Assert.Equal("100", SheetCells(duplicateArchive, 2)["B5"].Value);
         Assert.Equal(beforeExport, await reader.Reconciliationbatchcontributors.AsNoTracking().CountAsync());
     }
 
@@ -172,7 +155,7 @@ public sealed class ReconciliationKitchenExportTests
     }
 
     [Fact]
-    public async Task Scoped_xlsx_lists_many_customers_vertically_without_repeating_ingredient_quantities()
+    public async Task Scoped_xlsx_keeps_seven_customer_sheets_with_independent_quantities()
     {
         await using var context = CreateContext();
         var first = Seed(context);
@@ -188,14 +171,14 @@ public sealed class ReconciliationKitchenExportTests
         var bytes = await new ReconciliationKitchenExportService(context).BuildScopedXlsxAsync(first.Monday, ids, first.Monday, "MORNING");
         PreparationWorkbookSchemaTests.Validate(bytes);
         using var archive = new ZipArchive(new MemoryStream(bytes));
-        using var sheet = archive.GetEntry("xl/worksheets/sheet1.xml")!.Open();
-        var xml = XDocument.Load(sheet);
-        var ns = xml.Root!.Name.Namespace;
-        var cells = xml.Descendants(ns + "c").ToDictionary(cell => (string)cell.Attribute("r")!);
-        Assert.Equal("Ghi chú", cells["G1"].Value);
-        Assert.Equal("700", cells["B5"].Value);
-        Assert.Equal(Enumerable.Range(1, 7).Select(index => $"KH{index} · 100"), Enumerable.Range(5, 7).Select(row => cells[$"F{row}"].Value));
-        Assert.Equal(new[] { "56", "35" }, Enumerable.Range(5, 7).Select(row => cells[$"E{row}"].Value).Where(value => value.Length > 0));
+        Assert.Equal(Enumerable.Range(1, 7).Select(i => $"Phiếu nấu KH{i}"), SheetNames(archive));
+        for (var i = 1; i <= 7; i++)
+        {
+            var cells = SheetCells(archive, i);
+            Assert.Equal($"Số suất KH{i}", cells["B1"].Value);
+            Assert.Equal("100", cells["B5"].Value);
+            Assert.Equal(new[] { "8", "5" }, new[] { cells["E5"].Value, cells["E6"].Value });
+        }
     }
 
     [Fact]
@@ -220,7 +203,8 @@ public sealed class ReconciliationKitchenExportTests
         var ns = xml.Root!.Name.Namespace;
         var rows = xml.Descendants(ns + "row").Skip(1).ToArray();
         Assert.Equal(7, rows.Length);
-        Assert.Equal(new[] { "KH1 · Lô 1", "KH1 · Lô 2" }, rows[0].Elements(ns + "c").Skip(5).Take(2).Select(cell => cell.Value));
+        Assert.Equal(new[] { "Phiếu nấu KH1" }, SheetNames(archive));
+        Assert.Equal("Số suất KH1", xml.Descendants(ns + "c").Single(cell => (string?)cell.Attribute("r") == "B1").Value);
         Assert.Equal("Thứ 2 · 14/09/2026", rows[1].Value);
         Assert.Equal("Ca sáng · Mặn", rows[2].Value);
         Assert.Equal(new[] { "100", "", "100", "" }, rows.Skip(3).Select(row => row.Elements(ns + "c").ElementAt(1).Value));
@@ -282,13 +266,17 @@ public sealed class ReconciliationKitchenExportTests
         PreparationWorkbookSchemaTests.Validate(bytes);
         using var archive = new ZipArchive(new MemoryStream(bytes));
         using var workbook = archive.GetEntry("xl/workbook.xml")!.Open();
-        Assert.Contains("'Phiếu nấu'!$1:$2", XDocument.Load(workbook).ToString());
+        var workbookXml = XDocument.Load(workbook);
+        Assert.Equal(new[] { $"Phiếu nấu {longCode[..21]}", "Phiếu nấu KH1", "Phiếu nấu KH2" }, SheetNames(archive));
+        Assert.Contains($"'Phiếu nấu {longCode[..21]}'!$1:$2", workbookXml.ToString());
+        Assert.Contains("'Phiếu nấu KH1'!$1:$2", workbookXml.ToString());
+        Assert.Contains("'Phiếu nấu KH2'!$1:$2", workbookXml.ToString());
         using var sheet = archive.GetEntry("xl/worksheets/sheet1.xml")!.Open();
         var xml = XDocument.Load(sheet);
         var ns = xml.Root!.Name.Namespace;
         var headers = xml.Descendants(ns + "row").Take(2).ToArray();
-        Assert.Equal(new[] { longCode, "KH1", "KH2" }, headers[1].Elements().Skip(5).Take(3).Select(cell => cell.Value));
-        Assert.True((int)headers[1].Attribute("ht")! >= 45, "The 23-character customer code wraps past two lines at the printed column width.");
+        Assert.Equal($"Số suất {longCode}", headers[0].Elements().ElementAt(1).Value);
+        Assert.True((int)headers[0].Attribute("ht")! > 26, "The long customer heading needs room to wrap in print.");
         var allRows = xml.Descendants(ns + "row").ToDictionary(row => (int)row.Attribute("r")!);
         var pageBreaks = xml.Root.Element(ns + "rowBreaks")!.Elements(ns + "brk").ToArray();
         Assert.NotEmpty(pageBreaks);
@@ -299,18 +287,32 @@ public sealed class ReconciliationKitchenExportTests
         Assert.DoesNotContain("(tiếp)", xml.ToString());
         var rows = xml.Descendants(ns + "row").Skip(2).Select(row => row.Elements().ToArray())
             .Where(row => row[2].Value.Length > 0).ToArray();
-        Assert.Equal(69, rows.Length);
+        Assert.Equal(23, rows.Length);
         var additions = rows.Where(row => row[0].Value.StartsWith(longDish, StringComparison.Ordinal)).ToArray();
-        Assert.Equal(60, additions.Length);
+        Assert.Equal(20, additions.Length);
         Assert.All(additions, row =>
         {
             Assert.Equal($"{longIngredient} (kg)", row[2].Value);
             Assert.Equal("30", row[1].Value);
-            Assert.Single(row.Skip(5).Take(3), cell => cell.Value == "30");
             Assert.Equal("n", (string?)row[3].Attribute("t"));
             Assert.Equal("0.04", row[3].Value);
             Assert.Equal("1.2", row[4].Value);
         });
+    }
+
+    private static string[] SheetNames(ZipArchive archive)
+    {
+        using var stream = archive.GetEntry("xl/workbook.xml")!.Open();
+        var document = XDocument.Load(stream);
+        var ns = document.Root!.Name.Namespace;
+        return document.Descendants(ns + "sheet").Select(sheet => (string)sheet.Attribute("name")!).ToArray();
+    }
+
+    private static Dictionary<string, XElement> SheetCells(ZipArchive archive, int sheet)
+    {
+        using var stream = archive.GetEntry($"xl/worksheets/sheet{sheet}.xml")!.Open();
+        var document = XDocument.Load(stream);
+        return document.Descendants(document.Root!.Name.Namespace + "c").ToDictionary(cell => (string)cell.Attribute("r")!);
     }
 
     [Fact]

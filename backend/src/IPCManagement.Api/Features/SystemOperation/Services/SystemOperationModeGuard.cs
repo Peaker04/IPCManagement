@@ -1,6 +1,8 @@
 using IPCManagement.Api.Data;
 using Microsoft.EntityFrameworkCore;
 
+using IPCManagement.Api.Exceptions;
+
 namespace IPCManagement.Api.Features.SystemOperation.Services;
 
 public sealed class SystemOperationModeGuard(IpcManagementContext context)
@@ -26,5 +28,4 @@ public sealed class SystemOperationModeGuard(IpcManagementContext context)
 
 public sealed record SystemOperationSnapshot(string Mode, long Version, DateTime UpdatedAt);
 public sealed class SystemOperationAuthorityException(string message) : InvalidOperationException(message);
-public sealed class SystemOperationUnavailableException(string message) : InvalidOperationException(message);
 public sealed class SystemOperationConflictException(string message) : InvalidOperationException(message);

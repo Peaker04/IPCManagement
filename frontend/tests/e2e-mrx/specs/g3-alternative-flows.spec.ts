@@ -321,7 +321,7 @@ test.describe('@G3-Alt Alternative Business Flows', () => {
     expect(reports.completed!.totalIssued!.toFixed(6)).toBe(Number(issued).toFixed(6));
     for (const report of [
       { view: 'variances', button: 'Tải Excel Sổ chênh lệch', header: 'Mã lô' },
-      { view: 'audit', button: 'Tải Excel Nhật ký', header: 'Mã nhật ký' },
+      { view: 'audit', button: 'Xuất Excel toàn bộ nhật ký lô', header: 'Mã nhật ký' },
     ]) {
       await managerPage.goto(`/reconciliation?view=${report.view}&batchId=${batchId}`);
       const control = managerPage.getByRole('button', { name: report.button, exact: true });

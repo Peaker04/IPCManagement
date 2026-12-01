@@ -45,6 +45,6 @@ public sealed class MrxReportWorkbookPerformanceTests
         var xml = await reader.ReadToEndAsync();
         xml.Should().Contain("<row r=\"1\">");
         xml.Should().Contain("<row r=\"10501\">");
-        xml.Should().Contain("<autoFilter ref=\"A1:L10501\"/>");
+        xml.Should().Contain("<autoFilter ref=\"A1:N10501\"/>");
     }
 }

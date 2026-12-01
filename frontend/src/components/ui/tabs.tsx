@@ -15,6 +15,7 @@ export interface TabsProps {
   onChange: (id: string) => void;
   className?: string;
   size?: 'sm' | 'default';
+  'aria-label'?: string;
 }
 
 export function Tabs({
@@ -23,6 +24,7 @@ export function Tabs({
   onChange,
   className,
   size = 'default',
+  'aria-label': label,
 }: TabsProps) {
   const handleKeyDown = (e: React.KeyboardEvent, index: number) => {
     let nextIndex = index;
@@ -35,12 +37,14 @@ export function Tabs({
     if (nextIndex !== index && !items[nextIndex].disabled) {
       e.preventDefault();
       onChange(items[nextIndex].id);
+      e.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[nextIndex]?.focus();
     }
   };
 
   return (
     <div
       role="tablist"
+      aria-label={label}
       aria-orientation="horizontal"
       className={twMerge(
         clsx(

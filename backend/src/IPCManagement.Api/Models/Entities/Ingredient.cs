@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 
 namespace IPCManagement.Api.Models.Entities;
 
@@ -19,6 +20,8 @@ public partial class Ingredient
 
     public bool IsFreshDaily { get; set; }
     public string PreparationGroupCode { get; set; } = "UNCLASSIFIED";
+    [JsonIgnore]
+    public string? MrxSupplierGroupCode { get; set; }
 
     public bool? IsActive { get; set; }
 

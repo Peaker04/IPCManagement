@@ -236,6 +236,10 @@ namespace IPCManagement.Api.Migrations
                         .HasColumnType("varchar(100)")
                         .HasColumnName("fieldName");
 
+                    b.Property<DateTime?>("MrxSupplierGroupChangedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("mrxSupplierGroupChangedAt");
+
                     b.Property<string>("NewValue")
                         .HasColumnType("text")
                         .HasColumnName("newValue");
@@ -946,6 +950,11 @@ namespace IPCManagement.Api.Migrations
                     b.Property<bool>("IsFreshDaily")
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("isFreshDaily");
+
+                    b.Property<string>("MrxSupplierGroupCode")
+                        .HasMaxLength(24)
+                        .HasColumnType("varchar(24)")
+                        .HasColumnName("mrxSupplierGroupCode");
 
                     b.Property<string>("PreparationGroupCode")
                         .IsRequired()

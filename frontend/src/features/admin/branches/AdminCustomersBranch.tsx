@@ -1,10 +1,10 @@
 import { useMemo, useRef, useState } from 'react';
-import { Users, UserPlus, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react';
+import { Users, UserPlus, CheckCircle2, AlertCircle } from 'lucide-react';
 import { StateBoundary } from '../../../components/workbench/StateBoundary';
 import { DataGrid, type ColumnDef } from '../../../components/workbench/DataGrid';
 import { IdentifierText } from '../../../components/ui/identifier-text';
 import { Badge } from '../../../components/ui/badge';
-import { Button } from '../../../components/ui/button';
+import { Button, RefreshButton } from '../../../components/ui/button';
 import { Num } from '../../../components/ui/num';
 import { CreateCustomerModal } from '../CreateCustomerModal';
 import { CustomerServiceShiftField } from '../CustomerServiceShiftField';
@@ -181,16 +181,7 @@ export function AdminCustomersBranch() {
           </Button>
           </ActionGuard>
 
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void loadData()}
-            disabled={isLoading || statusSaving}
-            className="h-7 px-2.5 text-xs flex items-center gap-1"
-          >
-            <RefreshCw size={12} className={isLoading ? 'animate-spin' : ''} aria-hidden="true" />
-            <span>Làm mới</span>
-          </Button>
+          <RefreshButton size="sm" loading={isLoading} disabled={statusSaving} onClick={() => void loadData()} />
         </div>
       </div>
 

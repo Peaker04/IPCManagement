@@ -675,7 +675,7 @@ public class InventoryIssueServiceTests
                 isActive INTEGER DEFAULT 1
             );
 
-            CREATE TABLE ingredients (preparationGroupCode TEXT NOT NULL DEFAULT 'UNCLASSIFIED',
+            CREATE TABLE ingredients (mrxSupplierGroupCode TEXT NULL,preparationGroupCode TEXT NOT NULL DEFAULT 'UNCLASSIFIED',
                 ingredientId BLOB PRIMARY KEY,
                 ingredientCode TEXT,
                 ingredientName TEXT,
@@ -734,7 +734,7 @@ public class InventoryIssueServiceTests
 
             CREATE TABLE auditlogs (
                 auditId BLOB PRIMARY KEY,
-                changedAt TEXT,
+                changedAt TEXT, mrxSupplierGroupChangedAt TEXT NULL,
                 changedBy BLOB,
                 businessArea TEXT,
                 entityName TEXT,

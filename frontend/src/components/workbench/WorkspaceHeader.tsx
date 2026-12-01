@@ -72,6 +72,8 @@ export function WorkspaceHeader({
 }: WorkspaceHeaderProps) {
   return (
     <header
+      data-slot="workspace-header"
+      data-responsive={responsive || undefined}
       className={twMerge(
         clsx(
           'min-h-14 shrink-0 border-b border-slate-200 bg-white px-4 sm:px-5 items-center z-20',

@@ -116,6 +116,110 @@ describe('AdminDataPage — Conformance & Behavioral Audit', () => {
   });
   afterEach(() => { expect(unexpected).toEqual([]); });
 
+  it('changes and explicitly clears a group in MRX after reconciling a stale selection', async () => {
+    const user = userEvent.setup();
+    const ingredient = mockIngredientsPage1.items[0];
+    const itemEndpoint = `/ingredients/${ingredient.ingredientId}`;
+    const updates: unknown[] = [];
+    let group = { code: 'RICE' as string | null, label: 'NCC Gạo' };
+    let stale = true;
+    let verifyFails = true;
+    ingredientResponse.mockImplementation(async () => ({
+      ...mockIngredientsPage1, items: [{ ...ingredient, mrxSupplierGroup: group }],
+    }));
+    const originalApi = vi.mocked(transport.apiClient).getMockImplementation()!;
+    vi.mocked(transport.apiClient).mockImplementation(async <T,>(endpoint: string, options?: RequestInit) => {
+      if (endpoint === '/system-operation-mode') return {
+        mode: 'MATERIAL_RECONCILIATION', version: 2, capabilities: { navigation: [], pageTabs: {} },
+      } as T;
+      if (endpoint === '/ingredients/mrx-supplier-groups')
+        return [{ code: 'RICE', label: 'NCC Gạo' }, { code: 'DAIRY', label: 'NCC Sữa và chế phẩm' }] as T;
+      if (endpoint === `${itemEndpoint}/mrx-supplier-group`) {
+        updates.push(JSON.parse(String(options?.body)));
+        if (stale) {
+          stale = false;
+          group = { code: 'DAIRY', label: 'NCC Sữa và chế phẩm' };
+          throw new transport.ApiError(409, 'Nhóm NCC đã thay đổi.');
+        }
+        group = { code: null, label: 'Chưa phân nhóm' };
+        return group as T;
+      }
+      if (endpoint === itemEndpoint) {
+        if (group.code === null && verifyFails) {
+          verifyFails = false;
+          throw new transport.ApiError(503, 'Dịch vụ chưa sẵn sàng.');
+        }
+        return { ...ingredient, mrxSupplierGroup: group } as T;
+      }
+      if (endpoint === `${itemEndpoint}/mrx-supplier-group/history?pageNumber=1&pageSize=5`) {
+        const items = [
+          { auditId: '00000000-0000-0000-0000-000000000019', changedAt: '2026-11-27T10:30:00Z', changedByName: 'Quản trị kho', previousGroupLabel: 'Chưa phân nhóm', newGroupLabel: 'NCC Gạo' },
+        ];
+        if (group.code === 'DAIRY') items.unshift({
+          auditId: '00000000-0000-0000-0000-000000000020', changedAt: '2026-11-27T10:31:00Z', changedByName: 'Quản trị danh mục', previousGroupLabel: 'NCC Gạo', newGroupLabel: 'NCC Sữa và chế phẩm',
+        });
+        return {
+          items, totalCount: items.length, pageNumber: 1, pageSize: 5, totalPages: 1, hasPrev: false, hasNext: false,
+        } as T;
+      }
+      return originalApi(endpoint, options) as Promise<T>;
+    });
+    localStorage.setItem('ipc_v3_mode', 'MATERIAL_RECONCILIATION');
+    renderPage('/admin-data?view=ingredients');
+    expect(await screen.findByRole('cell', { name: 'NCC Gạo' })).toBeVisible();
+    expect(screen.getByRole('columnheader', { name: 'Nhóm NCC' })).toBeVisible();
+    expect(screen.queryByRole('columnheader', { name: 'Kho quản lý' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Loại hàng' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: `Đổi nhóm NCC ${ingredient.ingredientName}` }));
+    await user.click(screen.getByRole('button', { name: 'Lịch sử đổi nhóm' }));
+    expect(await screen.findByText('Quản trị kho')).toBeVisible();
+    const groupSelect = await screen.findByRole('combobox', { name: 'Nhóm NCC' });
+    await user.selectOptions(groupSelect, '');
+    await user.click(screen.getByRole('button', { name: 'Lưu nhóm' }));
+    await user.click(await screen.findByRole('button', { name: 'Tải lại nhóm' }));
+    expect(groupSelect).toHaveValue('');
+    expect(await screen.findByText('Quản trị danh mục')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Lưu nhóm' }));
+    const verifyButton = await screen.findByRole('button', { name: 'Kiểm tra lại' });
+    expect(screen.getByRole('button', { name: 'Lưu nhóm' })).toBeDisabled();
+    expect(screen.queryByText('Đã cập nhật nhóm NCC')).not.toBeInTheDocument();
+    await user.click(verifyButton);
+    expect(await screen.findByText('Đã cập nhật nhóm NCC')).toBeVisible();
+    expect(await screen.findByRole('cell', { name: 'Chưa phân nhóm' })).toBeVisible();
+    expect(updates).toEqual([{ expectedCode: 'RICE', code: null }, { expectedCode: 'DAIRY', code: null }]);
+  });
+
+  it('keeps the MRX group editor usable after a group list request fails', async () => {
+    const user = userEvent.setup();
+    const ingredient = mockIngredientsPage1.items[0];
+    ingredientResponse.mockResolvedValue({
+      ...mockIngredientsPage1,
+      items: [{ ...ingredient, mrxSupplierGroup: { code: null, label: 'Chưa phân nhóm' } }],
+    });
+    let calls = 0;
+    const originalApi = vi.mocked(transport.apiClient).getMockImplementation()!;
+    vi.mocked(transport.apiClient).mockImplementation(async <T,>(endpoint: string, options?: RequestInit) => {
+      if (endpoint === '/system-operation-mode') return {
+        mode: 'MATERIAL_RECONCILIATION', version: 2, capabilities: { navigation: [], pageTabs: {} },
+      } as T;
+      if (endpoint === '/ingredients/mrx-supplier-groups') {
+        calls += 1;
+        if (calls === 1) throw new transport.ApiError(503, 'Dịch vụ chưa sẵn sàng.');
+        return [{ code: 'RICE', label: 'NCC Gạo' }] as T;
+      }
+      return originalApi(endpoint, options) as Promise<T>;
+    });
+    localStorage.setItem('ipc_v3_mode', 'MATERIAL_RECONCILIATION');
+    renderPage('/admin-data?view=ingredients');
+    await user.click(await screen.findByRole('button', { name: `Đổi nhóm NCC ${ingredient.ingredientName}` }));
+    expect(await screen.findByText('Không tải được danh sách nhóm NCC.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Lưu nhóm' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Thử lại' }));
+    expect(await screen.findByRole('option', { name: 'NCC Gạo' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Nhóm NCC' })).toHaveValue('');
+    expect(calls).toBe(2);
+  });
+
   it('creates an ingredient from the catalog and refreshes the list', async () => {
     const created = { ...mockIngredientsPage1.items[0], ingredientId: '00000000-0000-0000-0000-000000000004', ingredientCode: 'NL-RAU-RAM', ingredientName: 'Rau răm', referencePrice: 0, isFreshDaily: true };
     ingredientResponse.mockImplementation(async params => params?.searchKeyword === 'NL-RAU-RAM'
@@ -172,6 +276,44 @@ describe('AdminDataPage — Conformance & Behavioral Audit', () => {
     expect(await screen.findByText(updated.ingredientName)).toBeVisible();
   });
 
+  it('edits MRX ingredient details without sending either group field', async () => {
+    const ingredient = {
+      ...mockIngredientsPage1.items[0],
+      preparationGroupCode: 'RICE',
+      mrxSupplierGroup: { code: 'SEASONING', label: 'NCC Gia vị' },
+      isFreshDaily: true,
+    };
+    const itemEndpoint = `/ingredients/${ingredient.ingredientId}`;
+    let persisted = ingredient;
+    ingredientResponse.mockImplementation(async () => ({ ...mockIngredientsPage1, items: [persisted] }));
+    const originalApi = vi.mocked(transport.apiClient).getMockImplementation()!;
+    vi.mocked(transport.apiClient).mockImplementation(async <T,>(endpoint: string, options?: RequestInit): Promise<T> => {
+      if (endpoint === '/system-operation-mode') return {
+        mode: 'MATERIAL_RECONCILIATION', version: 2, capabilities: { navigation: [], pageTabs: {} },
+      } as T;
+      if (endpoint === itemEndpoint && options?.method === 'PUT') {
+        persisted = { ...persisted, ...JSON.parse(String(options.body)) };
+        return persisted as T;
+      }
+      return originalApi(endpoint, options) as Promise<T>;
+    });
+    localStorage.setItem('ipc_v3_mode', 'MATERIAL_RECONCILIATION');
+    renderPage('/admin-data?view=ingredients');
+
+    await userEvent.click(await screen.findByRole('button', { name: `Sửa nguyên liệu ${ingredient.ingredientName}` }));
+    expect(screen.queryByRole('combobox', { name: 'Nhóm cung ứng' })).not.toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Yêu cầu ngày sản xuất và hạn sử dụng khi nhận hàng' })).toBeChecked();
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Giá tham chiếu' }), { target: { value: '30000' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+
+    const writes = vi.mocked(transport.apiClient).mock.calls.filter(([, options]) => options?.method === 'PUT');
+    expect(writes.map(([endpoint, options]) => [endpoint, JSON.parse(String(options?.body))])).toEqual([
+      [itemEndpoint, { referencePrice: 30000, isFreshDaily: true }],
+    ]);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Sửa nguyên liệu' })).not.toBeInTheDocument());
+    expect(await screen.findByRole('cell', { name: 'NCC Gia vị' })).toBeVisible();
+  });
+
   it('does not offer catalog creation to a read-only role', async () => {
     const user = JSON.parse(localStorage.getItem('ipc_v3_user')!);
     localStorage.setItem('ipc_v3_user', JSON.stringify({ ...user, roleCode: 'CHEF', roleName: 'Chef', isAdminFullAccess: false, permissions: ['catalog.read'] }));
@@ -208,7 +350,7 @@ describe('AdminDataPage — Conformance & Behavioral Audit', () => {
       await act(async () => { await vi.advanceTimersByTimeAsync(300); });
       expect(get).not.toHaveBeenCalled();
       fireEvent.compositionEnd(input);
-      await act(async () => { await Promise.resolve(); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(300); });
       expect(get).toHaveBeenCalledTimes(1);
       expect(get).toHaveBeenCalledWith({ pageNumber: 1, pageSize: 25, searchKeyword: 'Thịt' }, expect.any(AbortSignal));
     } finally { vi.useRealTimers(); }

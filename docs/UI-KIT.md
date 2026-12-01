@@ -19,7 +19,7 @@ Toàn bộ 45+ file rời rạc trước đây trong thư mục `components/comm
 
 | Nhóm chức năng cũ trong `common/` | Thành phần cũ | Thành phần thay thế chuẩn hóa (3-Zone) | Vị trí thư mục chuẩn |
 | :--- | :--- | :--- | :--- |
-| **Nhóm A: Layout & Shell** (9 components) | `OperationalFrame`, `CommandBar`, `PageBanner`, `ContextStrip`, `SectionPanel`, `DocumentRail`, `SideRail`, `PageStepper` | `AppShell`<br>`WorkspaceHeader` (Zone 1: h-12 / 48px)<br>`TelemetrySubbar` (Zone 2: h-10 / 40px) | `frontend/src/components/workbench/` |
+| **Nhóm A: Layout & Shell** (9 components) | `OperationalFrame`, `CommandBar`, `PageBanner`, `ContextStrip`, `SectionPanel`, `DocumentRail`, `SideRail`, `PageStepper` | `AppShell`<br>`WorkspaceHeader` (Zone 1: tối thiểu 56 px)<br>`TelemetrySubbar` (Zone 2: tối thiểu 44 px) | `frontend/src/components/workbench/` |
 | **Nhóm B: Table & Pagination** (8 components) | `TableViewport`, `PaginatedTableFrame`, `PaginationBar`, `CursorPaginationBar`, `TablePreferencesControl`, `TableSkeleton`, `SkeletonTableRow`, `TableEmptyState` | `DataGrid` (Zone 3: sticky header, inline pagination)<br>`SplitView` (Master-Detail)<br>`WorkbenchSkeleton` | `frontend/src/components/workbench/` |
 | **Nhóm C: State & Feedback** (9 components) | `QueryViewBoundary`, `QueryErrorAlert`, `EmptyState`, `InlineAlert`, `InfoNote`, `FieldError`, `ToastProvider`, `ServiceRunBlockerPanel`, `DiagnosticPanel` | `StateBoundary` (quản trị đủ 6 trạng thái UI)<br>`ReconciliationBlockerStrip` | `frontend/src/components/workbench/`<br>`frontend/src/features/reconciliation/` |
 | **Nhóm D: Formatting & Guards** (9 components) | `Num`, `IdentifierText`, `StatusBadge`, `NotificationBadge`, `ActionGuard`, `ActionAvailability`, `SearchField`, `FieldRow`, `ViewSwitcher`, `KeepAliveTabPanel`, `RefreshStatus` | 10 UI Primitives chuẩn WCAG AA: `Button`, `Input`, `Select`, `Badge`, `Checkbox`, `Num`, `IdentifierText`, `VietnameseDateInput`, `Modal`, `Tabs`, `ActionGuard` | `frontend/src/components/ui/` |
@@ -54,19 +54,19 @@ Các primitives cơ bản đạt chuẩn WCAG 2.1 AA, quản lý tương tác v�
   - Khung làm việc phải `flex-1 min-w-0 h-dvh flex flex-col overflow-hidden bg-slate-50/50`.
 
 ### 2. `WorkspaceHeader` (`components/workbench/WorkspaceHeader.tsx`) — Zone 1
-- **Kích thước**: Cao đúng **`48px`** (`h-12 shrink-0 border-b border-slate-200 bg-white px-4 flex items-center justify-between gap-3`).
+- **Kích thước**: Tối thiểu **56 px**. Caller có `responsive` cho phép tăng chiều cao khi bộ chọn hoặc lệnh xuống dòng.
 - **Nội dung**:
   - *Bên trái*: Tiêu đề trang (`text-sm font-semibold text-slate-900`) + Bộ chọn ngữ cảnh vận hành nằm ngang (Khách hàng select `w-52`, Tuần bắt đầu date input `w-36`, Pill định mức ca `Định mức: 25.000 ₫`).
   - *Bên phải*: Tối đa **1 nút primary** (`Rule D7`) + 1 nút outline tiện ích (`h-8`).
 
 ### 3. `TelemetrySubbar` (`components/workbench/TelemetrySubbar.tsx`) — Zone 2
-- **Kích thước**: Cao đúng **`40px`** (`h-10 shrink-0 border-b border-slate-200 bg-slate-50 px-4 flex items-center justify-between gap-3`).
+- **Kích thước**: Tối thiểu **44 px**. Caller có `responsive` cho phép điều khiển và trạng thái xuống dòng.
 - **Nội dung**:
   - *Bên trái*: Bộ chuyển ngày nhanh `[<] Thứ Hai, 21/09/2026 (1/6) [>]` hoặc Segmented View Switcher.
   - *Bên phải*: **Inline Telemetry Pills** nằm ngang trên 1 dòng duy nhất (`KHSX: 14 dòng` · `Ca: 2/2` · `Chờ xuất: 29/29` · `Chờ duyệt`). **Cấm tuyệt đối các hộp KPI Card cao 120px!**
 
 ### 4. `DataGrid` (`components/workbench/DataGrid.tsx`) — Zone 3 (Single Grid)
-- **Kích thước**: Chiếm trọn **`85% chiều cao khung nhìn`** (`flex-1 min-h-0 overflow-auto`).
+- **Kích thước**: Dùng phần chiều cao còn lại bên dưới tiêu đề và thanh thông tin. Vùng `overflow-auto` thuộc bảng.
 - **Quy cách**:
   - Duy nhất 1 thanh cuộn dọc mượt mà cho toàn bảng.
   - `thead` cố định (`sticky top-0 z-10 bg-slate-100 border-b border-slate-200`).
@@ -89,3 +89,27 @@ Quản lý 6 trạng thái UI sắc nét:
   4. *Filter Empty*: Bộ lọc không tìm thấy kết quả, có nút xóa bộ lọc.
 - `error`: Thông báo lỗi mạng/hệ thống kèm nút "Thử lại".
 - `permission-denied`: Trạng thái 403 khi không đủ quyền.
+- `partial`: Cho thấy phần dữ liệu đã xác nhận và báo phần chưa tải được.
+- `write-reconciliation`: Phân biệt đang ghi, máy chủ đã xác nhận, đang tải lại và xung đột giữ bản nháp.
+
+#### Mẫu workbench MRX
+
+- Với bảng giữ dữ liệu trong lúc tải lại, `StateBoundary` hỗ trợ `feedbackAfterContent` để thông báo và nút thử lại nằm sau vùng dữ liệu. Giữ dữ liệu cũ theo quyền, đánh dấu phạm vi trước và khóa thao tác nhầm. Khi bị từ chối quyền, bỏ dữ liệu của phạm vi bị từ chối.
+- Xuất kho ngày hiển thị mã phiếu từ biên nhận máy chủ và mở chi tiết qua **Xem phiếu**. Trong lúc chờ projection, cột thực xuất giữ số đã gửi ở chế độ chỉ đọc và trạng thái **Chờ cập nhật**. Số ròng vẫn theo bảng dữ liệu máy chủ trả về sau khi tải lại.
+- Khi lần tải đầu của Bàn điều hành thất bại toàn bộ, thông báo lỗi hoặc từ chối quyền dùng chính vùng chỉ số đang chờ nếu vai trò có vùng đó. Ở bố cục hai hàng chỉ số, giữ khoảng cao này để sơ đồ quy trình và các lối vào trạm ổn định. Khi tải được một phần, giữ dữ liệu đã có và báo lỗi ở vùng dữ liệu.
+- Trong dialog Lịch sử nguồn, nội dung chi tiết cuộn riêng và bộ phân trang nằm cố định trong footer. Giữ bề rộng vùng đọc khi thanh cuộn xuất hiện hoặc biến mất. Trang trước được đọc trong lúc chờ, với nút trang giữ focus và phản hồi lỗi ở footer. Khi đổi sự kiện, chi tiết mở từ trang đầu.
+- Với toolbar MRX, dùng vùng chọn phạm vi và nhãn trạng thái ổn định khi reflow. Nút chính và điều khiển tìm kiếm trong các toolbar đã áp dụng có vùng chạm 44 px. Bảng giữ sticky header/cột định danh và vùng cuộn riêng.
+
+#### Ánh xạ Figma và React cho MRX
+
+File IPC, trang **Design System**, section **MRX · Khung chuẩn** (`16:19521`). Kích thước mẫu tính theo chiều rộng vùng làm việc. Ở viewport 1440 px với sidebar mở, vùng chính rộng 1200 px. Ở 834 px vùng chính rộng 594 px. Khi vùng chính còn tối đa 560 px, biến thể `WorkspaceHeader` **Narrow** (`16:19236`) xếp tiêu đề, bộ chọn phạm vi, rồi vùng lệnh theo thứ tự đọc và Tab. `AppShell` bật quy tắc này khi mode và route đang mở đều thuộc MRX theo registry.
+
+| Specimen Figma | Route/view MRX | React owner và slot |
+|---|---|---|
+| Bàn điều hành `16:19249` | `/` | `ReconciliationDashboardPage` đặt khách hàng và kỳ vào `WorkspaceHeader.contextSelectors`, lệnh theo quyền vào `actions`. `WorkspaceFrame.Body` chứa chỉ số, danh sách lô và hàng đợi có phân trang riêng. |
+| Ma trận nguồn `16:19301` | `/weekly-menu?view=mrx-batch` | `MrxBatchHeaderBranch` đặt khách hàng, tuần và trạng thái lô vào `contextSelectors`. `MrxSourceEditGrid` cố định nhóm món và đầu bảng. Lệnh tiếp theo thuộc `MrxBatchWorkbench`. |
+| Bảng vận hành `16:19345` | Kho `mrx-daily`, `mrx-preparation`, `mrx-issues`. Đối soát `lines`, `variances`, `transactions`, `audit`, `completed`. | Caller dùng `WorkspaceHeader` cho phạm vi/lệnh, `TelemetrySubbar` cho ngày, công cụ và trạng thái, bảng hoặc danh sách hiện có trong `WorkspaceFrame.Body`. Chi tiết phiếu và chi tiết nguồn dùng modal theo từng nghiệp vụ. |
+| Danh sách và chi tiết `16:19396` | Thực đơn tuần `mrx-materials`, `mrx-plans`. Bếp trưởng `mrx-cooking`. | `MrxQuantityInspectionPage` và `MrxCookingWorkbench` giữ query, pager và lựa chọn theo phạm vi. Dùng `SplitView.master`, `detail`, `hasActiveDetail` và `onBackToMaster` tại caller có vùng chi tiết. |
+| Tablet `16:19435`, khung hẹp `16:19458`, trạng thái `16:19475` | Cả 13 bề mặt | `AppShell` xác định mode. `WorkspaceHeader.responsive` và container của `WorkspaceFrame` quyết định reflow. `StateBoundary` giữ hình học, khóa thao tác trên dữ liệu cũ và phục hồi ở đúng phạm vi. |
+
+Ánh xạ màu `bg-surface`, `border-subtle` và `text-muted` sang biến cùng tên trong `frontend/src/styles/index.css`. Chữ gợi ý trong ô nhập MRX đang hoạt động dùng `text-muted`. Với phản hồi hữu hạn, `--motion-feedback-duration` là 120 ms và `--motion-maximum-duration` là 150 ms. Reduced motion giữ nội dung, lệnh và vòng focus.

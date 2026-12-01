@@ -41,8 +41,10 @@ export function LocalizedBoundary({
 
   if (error && !isRecoverableError) {
     const message = error instanceof Error ? error.message : typeof error === 'string' ? error : 'Đã xảy ra lỗi tải dữ liệu';
+    // Keep React from reusing the full report region as the alert icon.
     return (
       <div
+        key="blocking-error"
         role="alert"
         className={clsx('flex-1 min-h-[200px] w-full flex flex-col items-center justify-center p-6 bg-white text-center', className)}
       >

@@ -1,9 +1,7 @@
-import { RefreshCw } from 'lucide-react';
-import { clsx } from 'clsx';
 import type { ReactNode } from 'react';
 import { WorkspaceHeader } from '../../../components/workbench/WorkspaceHeader';
 import { Select } from '../../../components/ui/select';
-import { Button } from '../../../components/ui/button';
+import { Button, RefreshButton } from '../../../components/ui/button';
 import { Badge } from '../../../components/ui/badge';
 import { ActionGuard } from '../../../components/ui/action-guard';
 import { toVietnameseDate } from '../../../utils/dates';
@@ -84,8 +82,8 @@ export function ReconciliationHeaderBranch({
     <WorkspaceHeader
       responsive
       className="mrx-scope-header mrx-reconciliation-header"
-      title="Đối soát nguyên liệu"
-      breadcrumb="Đối soát MRX · Bàn điều khiển Giám sát"
+      title={activeReportTab === 'audit' ? 'Nhật ký kiểm toán' : 'Đối soát nguyên liệu'}
+      breadcrumb={activeReportTab === 'audit' ? 'MRX · Đối soát nguyên liệu' : 'Đối soát MRX · Bàn điều khiển Giám sát'}
       contextSelectors={
         activeReportTab === 'completed' ? (
           completedFilters || <div className="min-h-9 flex items-center">
@@ -136,22 +134,9 @@ export function ReconciliationHeaderBranch({
         )
       }
       actions={
-          <WorkspaceHeader.Actions>
-            <Button
-              variant="outline"
-              size="default"
-              onClick={onRefresh}
-              disabled={isRefreshing}
-              className="h-9 text-sm font-medium flex items-center gap-1.5"
-            >
-              <RefreshCw
-                size={14}
-                className={clsx('transition-transform', isRefreshing && 'animate-spin')}
-                aria-hidden="true"
-              />
-              <span>Làm mới</span>
-            </Button>
-            {activeReportTab === 'lines' && canComplete && (
+        <WorkspaceHeader.Actions>
+          <RefreshButton loading={isRefreshing} onClick={onRefresh} />
+          {activeReportTab === 'lines' && canComplete && (
               <ActionGuard
                 capabilityId="RECON.BATCH.COMPLETE"
                 roles={['ADMIN', 'MANAGER', 'Quản lý']}

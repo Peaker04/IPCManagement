@@ -221,14 +221,19 @@ internal sealed class MrxAuditScopeQuery(IpcManagementContext context)
                 && context.Inventoryissues.Any(issue => issue.IssueId == audit.EntityId
                     && issue.ReconciliationBatchId != null
                     && batches.Any(batch => batch.BatchId == issue.ReconciliationBatchId))
+            || audit.EntityName == nameof(InventoryIssue) && audit.BusinessArea == "Lifecycle" && audit.FieldName == "Transition"
+                && (audit.NewValue == "ISSUED" || audit.NewValue == "SUPPLEMENTAL_ISSUED")
+                && batches.Any(batch => batch.BatchId == audit.EntityId)
             || audit.EntityName == nameof(InventoryIssueLine)
                 && context.Inventoryissuelines.Any(line => line.IssueLineId == audit.EntityId
                     && context.Inventoryissues.Any(issue => issue.IssueId == line.IssueId
                         && issue.ReconciliationBatchId != null
                         && batches.Any(batch => batch.BatchId == issue.ReconciliationBatchId)))
             || audit.EntityName == nameof(InventoryIssueLine) && audit.FieldName == nameof(InventoryIssueLine.IssuedQty)
-                && context.Reconciliationbatchdailylines.Any(line => line.DailyLineId == audit.EntityId
-                    && batches.Any(batch => batch.BatchId == line.BatchId))
+                && (context.Reconciliationbatchdailylines.Any(line => line.DailyLineId == audit.EntityId
+                        && batches.Any(batch => batch.BatchId == line.BatchId))
+                    || context.Reconciliationbatchlines.Any(line => line.BatchLineId == audit.EntityId
+                        && batches.Any(batch => batch.BatchId == line.BatchId)))
             || audit.EntityName == nameof(InventoryReturn)
                 && context.Inventoryreturns.Any(inventoryReturn => inventoryReturn.ReturnId == audit.EntityId
                     && context.Inventoryissues.Any(issue => issue.IssueId == inventoryReturn.IssueId

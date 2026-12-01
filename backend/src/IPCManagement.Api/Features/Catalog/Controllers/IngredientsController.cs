@@ -1,3 +1,4 @@
+using IPCManagement.Api.Data.Repositories;
 using IPCManagement.Api.Helpers;
 using IPCManagement.Api.Security;
 using Microsoft.AspNetCore.Authorization;
@@ -42,6 +43,60 @@ public class IngredientsController : ControllerBase
             return NotFound(ApiResponse.FailResult($"Không tìm thấy nguyên liệu với ID: {id}"));
 
         return Ok(ApiResponse<IngredientDto>.SuccessResult(result));
+    }
+
+    [HttpGet("mrx-supplier-groups")]
+    [ProducesResponseType(typeof(ApiResponse<IReadOnlyList<MrxSupplierGroupDto>>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public IActionResult GetMrxSupplierGroups()
+    {
+        var groups = MrxSupplierGroups.Labels
+            .OrderBy(group => group.Value, StringComparer.Create(System.Globalization.CultureInfo.GetCultureInfo("vi-VN"), false))
+            .Select(group => new MrxSupplierGroupDto(group.Key, group.Value))
+            .ToArray();
+        return Ok(ApiResponse<IReadOnlyList<MrxSupplierGroupDto>>.SuccessResult(groups));
+    }
+
+    [HttpGet("{id}/mrx-supplier-group/history")]
+    [ProducesResponseType(typeof(ApiResponse<PagedResponseDto<MrxSupplierGroupChangeDto>>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> GetMrxSupplierGroupHistoryAsync(
+        string id, [FromQuery] PagedRequestDto request, CancellationToken cancellationToken)
+    {
+        var result = await _service.GetMrxSupplierGroupHistoryAsync(id, request, cancellationToken);
+        return result is null
+            ? NotFound(ApiResponse.FailResult("Không tìm thấy nguyên liệu."))
+            : Ok(ApiResponse<PagedResponseDto<MrxSupplierGroupChangeDto>>.SuccessResult(result));
+    }
+
+    [HttpPut("{id}/mrx-supplier-group")]
+    [ProducesResponseType(typeof(ApiResponse<MrxSupplierGroupDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> UpdateMrxSupplierGroupAsync(
+        string id, [FromBody] UpdateMrxSupplierGroupRequest request,
+        [FromServices] ICurrentUserService currentUser, [FromServices] IUserRepository users,
+        CancellationToken cancellationToken)
+    {
+        if (GuidHelper.ParseGuidString(currentUser.GetUserId(User)) is not { } actor)
+            return Unauthorized(ApiResponse.FailResult("Không xác định được người thao tác."));
+        var account = await users.GetWithRoleAsync(actor);
+        if (account is null || account.IsActive == false || account.Role is null ||
+            !AuthorizationPolicies.CatalogRoles.Contains(account.Role.RoleName, StringComparer.OrdinalIgnoreCase))
+            return Forbid();
+
+        var result = await _service.UpdateMrxSupplierGroupAsync(id, request, actor, cancellationToken);
+        return result is null
+            ? NotFound(ApiResponse.FailResult("Không tìm thấy nguyên liệu đang áp dụng."))
+            : Ok(ApiResponse<MrxSupplierGroupDto>.SuccessResult(result));
     }
 
     /// <summary>Tạo mới nguyên liệu.</summary>

@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
+import { ApiError } from '../api/client';
 import { useWorkbenchQuery } from '../hooks/useWorkbenchQuery';
 import { serverStateCache } from '../store/serverStateCache';
 
@@ -44,6 +45,32 @@ describe('useWorkbenchQuery — Canonical 5-Layer State Engine Unit Test', () =>
     expect(result.current.data).toEqual({ id: 'week-a' });
     expect(result.current.stateProps.isPreviousData).toBe(false);
     expect(result.current.stateProps.isFetching).toBe(false);
+  });
+
+  it.each(['mount', 'refresh'] as const)('discards denied MRX payloads and cached metadata after %s', async attempt => {
+    const cacheKey = 'mrx_preparation_day_2026-11-18';
+    const snapshotKey = 'snapshot:mrx_preparation_day';
+    const payload = { id: 'batch-1' };
+    const response = new ApiError(403, 'Không có quyền xem dữ liệu chuẩn bị.');
+    const queryFn = vi.fn().mockRejectedValueOnce(response).mockResolvedValue({ id: 'batch-2' });
+    serverStateCache.set(snapshotKey, { data: payload });
+    if (attempt === 'refresh') serverStateCache.set(cacheKey, payload);
+    const renderQuery = () => renderHook(() => useWorkbenchQuery({
+      scopeKey: 'mrx_preparation', cacheKey, snapshotKey, queryFn,
+    }));
+    const first = renderQuery();
+    expect(first.result.current.data).toEqual(payload);
+    if (attempt === 'refresh') await act(async () => { await first.result.current.refetch(true); });
+    await waitFor(() => expect(first.result.current.stateProps.error).toBe(response));
+    expect(first.result.current.data).toBeNull();
+    expect(first.result.current.stateProps.hasExistingData).toBe(false);
+    expect(serverStateCache.get(cacheKey)).toBeNull();
+    expect(serverStateCache.get(snapshotKey)).toBeNull();
+    first.unmount();
+
+    const reopened = renderQuery();
+    expect(reopened.result.current.data).toBeNull();
+    await waitFor(() => expect(reopened.result.current.data).toEqual({ id: 'batch-2' }));
   });
 
   it('pauses I/O during a debounced criterion without declaring an empty dataset', async () => {

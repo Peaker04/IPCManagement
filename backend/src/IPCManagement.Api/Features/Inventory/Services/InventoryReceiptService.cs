@@ -9,6 +9,7 @@ using IPCManagement.Api.Features.Inventory.Contracts;
 using IPCManagement.Api.Shared.Contracts;
 
 using IPCManagement.Api.Exceptions;
+using IPCManagement.Api.Features.SystemOperation.Services;
 
 namespace IPCManagement.Api.Features.Inventory.Services;
 
@@ -20,6 +21,7 @@ public class InventoryReceiptService : IInventoryReceiptService
     private readonly IEfTransactionRunner _transactionRunner;
     private readonly IpcManagementContext? _context;
     private readonly IOperationalWarehouseResolver _operationalWarehouseResolver;
+    private readonly SystemOperationRequestContext? _requestContext;
 
     public InventoryReceiptService(
         IInventoryReceiptRepository receiptRepository,
@@ -27,7 +29,8 @@ public class InventoryReceiptService : IInventoryReceiptService
         IStockLedgerService stockLedgerService,
         IEfTransactionRunner transactionRunner,
         IOperationalWarehouseResolver operationalWarehouseResolver,
-        IpcManagementContext? context = null)
+        IpcManagementContext? context = null,
+        SystemOperationRequestContext? requestContext = null)
     {
         _receiptRepository = receiptRepository;
         _unitOfWork = unitOfWork;
@@ -35,6 +38,7 @@ public class InventoryReceiptService : IInventoryReceiptService
         _transactionRunner = transactionRunner;
         _operationalWarehouseResolver = operationalWarehouseResolver;
         _context = context;
+        _requestContext = requestContext;
     }
 
     public async Task<PagedResponseDto<InventoryReceiptDto>> GetPagedAsync(InventoryReceiptFilterRequestDto request)
@@ -54,7 +58,8 @@ public class InventoryReceiptService : IInventoryReceiptService
         if (bytes is null) return null;
 
         var receipt = await _receiptRepository.GetByIdWithLinesAsync(bytes);
-        return receipt is null ? null : InventoryMapper.MapReceipt(receipt, includeLines: true);
+        return receipt is null ? null : InventoryMapper.MapReceipt(receipt, includeLines: true,
+            includeMrxGroup: _requestContext?.Mode == SystemOperationEligibility.MaterialReconciliation);
     }
 
     public async Task<InventoryReceiptCreatedDto?> CreateAsync(CreateInventoryReceiptRequest dto, string? userId)

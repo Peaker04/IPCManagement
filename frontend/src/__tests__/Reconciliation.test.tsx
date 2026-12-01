@@ -111,7 +111,7 @@ describe('Reconciliation Feature (FR-RECON — Đối soát nguyên liệu)', ()
     expect(screen.getByRole('combobox', { name: 'Chọn khách hàng đối soát' })).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Tháng đối soát' })).toHaveValue('10');
     await waitFor(() => expect(mrxApi.getBatchSummary).toHaveBeenCalledWith(MOCK_RECONCILIATION.batchId, '2026-10-19', true));
-    expect(screen.getByRole('button', { name: 'T2 · 19/10/2026' })).toHaveAttribute('aria-pressed', 'true');
+    expect(await screen.findByRole('button', { name: 'T2 · 19/10/2026' })).toHaveAttribute('aria-pressed', 'true');
     expect(await screen.findByText('Đang đối chiếu')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Xuất biên bản đối soát' })).not.toBeInTheDocument();
     const completeBtn = screen.getByRole('button', { name: 'Chốt đối soát tuần' });
@@ -487,7 +487,7 @@ describe('Reconciliation Feature (FR-RECON — Đối soát nguyên liệu)', ()
     await vi.waitFor(() => {
       expect(mrxApi.getAuditTrail).toHaveBeenCalled();
     });
-    expect(await screen.findByText(/Nhật ký kiểm toán đối soát nguyên liệu/)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Nhật ký kiểm toán' })).toBeInTheDocument();
     expect(await screen.findByText('Admin User')).toBeInTheDocument();
     expect(screen.getByText('Chuyển kho')).toBeInTheDocument();
     unmount4();
@@ -930,7 +930,7 @@ describe('Reconciliation Feature (FR-RECON — Đối soát nguyên liệu)', ()
       else if (url.pathname.endsWith('/audit-trail')) {
         if (url.searchParams.get('pageNumber') === '2') await secondPageReady;
         const reason = url.searchParams.get('batchId') === second.batchId ? 'Nhật ký lô thứ hai' : url.searchParams.get('pageNumber') === '2' ? 'Ghi nhận cũ hơn' : 'Ghi nhận trang đầu';
-        data = { rows: [{ auditId: reason, changedAt: '2026-10-19T07:00:00Z', changedBy: 'Thủ kho', businessArea: 'Inventory', entityName: 'InventoryIssue', entityId: 'issue-1', fieldName: 'IssuedQuantity', oldValue: '1', newValue: '2', reason }], totalCount: 51 };
+        data = { rows: [{ auditId: `audit-${url.searchParams.get('batchId')}-${url.searchParams.get('pageNumber')}`, changedAt: '2026-10-19T07:00:00Z', changedBy: 'Thủ kho', businessArea: 'Inventory', entityName: 'InventoryIssue', entityId: 'issue-1', fieldName: 'Transition', oldValue: 'ISSUED', newValue: 'SUPPLEMENTAL_ISSUED', reason }], totalCount: 51 };
       } else if (url.pathname.endsWith('/source-changes')) data = [];
       else if (url.pathname.endsWith('/audit-batch-a')) data = first;
       else if (url.pathname.endsWith('/audit-batch-b')) data = second;
@@ -939,9 +939,16 @@ describe('Reconciliation Feature (FR-RECON — Đối soát nguyên liệu)', ()
     });
     renderReconciliation('/reconciliation?view=audit&batchId=audit-batch-a&date=2026-10-19');
     expect(await screen.findByText('Ghi nhận trang đầu')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Kho' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: 'Nguồn & BOM' })).toHaveAttribute('aria-pressed', 'false');
-    expect(screen.queryByText('Sự kiện kiểm toán:')).not.toBeInTheDocument();
+    const row = screen.getByRole('row', { name: /Ghi nhận trang đầu/ });
+    expect(within(row).getByText('Đã xuất kho')).toBeVisible();
+    expect(within(row).getByText('Đã xuất bổ sung')).toBeVisible();
+    expect(within(row).queryByText('SUPPLEMENTAL_ISSUED')).not.toBeInTheDocument();
+    const detail = within(row).getByRole('button', { name: 'Chi tiết' });
+    await userEvent.click(detail);
+    const auditDialog = screen.getByRole('dialog', { name: 'Chi tiết sự kiện kiểm toán' });
+    expect(within(auditDialog).getByText('Ghi nhận trang đầu')).toBeVisible();
+    await userEvent.keyboard('{Escape}');
+    expect(detail).toHaveFocus();
     const pager = screen.getByRole('navigation', { name: 'Phân trang nhật ký kiểm toán' });
     expect(pager).toHaveTextContent('51 kết quả');
     await userEvent.click(within(pager).getByRole('button', { name: 'Trang sau' }));
@@ -1108,9 +1115,16 @@ describe('Reconciliation Feature (FR-RECON — Đối soát nguyên liệu)', ()
         transactionType: 'INITIAL_ISSUE', documentCode: 'ISS-20260912-160015-C97F', date: '2026-09-12',
         batchId: MOCK_RECONCILIATION.batchId, customerName: 'Draxlmaier',
         ingredientCode: 'NL-01', ingredientName: 'Ớt xanh huế', unitName: 'Kilogram',
+        currentMrxSupplierGroupLabel: 'NCC Rau',
         quantity: 5.13, actorName: 'Thủ kho', createdAt: '2026-09-12T05:00:00Z', reason: null
+      }, {
+        transactionType: 'PHYSICAL_RETURN', documentCode: 'RET-001', date: '2026-09-12',
+        sourceIssueCode: 'ISS-20260912-160015-C97F', currentMrxSupplierGroupLabel: 'NCC Rau',
+        batchId: MOCK_RECONCILIATION.batchId, customerName: 'Draxlmaier',
+        ingredientCode: 'NL-01', ingredientName: 'Ớt xanh huế', unitName: 'Kilogram',
+        quantity: 1, actorName: 'Bếp', createdAt: '2026-09-12T09:00:00Z', reason: 'Dư',
       }],
-      totalCount: 1, pageNumber: 1, pageSize: 25, totalPages: 1, hasPrev: false, hasNext: false,
+      totalCount: 2, pageNumber: 1, pageSize: 25, totalPages: 1, hasPrev: false, hasNext: false,
     });
     vi.spyOn(mrxApi, 'getIssueById').mockResolvedValue({
       issueId: 'iss-1',
@@ -1124,7 +1138,7 @@ describe('Reconciliation Feature (FR-RECON — Đối soát nguyên liệu)', ()
       warehouseName: 'Kho mẫu IPC',
       provisions: [],
       lines: [
-        { issueLineId: 'issue-line-1', ingredientId: 'ing-1', ingredientName: 'Xà lách', unitId: 'unit-1', unitName: 'Kilogram', requestedQty: 140.242, issuedQty: 140.242 }
+        { issueLineId: 'issue-line-1', ingredientId: 'ing-1', ingredientName: 'Xà lách', unitId: 'unit-1', unitName: 'Kilogram', requestedQty: 140.242, issuedQty: 140.242, currentMrxSupplierGroupLabel: 'NCC Rau' }
       ],
     });
 
@@ -1138,6 +1152,13 @@ describe('Reconciliation Feature (FR-RECON — Đối soát nguyên liệu)', ()
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
     expect(screen.getByRole('dialog', { name: 'Chi tiết phiếu xuất kho' })).toHaveTextContent('ISS-20260912-160015-C97F');
     expect(screen.getByText('Xà lách')).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toHaveTextContent('NCC Rau');
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(docBtn).toHaveFocus();
+    await userEvent.click(screen.getByTitle('Xem phiếu xuất gốc'));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('ISS-20260912-160015-C97F');
+    expect(mrxApi.getIssueById).not.toHaveBeenCalledWith('RET-001');
   });
 
   it('resolves customerId UUID on /reconciliation, passes UUID to /weekly-menu?view=mrx-batch, snaps Sunday to batch weekStartDate, renders transaction reason column, and formats disposition modal numbers with Num', async () => {

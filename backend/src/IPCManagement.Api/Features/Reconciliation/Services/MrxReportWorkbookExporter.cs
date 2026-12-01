@@ -14,8 +14,8 @@ internal static class MrxReportWorkbookExporter
     internal const string ContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
     internal static Task<FileStream> TransactionsAsync(IAsyncEnumerable<MrxTransactionHistoryRowDto> rows, CancellationToken token = default)
-        => WriteAsync("Lịch sử kho", ["Loại giao dịch", "Mã chứng từ", "Ngày", "Mã lô", "Khách hàng", "Mã nguyên liệu", "Tên nguyên liệu", "Đơn vị", "Số lượng", "Người thực hiện", "Thời gian", "Lý do"],
-            Project(rows, row => [TransactionLabel(row.TransactionType), row.DocumentCode, row.Date, row.BatchId, row.CustomerName, row.IngredientCode, row.IngredientName, row.UnitName, row.Quantity, row.ActorName, row.CreatedAt, row.Reason], token), token);
+        => WriteAsync("Lịch sử kho", ["Loại giao dịch", "Mã chứng từ", "Ngày", "Mã lô", "Khách hàng", "Mã nguyên liệu", "Tên nguyên liệu", "Đơn vị", "Số lượng", "Người thực hiện", "Thời gian", "Lý do", "Nhóm NCC hiện hành", "Mã phiếu xuất gốc"],
+            Project(rows, row => [TransactionLabel(row.TransactionType), row.DocumentCode, row.Date, row.BatchId, row.CustomerName, row.IngredientCode, row.IngredientName, row.UnitName, row.Quantity, row.ActorName, row.CreatedAt, row.Reason, row.CurrentMrxSupplierGroupLabel, row.SourceIssueCode], token), token);
 
     internal static Task<FileStream> AuditAsync(IAsyncEnumerable<MrxAuditTrailRowDto> rows, CancellationToken token = default)
         => WriteAsync("Nhật ký đối soát", ["Mã nhật ký", "Thời gian", "Người thực hiện", "Phân hệ", "Đối tượng", "Mã đối tượng", "Nội dung", "Giá trị cũ", "Giá trị mới", "Lý do"],

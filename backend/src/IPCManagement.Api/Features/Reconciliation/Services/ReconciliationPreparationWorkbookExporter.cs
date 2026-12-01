@@ -3,6 +3,7 @@ using IPCManagement.Api.Data;
 using IPCManagement.Api.Data.Transactions;
 using IPCManagement.Api.Exceptions;
 using IPCManagement.Api.Features.Inventory.Services;
+using IPCManagement.Api.Shared.Contracts;
 using IPCManagement.Api.Features.Reconciliation.Contracts;
 using IPCManagement.Api.Features.SystemOperation.Services;
 using IPCManagement.Api.Helpers;
@@ -14,11 +15,24 @@ public sealed class ReconciliationPreparationWorkbookExporter(
     IpcManagementContext context,
     SystemOperationRequestContext? requestContext = null)
 {
+    private static void ValidateLayout(ReconciliationPreparationWorkbookQuery query)
+    {
+        if (query.Layout is not null && !query.IsDemandLayout)
+            throw new BusinessRuleException("Bố cục file chuẩn bị không hợp lệ.");
+        if (query.IsDemandLayout && query.BatchIds is not { Count: > 0 })
+            throw new BusinessRuleException("Chọn ít nhất một lô để xuất nhu cầu nguyên liệu.");
+        if (query.IsDemandLayout && query.IsSupplemental == true)
+            throw new BusinessRuleException("File nhu cầu theo NCC dùng định lượng đã chốt của các lô đã chọn.");
+        if (query.SupplierGroupDemand && !string.IsNullOrWhiteSpace(query.SupplierName))
+            throw new BusinessRuleException("Không thể lọc theo nhà cung cấp thực tế khi xuất nhu cầu theo nhóm NCC.");
+    }
+
     public async Task<ReconciliationPreparationWorkbookDto> GetWorkbookAsync(
         ReconciliationPreparationWorkbookQuery query,
         CancellationToken token = default)
     {
         EnsureReconciliationMode();
+        ValidateLayout(query);
         // Keep every projection consistent; release read locks before rendering the Excel file.
         return await new EfTransactionRunner(context).ExecuteAsync(
             readToken => ReadWorkbookAsync(query, readToken),
@@ -32,6 +46,13 @@ public sealed class ReconciliationPreparationWorkbookExporter(
         CancellationToken token)
     {
         var (start, end) = query.GetDateRange();
+
+        ReconciliationPreparationWorkbookDto EmptyWorkbook()
+        {
+            if (query.SupplierGroupDemand)
+                throw new BusinessRuleException("Không có nhu cầu nguyên liệu trong ngày hoặc tuần và các lô đã chọn.");
+            return new ReconciliationPreparationWorkbookDto([], [], [], 0m, 0m);
+        }
 
         var dailyQuery = context.Reconciliationbatchdailylines.AsNoTracking()
             .Include(d => d.BatchLine).ThenInclude(bl => bl.Ingredient).ThenInclude(i => i.Unit)
@@ -50,9 +71,7 @@ public sealed class ReconciliationPreparationWorkbookExporter(
 
         var dailyLines = await dailyQuery.ToListAsync(token);
         if (dailyLines.Count == 0)
-        {
-            return new ReconciliationPreparationWorkbookDto([], [], [], 0m, 0m);
-        }
+            return EmptyWorkbook();
 
         var distinctBatchIds = dailyLines.Select(d => d.BatchId).Distinct(ByteArrayComparer.Instance).ToList();
         var batches = await context.Reconciliationbatches.AsNoTracking()
@@ -79,9 +98,7 @@ public sealed class ReconciliationPreparationWorkbookExporter(
         }
 
         if (dailyLines.Count == 0)
-        {
-            return new ReconciliationPreparationWorkbookDto([], [], [], 0m, 0m);
-        }
+            return EmptyWorkbook();
 
         var extraMaterials = await ReconciliationApprovedSupplementalQuery.LoadMaterialsAsync(context,
             batches.Select(x => x.BatchId).ToList(), start, end, token);
@@ -98,10 +115,11 @@ public sealed class ReconciliationPreparationWorkbookExporter(
         var purposeBalances = await ReconciliationSupplementalFulfillmentQuery.GetManyAsync(context, dailyLines, token);
 
         var ingredientIds = dailyLines.Select(d => d.IngredientId).Distinct(ByteArrayComparer.Instance).ToList();
-        var quotations = await context.Supplierquotations.AsNoTracking()
-            .Include(sq => sq.Supplier)
-            .Where(sq => ingredientIds.Contains(sq.IngredientId))
-            .ToListAsync(token);
+        var quotations = query.SupplierGroupDemand ? []
+            : await context.Supplierquotations.AsNoTracking()
+                .Include(sq => sq.Supplier)
+                .Where(sq => ingredientIds.Contains(sq.IngredientId))
+                .ToListAsync(token);
 
         (string Name, string? Id, string? Code) ResolveSupplier(byte[] ingredientId, DateOnly serviceDate)
         {
@@ -130,8 +148,13 @@ public sealed class ReconciliationPreparationWorkbookExporter(
             var mvHex = Convert.ToHexString(batch.MenuVersionId);
             menuVersions.TryGetValue(mvHex, out var menuVersion);
 
-            var resolvedSupplier = ResolveSupplier(daily.IngredientId, daily.ServiceDate);
+            var resolvedSupplier = query.SupplierGroupDemand
+                ? (Name: string.Empty, Id: (string?)null, Code: (string?)null)
+                : ResolveSupplier(daily.IngredientId, daily.ServiceDate);
             var supplier = resolvedSupplier.Name;
+            var ingredient = daily.BatchLine.Ingredient;
+            var groupCode = ingredient.MrxSupplierGroupCode is { } code && MrxSupplierGroups.Labels.ContainsKey(code)
+                ? code : null;
             if (!string.IsNullOrWhiteSpace(query.SupplierName) && !string.Equals(supplier, query.SupplierName.Trim(), StringComparison.OrdinalIgnoreCase))
             {
                 continue;
@@ -173,11 +196,18 @@ public sealed class ReconciliationPreparationWorkbookExporter(
                 daily.RequiredQuantity,
                 "Xuất ban đầu",
                 issueStatus,
-                supplier) { SupplierId = resolvedSupplier.Id, SupplierCode = resolvedSupplier.Code, PreparationGroupCode = daily.BatchLine.Ingredient.PreparationGroupCode,
-                    RemainingQuantity = remaining, UnplannedIssuedQuantity = balance?.UnplannedIssuedQuantity ?? 0m });
+                supplier)
+            {
+                SupplierId = resolvedSupplier.Id,
+                SupplierCode = resolvedSupplier.Code,
+                PreparationGroupCode = ingredient.PreparationGroupCode,
+                MrxSupplierGroup = query.SupplierGroupDemand ? new(groupCode, MrxSupplierGroups.GetLabel(groupCode)) : null,
+                RemainingQuantity = remaining,
+                UnplannedIssuedQuantity = balance?.UnplannedIssuedQuantity ?? 0m
+            });
         }
 
-        if (query.IsSupplemental != false)
+        if (!query.SupplierGroupDemand && query.IsSupplemental != false)
         {
             var dailyById = dailyLines.ToDictionary(x => Convert.ToHexString(x.DailyLineId), StringComparer.Ordinal);
             foreach (var material in extraMaterials)
@@ -276,7 +306,7 @@ public sealed class ReconciliationPreparationWorkbookExporter(
         foreach (var row in detailRows)
             RegisterCustomer(customerDefinitionsById, row.CustomerId, row.CustomerCode, row.CustomerName);
 
-        if (query.IncludeMenus && !query.SupplierDemand)
+        if (query.IncludeMenus && !query.IsDemandLayout)
         {
             var cooking = new ReconciliationKitchenExportService(context);
             foreach (var batch in batches.OrderBy(item => Convert.ToHexString(item.BatchId), StringComparer.Ordinal))
@@ -310,7 +340,15 @@ public sealed class ReconciliationPreparationWorkbookExporter(
         var customerColumns = customerDefinitions.Select(customer => $"{customer.CustomerCode} · {customer.CustomerName}").ToList();
 
         var summaryRows = detailRows
-            .GroupBy(d => new { d.SupplierId, d.SupplierName, d.PreparationGroupCode, d.IngredientId, d.CanonicalUnitId })
+            .GroupBy(d => new
+            {
+                d.SupplierId,
+                d.SupplierName,
+                PreparationGroup = query.SupplierGroupDemand ? null : d.PreparationGroupCode,
+                SupplierGroup = d.MrxSupplierGroup?.Code,
+                d.IngredientId,
+                d.CanonicalUnitId
+            })
             .Select(g =>
             {
                 var first = g.First();
@@ -327,18 +365,27 @@ public sealed class ReconciliationPreparationWorkbookExporter(
                     first.CanonicalUnitId,
                     first.CanonicalUnitName,
                     customerQtys,
-                    totalQty) { SupplierId = first.SupplierId, SupplierCode = first.SupplierCode, PreparationGroupCode = first.PreparationGroupCode,
-                        RemainingQuantity = g.All(row => row.RemainingQuantity.HasValue) ? g.Sum(row => row.RemainingQuantity!.Value) : null,
-                        UnplannedIssuedQuantity = g.Sum(row => row.UnplannedIssuedQuantity) };
-            })
-            .OrderBy(s => s.SupplierName)
-            .ThenBy(s => s.IngredientName)
-            .ToList();
+                    totalQty)
+                {
+                    SupplierId = first.SupplierId,
+                    SupplierCode = first.SupplierCode,
+                    PreparationGroupCode = first.PreparationGroupCode,
+                    MrxSupplierGroup = first.MrxSupplierGroup,
+                    RemainingQuantity = g.All(row => row.RemainingQuantity.HasValue) ? g.Sum(row => row.RemainingQuantity!.Value) : null,
+                    UnplannedIssuedQuantity = g.Sum(row => row.UnplannedIssuedQuantity)
+                };
+            });
+        var orderedSummaryRows = (query.SupplierGroupDemand
+            ? summaryRows.OrderBy(row => row.MrxSupplierGroup?.Code is null)
+                .ThenBy(row => row.MrxSupplierGroup?.Code, StringComparer.Ordinal)
+                .ThenBy(row => row.IngredientCode, StringComparer.Ordinal)
+                .ThenBy(row => row.CanonicalUnitId, StringComparer.Ordinal)
+            : summaryRows.OrderBy(row => row.SupplierName).ThenBy(row => row.IngredientName)).ToList();
 
-        var summaryTotal = summaryRows.Sum(s => s.TotalQuantity);
+        var summaryTotal = orderedSummaryRows.Sum(s => s.TotalQuantity);
         var detailTotal = detailRows.Sum(d => d.Quantity);
 
-        return new ReconciliationPreparationWorkbookDto(customerColumns, summaryRows, detailRows, summaryTotal, detailTotal)
+        return new ReconciliationPreparationWorkbookDto(customerColumns, orderedSummaryRows, detailRows, summaryTotal, detailTotal)
         {
             CustomerColumnDefinitions = customerDefinitions,
             ScopeStartDate = start, ScopeEndDate = end,
@@ -353,7 +400,7 @@ public sealed class ReconciliationPreparationWorkbookExporter(
         CancellationToken token = default)
     {
         var workbook = await GetWorkbookAsync(query, token);
-        return PreparationWorkbookBuilder.BuildXlsx(workbook, query.IncludeMenus, query.SupplierDemand);
+        return PreparationWorkbookBuilder.BuildXlsx(workbook, query.IncludeMenus, query.SupplierDemand, query.SupplierGroupDemand);
     }
 
     private void EnsureReconciliationMode()

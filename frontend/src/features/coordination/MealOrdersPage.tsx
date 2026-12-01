@@ -7,7 +7,7 @@ import { DataGrid, type ColumnDef } from '../../components/workbench/DataGrid';
 import { StateBoundary } from '../../components/workbench/StateBoundary';
 import { Select } from '../../components/ui/select';
 import { VietnameseDateInput } from '../../components/ui/vietnamese-date-input';
-import { Button } from '../../components/ui/button';
+import { Button, RefreshButton } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
 import { Num } from '../../components/ui/num';
 import { Tabs } from '../../components/ui/tabs';
@@ -235,9 +235,7 @@ export function MealOrdersPage() {
         }
         actions={
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="default" onClick={loadOrders} className="h-9 text-sm font-medium">
-              Làm mới
-            </Button>
+            <RefreshButton loading={isFetching} onClick={loadOrders} />
             {data && data.orders.length > 0 && (
               <Button
                 variant="default"

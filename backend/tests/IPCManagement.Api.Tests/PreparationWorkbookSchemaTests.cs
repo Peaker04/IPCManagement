@@ -1,4 +1,6 @@
+using System.Globalization;
 using DocumentFormat.OpenXml.Packaging;
+using DocumentFormat.OpenXml.Spreadsheet;
 using DocumentFormat.OpenXml.Validation;
 using IPCManagement.Api.Features.Reconciliation.Contracts;
 using IPCManagement.Api.Features.Reconciliation.Services;
@@ -42,6 +44,50 @@ public sealed class PreparationWorkbookSchemaTests
             MenuRows = full ? [new("c", "Khách hàng", "batch", new DateOnly(2026, 11, 16), "Sáng", "Mặn", "D-1", "Món & rau", 10)] : []
         };
         Validate(PreparationWorkbookBuilder.BuildXlsx(document, full));
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    public void Preparation_quantity_cells_format_whole_numbers_without_a_decimal_separator(
+        bool includeMenus, bool supplierDemand, bool supplierGroupDemand)
+    {
+        decimal[] quantities = [0m, 2m, 24m, 0.24m, 1.426856m];
+        var summaries = quantities.Select((quantity, index) => new ReconciliationPreparationSummaryRowDto(
+            "NCC Rau", $"ingredient-{index}", $"ING-{index}", $"Nguyên liệu {index}", "kg", "kg",
+            new Dictionary<string, decimal> { ["c"] = quantity }, quantity)
+        {
+            MrxSupplierGroup = new("PRODUCE", "NCC Rau"),
+            SupplierId = "produce",
+            RemainingQuantity = quantity
+        }).ToArray();
+        var date = new DateOnly(2026, 11, 16);
+        var details = summaries.Select(row => new ReconciliationPreparationDetailRowDto(
+            "c", "C", "Khách hàng", "batch", date, "MORNING", row.IngredientId, row.IngredientCode,
+            row.IngredientName, "kg", "kg", row.TotalQuantity, "Tổng hợp", "Chưa xuất", "NCC Rau")).ToArray();
+        var document = new ReconciliationPreparationWorkbookDto(["C · Khách hàng"], summaries, details,
+            quantities.Sum(), quantities.Sum()) { CustomerColumnDefinitions = [new("c", "C", "Khách hàng")] };
+
+        var bytes = PreparationWorkbookBuilder.BuildXlsx(document, includeMenus, supplierDemand, supplierGroupDemand);
+        Validate(bytes);
+        using var package = SpreadsheetDocument.Open(new MemoryStream(bytes), false);
+        var workbook = package.WorkbookPart!;
+        var styles = workbook.WorkbookStylesPart!.Stylesheet!;
+        var formats = styles.CellFormats!.Elements<CellFormat>().ToArray();
+        var numericCells = workbook.WorksheetParts.SelectMany(sheet => sheet.Worksheet!.Descendants<Cell>())
+            .Where(cell => cell.DataType?.Value == CellValues.Number)
+            .Select(cell => (Quantity: decimal.Parse(cell.CellValue!.Text, CultureInfo.InvariantCulture),
+                FormatId: formats[(int)cell.StyleIndex!.Value].NumberFormatId!.Value)).ToArray();
+
+        Assert.All(quantities, quantity => Assert.Contains(numericCells, cell => cell.Quantity == quantity));
+        Assert.All(numericCells.Where(cell => decimal.Truncate(cell.Quantity) == cell.Quantity),
+            cell => Assert.True(cell.FormatId is 1 or 3, $"Integer quantity {cell.Quantity} has fractional format {cell.FormatId}."));
+        var fractionFormat = Assert.Single(styles.NumberingFormats!.Elements<NumberingFormat>(),
+            format => format.FormatCode?.Value == "#,##0.######");
+        Assert.All(numericCells.Where(cell => decimal.Truncate(cell.Quantity) != cell.Quantity),
+            cell => Assert.Equal(fractionFormat.NumberFormatId!.Value, cell.FormatId));
     }
 
     internal static void Validate(byte[] bytes)

@@ -8,7 +8,7 @@ import { DataGrid, type ColumnDef } from '../../components/workbench/DataGrid';
 import { StateBoundary } from '../../components/workbench/StateBoundary';
 import { PaginationBar } from '../../components/workbench/PaginationBar';
 import { Select } from '../../components/ui/select';
-import { Button } from '../../components/ui/button';
+import { Button, RefreshButton } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
 import { Num } from '../../components/ui/num';
 import { IdentifierText } from '../../components/ui/identifier-text';
@@ -240,7 +240,7 @@ function DefaultChefDashboardPage() {
             <Select aria-label="Chọn ca sản xuất" options={SHIFT_OPTIONS} value={shiftName} onChange={(event) => { setIsLoading(true); setError(null); setIssuePageNumber(1); setShiftName(event.target.value as 'MORNING' | 'AFTERNOON'); }} className="h-9 w-36 font-medium text-sm" />
           </>
         }
-        actions={<Button variant="outline" size="default" onClick={reload} className="h-9 text-sm font-medium">Làm mới</Button>}
+        actions={<RefreshButton loading={isFetching || isLoading} onClick={reload} />}
       />
 
       <TelemetrySubbar

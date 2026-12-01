@@ -9,6 +9,7 @@ export interface ColumnDef<T> {
   width?: string;
   minWidth?: string;
   align?: 'left' | 'center' | 'right';
+  stickyEnd?: boolean;
   cell: (row: T, index: number) => ReactNode;
 }
 
@@ -127,6 +128,7 @@ export function DataGrid<T>({
                 className={clsx(
                   'h-10 px-3 text-xs font-semibold uppercase tracking-wider text-slate-600 whitespace-nowrap overflow-hidden text-ellipsis',
                   colIdx === 0 && 'sticky left-0 z-30 bg-slate-100',
+                  col.stickyEnd && 'sticky right-0 z-30 bg-slate-100 shadow-[-1px_0_0_0_var(--border-subtle)]',
                   col.align === 'right' && 'text-right',
                   col.align === 'center' && 'text-center'
                 )}
@@ -189,6 +191,7 @@ export function DataGrid<T>({
                       className={clsx(
                         'px-3 py-1 truncate text-sm',
                         colIdx === 0 && 'sticky left-0 z-10 bg-inherit shadow-[1px_0_0_0_var(--border-subtle)]',
+                        col.stickyEnd && 'sticky right-0 z-10 bg-inherit shadow-[-1px_0_0_0_var(--border-subtle)]',
                         col.align === 'right' && 'text-right',
                         col.align === 'center' && 'text-center'
                       )}

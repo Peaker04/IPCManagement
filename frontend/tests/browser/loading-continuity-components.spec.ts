@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { MOCK_RECONCILIATION_BATCH_DTO } from '../../src/test/fixtures';
 
 // Actual Vite source components; every business API is blocked. This verifies UI
 // timing/identity, not authenticated production data or operational qualification.
@@ -26,7 +27,6 @@ test.beforeEach(async ({ page }) => {
     import { DishBomEditorModal } from '/src/components/workbench/DishBomEditorModal.tsx';
     import { HistoricalScopeFilter } from '/src/components/workbench/HistoricalScopeFilter.tsx';
     import { ReconciliationAuditBranch } from '/src/features/reconciliation/branches/ReconciliationAuditBranch.tsx';
-    import { ReconciliationReportTables } from '/src/features/reconciliation/ReconciliationReportTables.tsx';
     import { AppShell } from '/src/components/workbench/AppShell.tsx';
     import { RouteWorkbenchLoadingFallback } from '/src/routes/RouteWorkbenchLoadingFallback.tsx';
     import { MrxDailyIssueWorkbench } from '/src/features/warehouse/MrxDailyIssueWorkbench.tsx';
@@ -62,8 +62,6 @@ test.beforeEach(async ({ page }) => {
     window.renderLoading = (kind, pending) => {
       if (kind === 'history') return root.render(h(RR.MemoryRouter, { initialEntries: ['/?period=YEAR&year=2024'] }, h(HistoricalScopeFilter)));
       if (kind === 'audit') return root.render(h(ReconciliationAuditBranch, { ...auditProps, auditReport: pending ? null : auditProps.auditReport, pending }));
-      if (kind === 'report') return root.render(h(ReconciliationReportTables, { activeTab: 'audit', batchId: 'ui-scope', isReportLoading: pending, hasExactReport: true, onAuditSearchChange: () => {},
-        ...auditProps, variancesReport: null, transactionsReport: null, transactionPage: 1, onTransactionPageChange: () => {} }));
       if (kind === 'localized') return root.render(h(LocalizedBoundary, { isLoading: pending }, ready));
       if (kind === 'widget') return root.render(h(StateBoundary, { scope: 'widget', isLoading: pending }, ready));
       const custom = kind === 'custom' ? h('div', null, h('span', { 'data-skeleton-mark': true, className: 'block h-5 w-60 bg-slate-200' }), h(WorkbenchSkeleton, { geometry: { kind: 'table', columns: 5, rows: 8 } })) : undefined;
@@ -345,14 +343,76 @@ test('applying a year preserves form and input nodes and the clicked button focu
 });
 
 test('audit report keeps its search field focused while its table is refreshing', async ({ page }) => {
-  await page.evaluate('window.renderLoading("report", false)');
-  const filter = page.getByRole('searchbox', { name: 'Tìm trong nhật ký kiểm toán kho' });
-  await filter.focus();
-  const original = await filter.elementHandle();
-  await page.evaluate('window.renderLoading("report", true)');
-  await expect(page.getByRole('status').filter({ hasText: 'Đang tải trang báo cáo' })).toHaveCount(1);
-  await expect(filter).toBeFocused();
-  expect(await filter.evaluate((node, previous) => node === previous, original)).toBe(true);
+  const batch = MOCK_RECONCILIATION_BATCH_DTO;
+  let finishSearch!: () => void;
+  const searchGate = new Promise<void>(resolve => { finishSearch = resolve; });
+  await page.addInitScript(() => {
+    localStorage.setItem('ipc_v3_token', 'isolated-component-fixture');
+    localStorage.setItem('ipc_v3_mode', 'MATERIAL_RECONCILIATION');
+    localStorage.setItem('ipc_v3_user', JSON.stringify({ userId: 'ui-fixture', username: 'admin',
+      fullName: 'Quản trị kiểm thử', roleCode: 'ADMIN', roleName: 'Admin', isActive: true,
+      isAdminFullAccess: true, permissions: ['*'] }));
+  });
+  await page.route(url => url.pathname.startsWith('/api/'), async route => {
+    const url = new URL(route.request().url());
+    const customer = { customerId: batch.customerId, customerCode: batch.customerCode, customerName: batch.customerName };
+    let data: unknown;
+    if (url.pathname.endsWith('/system-operation-mode')) data = { mode: 'MATERIAL_RECONCILIATION', label: 'Đối soát MRX', version: 1, updatedAt: batch.createdAt, reasonRequired: false, capabilities: { navigation: [], pageTabs: {} } };
+    else if (url.pathname.endsWith('/coordination/customers')) data = [customer];
+    else if (url.pathname.endsWith('/batches')) data = { items: [batch], totalCount: 1, pageNumber: 1, pageSize: 100, totalPages: 1, hasPrev: false, hasNext: false };
+    else if (url.pathname.endsWith(`/batches/${batch.batchId}`)) data = batch;
+    else if (url.pathname.endsWith('/reports/audit-trail')) {
+      if (url.searchParams.has('search')) await searchGate;
+      data = { rows: [], totalCount: 0 };
+    } else return route.fulfill({ status: 503, json: { success: false, message: 'Endpoint outside this fixture.' } });
+    return route.fulfill({ json: { success: true, data } });
+  });
+  try {
+    await page.goto(`/reconciliation?view=audit&batchId=${batch.batchId}&date=${batch.weekStartDate}`);
+    await expect(page.getByText('Chưa có nhật ký kiểm toán nào cho phạm vi này.')).toBeVisible();
+    const refresh = page.getByRole('button', { name: 'Làm mới', exact: true });
+    await expect(refresh).toBeEnabled();
+    const motion = await refresh.evaluateHandle(button => ({
+      result: new Promise<boolean>(resolve => {
+        button.addEventListener('click', () => {
+          const icon = button.querySelector('svg')!;
+          const started = performance.now();
+          const sample = () => {
+            const transform = getComputedStyle(icon).transform;
+            if (!(button as HTMLButtonElement).disabled && transform !== 'none' && transform !== 'matrix(1, 0, 0, 1, 0, 0)') {
+              resolve(true);
+            } else if (performance.now() - started < 200) {
+              requestAnimationFrame(sample);
+            } else {
+              resolve(false);
+            }
+          };
+          requestAnimationFrame(sample);
+        }, { once: true });
+      }),
+    }));
+    const refreshed = page.waitForResponse(response =>
+      new URL(response.url()).pathname.endsWith('/reports/audit-trail') && response.ok());
+    await refresh.click();
+    await refreshed;
+    expect(await motion.evaluate(sample => sample.result)).toBe(true);
+    await expect(refresh).toBeEnabled();
+    await expect(refresh).toHaveText('Làm mới');
+
+    const filter = page.getByRole('searchbox', { name: 'Tìm trong nhật ký của lô' });
+    const original = await filter.elementHandle();
+    const search = page.waitForRequest(request => new URL(request.url()).searchParams.get('search') === 'Xuất');
+    await filter.fill('Xuất');
+    await search;
+    await expect(page.getByRole('status').filter({ hasText: 'Đang tải trang báo cáo' })).toHaveCount(1);
+    await expect(filter).toBeFocused();
+    expect(await filter.evaluate((node, previous) => node === previous, original)).toBe(true);
+    finishSearch();
+    await expect(page.getByText('Không có bản ghi kiểm toán khớp tìm kiếm.')).toBeVisible();
+    await expect(filter).toBeFocused();
+  } finally {
+    finishSearch();
+  }
 });
 
 test('a pending page module has a canonical visible title and no fake business action', async ({ page }) => {

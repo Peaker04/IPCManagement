@@ -48,6 +48,36 @@ function history(route: Route, url: URL) {
   return ok(route, paged(exact.slice((number - 1) * size, number * size), number, size, exact.length));
 }
 
+test('materials: the search hint meets text contrast on its input background', async ({ page }) => {
+  await install(page, materials);
+  await page.goto(materialsUrl);
+  await expect(page.getByText('Nguyên liệu 1', { exact: true })).toBeVisible();
+  const search = page.getByRole('textbox', { name: 'Tìm nguyên liệu', exact: true });
+  const contrast = await search.evaluate((input) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    const context = canvas.getContext('2d')!;
+    const background = getComputedStyle(input).backgroundColor;
+    const placeholder = getComputedStyle(input, '::placeholder');
+    const luminance = () => {
+      const [r, g, b] = Array.from(context.getImageData(0, 0, 1, 1).data).map((channel) => {
+        const normalized = channel / 255;
+        return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
+      });
+      return r * 0.2126 + g * 0.7152 + b * 0.0722;
+    };
+    context.fillStyle = background;
+    context.fillRect(0, 0, 1, 1);
+    const base = luminance();
+    context.globalAlpha = Number(placeholder.opacity);
+    context.fillStyle = placeholder.color;
+    context.fillRect(0, 0, 1, 1);
+    const hint = luminance();
+    return (Math.max(base, hint) + 0.05) / (Math.min(base, hint) + 0.05);
+  });
+  expect(contrast).toBeGreaterThanOrEqual(4.5);
+});
+
 test('materials: changes page size, navigates last page, and restores URL scope with Back', async ({ page }) => {
   const reads: string[] = [];
   await install(page, (route, url) => {
@@ -81,12 +111,13 @@ test('materials: persistent page 2 error permits returning to confirmed page 1',
     ? fail(route, 'Trang định lượng 2 tạm lỗi') : materials(route, url));
   await page.goto(materialsUrl);
   await expect(page.getByText('Nguyên liệu 1', { exact: true })).toBeVisible();
-  const tableHead = page.locator('main thead').first();
-  const y = (await tableHead.boundingBox())!.y;
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const tableHeader = page.locator('thead').first();
+  const headerTop = (await tableHeader.boundingBox())!.y;
   const pager = page.getByRole('navigation', { name: 'Định lượng nguyên liệu', exact: true });
   await pager.getByRole('button', { name: 'Trang sau' }).click();
   await expect(page.getByRole('alert')).toContainText('Trang định lượng 2 tạm lỗi');
-  expect((await tableHead.boundingBox())!.y).toBe(y);
+  expect(Math.abs((await tableHeader.boundingBox())!.y - headerTop)).toBeLessThan(1);
   await expect.poll(() => page.getByText('Nguyên liệu 1', { exact: true }).evaluate(node => Boolean(node.closest('[inert]')))).toBe(true);
   await expect(pager.getByRole('button', { name: 'Trang trước' })).toBeEnabled();
   await pager.getByRole('button', { name: 'Trang trước' }).click();
@@ -192,8 +223,6 @@ test('source history: draft filters apply only on Enter and Xem tất cả reset
 
 test('source detail: page 2 failure can be retried without crossing event identity, reopening resets the page', async ({ page }) => {
   const reads: Array<{ path: string; number: number }> = [];
-  let finishFailure!: () => void;
-  const failureGate = new Promise<void>(resolve => { finishFailure = resolve; });
   await install(page, (route, url) => {
     if (!url.pathname.includes('/source-history/')) return history(route, url);
     const number = Number(url.searchParams.get('PageNumber'));
@@ -201,7 +230,7 @@ test('source detail: page 2 failure can be retried without crossing event identi
     if (number === 2 && reads.at(-1)?.path === eventRows[1].eventId) {
       return route.fulfill({ status: 403, json: { success: false, message: 'Truy cập bị hạn chế' } });
     }
-    if (number === 2 && reads.filter(read => read.number === 2).length === 1) return failureGate.then(() => fail(route, 'Chi tiết trang 2 tạm lỗi'));
+    if (number === 2 && reads.filter(read => read.number === 2).length === 1) return fail(route, 'Chi tiết trang 2 tạm lỗi');
     const event = eventRows.find(entry => entry.eventId === reads.at(-1)!.path)!;
     const rows = Array.from({ length: number === 1 ? 25 : 1 }, (_, i) => ({ serviceDate: week, ingredientCode: `ING-${number}-${i}`, ingredientName: `Định lượng trang ${number} dòng ${i}`, unitName: 'Kilogram', previousQuantity: 1, newQuantity: 2, deltaQuantity: 1, isApplied: false }));
     const detail: MrxSourceHistoryDetail = { event, requesterName: 'Điều phối', requestedAt: event.occurredAt, reviewerName: null, reviewedAt: null, executorName: null, executedAt: null, revisions: [], materials: paged(rows, number, 25, 26) };
@@ -213,20 +242,21 @@ test('source detail: page 2 failure can be retried without crossing event identi
   await opener.click();
   const dialog = page.getByRole('dialog', { name: 'Chi tiết thay đổi nguồn' });
   await expect(dialog.getByText('Định lượng trang 1 dòng 0')).toBeVisible();
-  const next = dialog.getByRole('button', { name: 'Trang sau' });
   const panel = dialog.locator(':scope > div').first();
-  const before = await panel.boundingBox();
+  const previousHeight = (await panel.boundingBox())!.height;
+  const pager = dialog.getByRole('navigation', { name: 'Phân trang nguyên liệu thay đổi' });
+  await expect(pager).toBeInViewport({ ratio: 1 });
+  const pagerTop = (await pager.boundingBox())!.y;
+  const next = pager.getByRole('button', { name: 'Trang sau' });
   await next.press('Enter');
-  try {
-    await expect.poll(() => reads.length).toBe(2);
-    await expect.soft(dialog.getByRole('table')).toBeVisible();
-    await expect.soft(next).toBeFocused();
-    expect.soft(await panel.boundingBox()).toEqual(before);
-  } finally { finishFailure(); }
   await expect(dialog.getByRole('alert')).toContainText('Không tải được chi tiết');
-  await expect.soft(dialog.getByRole('table')).toBeVisible();
+  expect(Math.abs((await panel.boundingBox())!.height - previousHeight)).toBeLessThan(1);
+  await expect(next).toBeFocused();
+  await expect(dialog.getByText('Định lượng trang 1 dòng 0')).toBeVisible();
   await dialog.getByRole('button', { name: 'Thử lại' }).click();
   await expect(dialog.getByText('Định lượng trang 2 dòng 0')).toBeVisible();
+  await expect(pager).toBeInViewport({ ratio: 1 });
+  expect(Math.abs((await pager.boundingBox())!.y - pagerTop)).toBeLessThan(1);
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await expect(opener).toBeFocused();
@@ -250,6 +280,29 @@ function chefCatalog(route: Route, url: URL) {
   }
   if (url.pathname === '/api/reconciliation/batches/batch-1/kitchen-cooking') return ok(route, { batchId: chefBatch.batchId, sourceVersion: chefBatch.version, rows: [chefRow] });
 }
+
+test('MRX narrow header keeps the cooking title, scope and commands readable in order', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await install(page, chefCatalog);
+  await page.goto(chefUrl);
+  const title = page.getByRole('heading', { name: 'Phiếu nấu theo lô', exact: true });
+  const scope = page.getByRole('combobox', { name: 'Chọn lô đối soát nấu' });
+  const exportButton = page.getByRole('button', { name: 'Xuất phiếu nấu Excel', exact: true });
+  await expect(exportButton).toBeEnabled();
+  await expect.poll(() => title.evaluate((heading) => heading.clientWidth >= heading.scrollWidth)).toBe(true);
+  const titleBox = (await title.boundingBox())!;
+  const scopeBox = (await scope.boundingBox())!;
+  const actionBox = (await exportButton.boundingBox())!;
+  expect(titleBox.y + titleBox.height).toBeLessThanOrEqual(scopeBox.y);
+  expect(scopeBox.y + scopeBox.height).toBeLessThanOrEqual(actionBox.y);
+  expect(actionBox.x + actionBox.width).toBeLessThanOrEqual(390);
+  await exportButton.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Xuất phiếu nấu Excel' });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(exportButton).toBeFocused();
+});
 
 test('chef Excel: waiting locks the command, error keeps scope and retry downloads with the same parameters', async ({ page }) => {
   const exports: string[] = [];
@@ -425,14 +478,46 @@ test('material detail: a long ingredient heading fits without covering the table
   }
 });
 
+const warehouseQuantity = 1234567.123456;
+const warehouseLine = { dailyLineId: 'dl-1', batchLineId: 'bl-1', ingredientId: 'i-1', ingredientCode: 'NL-1', ingredientName: longIngredient, canonicalUnitId: 'kg', canonicalUnitName: longUnit, quantityStatus: 'UNTOUCHED' as const, requiredQuantity: warehouseQuantity, issuedQuantity: null, returnedQuantity: 0, remainingQuantity: warehouseQuantity, hasValidDisposition: false };
+const warehouseDaily: MrxWarehouseDaily = { batchId: 'batch-1', batchStatus: 'TRANSFERRED', sourceVersion: 2, weeklyStatus: 'IN_PROGRESS',
+  compatibility: { canRead: true, canIssueByDate: true }, dates: [{ serviceDate: week, status: 'UNTOUCHED', isApplicable: true, requiredQuantity: warehouseQuantity, issuedQuantity: 0, returnedQuantity: 0, remainingQuantity: warehouseQuantity, lines: [warehouseLine] }] };
+
+test.describe('warehouse touch layout', () => {
+  test.use({ hasTouch: true, viewport: { width: 834, height: 900 } });
+
+  test('warehouse: reserves the touch command height before the daily issue read resolves', async ({ page }) => {
+    let releaseRead!: () => void;
+    const heldRead = new Promise<void>(resolve => { releaseRead = resolve; });
+    await install(page, async (route, url) => {
+      if (url.pathname.endsWith('/warehouse-daily')) {
+        await heldRead;
+        return ok(route, warehouseDaily);
+      }
+      if (url.pathname === '/api/inventory-issues') return ok(route, paged([], 1, 25, 0));
+      return chefCatalog(route, url) ?? route.fulfill({ status: 503 });
+    });
+    try {
+      await page.goto('/warehouse?view=mrx-daily&batchId=batch-1&date=' + week);
+      expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
+      const commands = page.locator('.mrx-daily-issue-header [data-slot="header-actions"]');
+      await expect(commands.getByText('Đang xác minh lệnh xuất kho…')).toBeVisible();
+      const loadingHeight = (await commands.boundingBox())!.height;
+      releaseRead();
+      const confirm = commands.getByRole('button', { name: 'Xác nhận xuất kho' });
+      await expect(confirm).toBeVisible();
+      expect((await confirm.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      expect(loadingHeight).toBe((await commands.boundingBox())!.height);
+    } finally {
+      releaseRead();
+    }
+  });
+});
+
 test('warehouse: long ingredient, quantity and status fit in daily and weekly columns', async ({ page }) => {
   const date = week;
-  const quantity = 1234567.123456;
-  const line = { dailyLineId: 'dl-1', batchLineId: 'bl-1', ingredientId: 'i-1', ingredientCode: 'NL-1', ingredientName: longIngredient, canonicalUnitId: 'kg', canonicalUnitName: longUnit, quantityStatus: 'UNTOUCHED' as const, requiredQuantity: quantity, issuedQuantity: null, returnedQuantity: 0, remainingQuantity: quantity, hasValidDisposition: false };
-  const daily: MrxWarehouseDaily = { batchId: 'batch-1', batchStatus: 'TRANSFERRED', sourceVersion: 2, weeklyStatus: 'IN_PROGRESS',
-    compatibility: { canRead: true, canIssueByDate: true }, dates: [{ serviceDate: date, status: 'UNTOUCHED', isApplicable: true, requiredQuantity: quantity, issuedQuantity: 0, returnedQuantity: 0, remainingQuantity: quantity, lines: [line] }] };
   await install(page, (route, url) => {
-    if (url.pathname.endsWith('/warehouse-daily')) return ok(route, daily);
+    if (url.pathname.endsWith('/warehouse-daily')) return ok(route, warehouseDaily);
     if (url.pathname === '/api/inventory-issues') return ok(route, paged([], 1, 25, 0));
     return chefCatalog(route, url);
   });

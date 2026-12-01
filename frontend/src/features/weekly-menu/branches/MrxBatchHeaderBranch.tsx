@@ -1,10 +1,8 @@
-import { RefreshCw } from 'lucide-react';
-import { clsx } from 'clsx';
 import { WorkspaceHeader } from '../../../components/workbench/WorkspaceHeader';
 import { Select } from '../../../components/ui/select';
 import { VietnameseDateInput } from '../../../components/ui/vietnamese-date-input';
 import { isWeekStartDate } from '../../../utils/dates';
-import { Button } from '../../../components/ui/button';
+import { Button, RefreshButton } from '../../../components/ui/button';
 import { ActionGuard } from '../../../components/ui/action-guard';
 import type { CustomerOption } from '../../../types';
 import type { MrxBatch, MrxWeeklySource } from '../../../api/mrxApi';
@@ -88,20 +86,7 @@ export function MrxBatchHeaderBranch({
       }
       actions={
         <WorkspaceHeader.Actions>
-          <Button
-            variant="outline"
-            size="default"
-            disabled={isSubmitting}
-            onClick={onRefresh}
-            className="flex items-center gap-1.5"
-          >
-            <RefreshCw
-              size={14}
-              className={clsx('transition-transform', isRefreshing && 'animate-spin')}
-              aria-hidden="true"
-            />
-            <span>Làm mới</span>
-          </Button>
+          <RefreshButton loading={isRefreshing} disabled={isSubmitting} onClick={onRefresh} />
           {onOpenImport && (
             <Button
               variant={source || batch || primaryAction ? 'outline' : 'default'}

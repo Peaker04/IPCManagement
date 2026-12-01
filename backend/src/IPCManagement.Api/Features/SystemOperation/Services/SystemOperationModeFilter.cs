@@ -33,7 +33,10 @@ public sealed class SystemOperationModeFilter(SystemOperationModeGuard guard, Sy
             var snapshot = await guard.ReadRequiredAsync(context.HttpContext.RequestAborted);
             if (!SystemOperationEligibility.IsAllowed(snapshot.Mode, disposition))
             {
-                context.Result = new ObjectResult(new { success = false, code = "MODE_UNAVAILABLE", message = "Chức năng này không sử dụng trong chế độ Đối chiếu nguyên liệu." }) { StatusCode = StatusCodes.Status409Conflict };
+                var message = disposition == OperationDisposition.ReconciliationOnly
+                    ? "Chức năng này chỉ sử dụng trong chế độ Đối chiếu nguyên liệu."
+                    : "Chức năng này không sử dụng trong chế độ Đối chiếu nguyên liệu.";
+                context.Result = new ObjectResult(new { success = false, code = "MODE_UNAVAILABLE", message }) { StatusCode = StatusCodes.Status409Conflict };
                 return;
             }
             requestContext.Mode = snapshot.Mode;

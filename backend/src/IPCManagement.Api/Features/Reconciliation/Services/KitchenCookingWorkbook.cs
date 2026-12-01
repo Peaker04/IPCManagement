@@ -16,69 +16,44 @@ internal static class KitchenCookingWorkbook
             && Ingredients.Select(row => (row.IngredientIdentity, row.CanonicalUnitIdentity)).Distinct().Count() == Ingredients.Length;
     }
 
-    private sealed record Recipe(Dish[] Dishes, bool DuplicateCustomer = false)
-    {
-        internal ReconciliationKitchenCookingRowDto First => Dishes[0].First;
-    }
-
-    private const int CustomerColumnsPerPrintWidth = 6;
-    private const int AllocationStartColumn = 5;
     // At 80%, this leaves space on A4 for both repeated column headings and the page header/footer.
     private const int PrintBodyHeight = 540;
-    private const int DefaultCustomerHeaderHeight = 28;
     private const int SectionHeight = 24;
     private const int DayHeight = 30;
     private const int SectionStyle = 10;
     private const int DayStyle = 11;
 
-    internal static string BuildWorksheet(IReadOnlyList<Batch> batches, DateOnly weekStart, DateOnly? date, string shiftLabel, bool allShifts)
+    internal static string? BuildWorksheet(IReadOnlyList<Batch> batches, string customerCode,
+        DateOnly weekStart, DateOnly? date, string shiftLabel, bool allShifts)
     {
         var dishes = batches.SelectMany(batch => batch.Document.Rows
             .Where(row => (date is null || row.ServiceDate == date) && (allShifts || row.ShiftName == shiftLabel))
             .GroupBy(row => (row.ServiceDate, row.ShiftName, row.MenuVariant, row.FrozenDishIdentity, row.DishCode, row.DishName))
-            .Select(group => new Dish(batch, group.OrderBy(row => row.IngredientIdentity, StringComparer.Ordinal)
+            .Select(group => new Dish(batch, group.OrderBy(row => row.IngredientName, StringComparer.Ordinal)
+                .ThenBy(row => row.IngredientIdentity, StringComparer.Ordinal)
                 .ThenBy(row => row.CanonicalUnitIdentity, StringComparer.Ordinal).ToArray())))
             .ToArray();
         if (dishes.Length == 0)
-            throw new ArgumentException("Không có món trong ngày và ca đã chọn.");
+            return null;
         if (dishes.Any(dish => dish.Ingredients.Any(row => row.Servings != dish.First.Servings)))
             throw new InvalidOperationException("KITCHEN_FROZEN_LINEAGE_AMBIGUOUS: Số suất giữa các nguyên liệu của cùng món không khớp.");
 
-        var customerColumns = dishes.Select(dish => dish.Batch).DistinctBy(batch => batch.Document.BatchId)
-            .OrderBy(batch => batch.CustomerCode, StringComparer.Ordinal)
-            .GroupBy(batch => batch.CustomerId)
-            .SelectMany(customer => customer.Select((batch, index) => (
-                batch.Document.BatchId, Label: customer.Count() == 1 ? batch.CustomerCode : $"{batch.CustomerCode} · Lô {index + 1}")))
-            .ToArray();
-        var vertical = customerColumns.Length > CustomerColumnsPerPrintWidth;
-        var allocationWidth = vertical ? 1 : customerColumns.Length;
-        var allocationColumnWidth = vertical ? 23 : allocationWidth <= 3 ? 12 : 9;
-        var noteCol = AllocationStartColumn + allocationWidth;
-        var lastCol = Col(noteCol);
-        var columnByBatch = customerColumns.Select((customer, index) => (customer.BatchId, index))
-            .ToDictionary(customer => customer.BatchId, customer => customer.index, StringComparer.Ordinal);
-        var allocationLabels = customerColumns.Select(column => column.Label).ToArray();
-
+        var lotNumbers = batches.Select((batch, index) => (batch.Document.BatchId, Number: index + 1))
+            .ToDictionary(batch => batch.BatchId, batch => batch.Number, StringComparer.Ordinal);
         var xml = new StringBuilder("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView showGridLines="0" workbookViewId="0"><pane ySplit="2" topLeftCell="A3" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="18"/><cols>""");
-        int[] widths = [26, 10, 30, 15, 11, .. Enumerable.Repeat(allocationColumnWidth, allocationWidth), 27];
+        int[] widths = [26, 16, 30, 15, 11, 27];
         for (var index = 0; index < widths.Length; index++)
             xml.Append($"<col min=\"{index + 1}\" max=\"{index + 1}\" width=\"{widths[index]}\" customWidth=\"1\"/>");
         xml.Append("</cols><sheetData>");
 
-        string?[] titles = ["Món", "Tổng suất", "Nguyên liệu · ĐVT", "Định lượng / suất", "Tổng cần",
-            "Số suất theo khách", .. new string?[allocationWidth - 1], "Ghi chú"];
-        string?[] labels = new string?[titles.Length];
-        if (vertical) labels[AllocationStartColumn] = "Khách / lô · Suất";
-        else for (var index = 0; index < customerColumns.Length; index++)
-            labels[AllocationStartColumn + index] = customerColumns[index].Label;
-        WriteRow(xml, 1, titles, 1, 26);
-        var customerHeaderHeight = vertical ? DefaultCustomerHeaderHeight : Math.Max(DefaultCustomerHeaderHeight,
-            allocationLabels.Max(label => WrappedHeight(label, allocationColumnWidth - 2)));
-        WriteRow(xml, 2, labels, 1, customerHeaderHeight);
-        var printBodyHeight = PrintBodyHeight - (customerHeaderHeight - DefaultCustomerHeaderHeight);
-        var merges = Enumerable.Range(0, AllocationStartColumn).Select(i => $"{Col(i)}1:{Col(i)}2").ToList();
-        merges.Add($"{lastCol}1:{lastCol}2");
-        if (allocationWidth > 1) merges.Add($"F1:{Col(noteCol - 1)}1");
+        var servingsLabel = $"Số suất {customerCode}";
+        string?[] titles = ["Món", servingsLabel, "Nguyên liệu · ĐVT", "Định lượng / suất", "Tổng cần", "Ghi chú"];
+        var headerHeight = Math.Max(26, WrappedHeight(servingsLabel, widths[1] - 2));
+        WriteRow(xml, 1, titles, 1, headerHeight);
+        WriteRow(xml, 2, new string?[titles.Length], 1, 4);
+        var printBodyHeight = PrintBodyHeight - (headerHeight - 26);
+        const string lastCol = "F";
+        var merges = Enumerable.Range(0, titles.Length).Select(i => $"{Col(i)}1:{Col(i)}2").ToList();
 
         var rowNumber = 3;
         var bodyHeight = 0;
@@ -125,18 +100,19 @@ internal static class KitchenCookingWorkbook
                 bodyHeight += height + headingHeight;
             }
 
-            var recipes = section.GroupBy(dish => (dish.First.FrozenDishIdentity, dish.First.DishName, Signature(dish)))
-                .SelectMany(SplitOverlappingLots)
-                .OrderBy(recipe => recipe.First.DishName, StringComparer.Ordinal)
-                .ThenBy(recipe => recipe.Dishes.Min(dish => columnByBatch[dish.Batch.Document.BatchId]))
-                .ThenBy(recipe => recipe.First.FrozenDishIdentity, StringComparer.Ordinal)
-                .ThenBy(recipe => recipe.First.DishCode, StringComparer.Ordinal)
-                .ToArray();
+            var overlappingDishes = section.GroupBy(dish => (dish.First.FrozenDishIdentity, dish.First.DishName))
+                .Where(group => group.Select(dish => dish.Batch.Document.BatchId).Distinct().Skip(1).Any())
+                .Select(group => group.Key).ToHashSet();
+            var orderedDishes = section.OrderBy(dish => dish.First.DishName, StringComparer.Ordinal)
+                .ThenBy(dish => lotNumbers[dish.Batch.Document.BatchId])
+                .ThenBy(dish => dish.First.FrozenDishIdentity, StringComparer.Ordinal)
+                .ThenBy(dish => dish.First.DishCode, StringComparer.Ordinal);
             var shaded = false;
-            foreach (var recipe in recipes)
+            foreach (var dish in orderedDishes)
             {
-                WriteRecipe(xml, merges, recipe, columnByBatch, allocationLabels,
-                    vertical, noteCol, shaded, ReserveBlock, ref rowNumber);
+                var lot = overlappingDishes.Contains((dish.First.FrozenDishIdentity, dish.First.DishName))
+                    ? lotNumbers[dish.Batch.Document.BatchId] : (int?)null;
+                WriteDish(xml, merges, dish, lot, shaded, ReserveBlock, ref rowNumber);
                 shaded = !shaded;
             }
         }
@@ -158,88 +134,47 @@ internal static class KitchenCookingWorkbook
         return xml.Append("</worksheet>").ToString();
     }
 
-    private static string Signature(Dish dish) => dish.Comparable
-        ? string.Join('|', dish.Ingredients.Select(row => FormattableString.Invariant(
-            $"{row.IngredientIdentity}:{row.CanonicalUnitIdentity}:{row.BomQuantityPerServing:G29}:{row.WasteRatePercent:G29}")))
-        : dish.Batch.Document.BatchId;
-
-    private static IEnumerable<Recipe> SplitOverlappingLots(IEnumerable<Dish> dishes)
+    private static void WriteDish(StringBuilder xml, List<string> merges, Dish dish, int? lot,
+        bool shaded, Action<int> reserveBlock, ref int rowNumber)
     {
-        var shared = new List<Dish>();
-        foreach (var customer in dishes.GroupBy(dish => dish.Batch.CustomerId))
+        var name = dish.First.DishName;
+        var note = lot is { } number ? $"Lô {number} · Đối chiếu các lô cùng khách trước khi nấu." : "–";
+        if (!dish.Comparable)
         {
-            var lots = customer.ToArray();
-            if (lots.Length == 1)
-                shared.Add(lots[0]);
-            else
-                foreach (var lot in lots)
-                    yield return new Recipe([lot], DuplicateCustomer: true);
+            const string incomplete = "Cần kiểm tra định lượng hoặc dòng nguồn.";
+            note = lot is null ? incomplete : $"{note} {incomplete}";
         }
-        if (shared.Count > 0) yield return new Recipe(shared.ToArray());
-    }
-
-    private static void WriteRecipe(StringBuilder xml, List<string> merges, Recipe recipe,
-        IReadOnlyDictionary<string, int> columnByBatch, string[] labels, bool vertical, int noteCol, bool shaded,
-        Action<int> reserveBlock, ref int rowNumber)
-    {
-        var name = recipe.First.DishName;
-        var ingredients = recipe.Dishes[0].Ingredients;
-        var ingredientOrder = Enumerable.Range(0, ingredients.Length)
-            .OrderBy(index => ingredients[index].IngredientName, StringComparer.Ordinal).ToArray();
-        var allocations = recipe.Dishes.OrderBy(dish => columnByBatch[dish.Batch.Document.BatchId]).ToArray();
-        var rowCount = vertical ? Math.Max(ingredients.Length, allocations.Length) : ingredients.Length;
-        var note = recipe.DuplicateCustomer ? "Đối chiếu các lô cùng khách trước khi nấu."
-            : !recipe.Dishes[0].Comparable ? "Giữ riêng · Cần kiểm tra định lượng hoặc dòng nguồn." : "–";
+        var rowCount = dish.Ingredients.Length;
         var mergedHeight = Math.Max(WrappedHeight(name, 21), WrappedHeight(note, 23));
         var rows = new List<(string?[] Values, int Height)>(rowCount);
         for (var index = 0; index < rowCount; index++)
         {
-            var values = new string?[noteCol + 1];
-            if (index == 0)
-            {
-                values[0] = name;
-                values[1] = recipe.Dishes.Sum(dish => (long)dish.First.Servings).ToString(CultureInfo.InvariantCulture);
-                values[noteCol] = note;
-                if (!vertical)
-                {
-                    Array.Fill(values, "–", AllocationStartColumn, labels.Length);
-                    foreach (var dish in allocations)
-                        values[AllocationStartColumn + columnByBatch[dish.Batch.Document.BatchId]] = dish.First.Servings.ToString(CultureInfo.InvariantCulture);
-                }
-            }
-            if (index < ingredients.Length)
-            {
-                var ingredientIndex = ingredientOrder[index];
-                var line = ingredients[ingredientIndex];
-                values[2] = $"{line.IngredientName} ({(string.IsNullOrWhiteSpace(line.UnitName) ? "Chưa rõ ĐVT" : line.UnitName)})";
-                values[3] = line.BomQuantityPerServing?.ToString("0.############################", CultureInfo.InvariantCulture) ?? "Chưa đủ dữ liệu";
-                var total = recipe.Dishes.Sum(dish => dish.Ingredients[ingredientIndex].TotalRequiredQuantity);
-                values[4] = total.ToString("0.######", CultureInfo.InvariantCulture);
-            }
-            if (vertical && index < allocations.Length)
-            {
-                var dish = allocations[index];
-                values[AllocationStartColumn] = $"{labels[columnByBatch[dish.Batch.Document.BatchId]]} · {dish.First.Servings}";
-            }
+            var line = dish.Ingredients[index];
+            var ingredient = $"{line.IngredientName} ({(string.IsNullOrWhiteSpace(line.UnitName) ? "Chưa rõ ĐVT" : line.UnitName)})";
+            string?[] values = [
+                index == 0 ? name : null,
+                index == 0 ? dish.First.Servings.ToString(CultureInfo.InvariantCulture) : null,
+                ingredient,
+                line.BomQuantityPerServing?.ToString("0.############################", CultureInfo.InvariantCulture) ?? "Chưa đủ dữ liệu",
+                line.TotalRequiredQuantity.ToString("0.######", CultureInfo.InvariantCulture),
+                index == 0 ? note : null
+            ];
             var height = index == 0 ? Math.Max(25, mergedHeight - 24 * (rowCount - 1)) : 24;
-            if (values[2] is { } ingredient) height = Math.Max(height, WrappedHeight(ingredient, 26));
-            if (vertical && values[AllocationStartColumn] is { } allocation) height = Math.Max(height, WrappedHeight(allocation, 19));
-            rows.Add((values, height));
+            rows.Add((values, Math.Max(height, WrappedHeight(ingredient, 26))));
         }
         reserveBlock(rows.Sum(row => row.Height));
         var firstRow = rowNumber;
         for (var index = 0; index < rows.Count; index++)
-            WriteRow(xml, rowNumber++, rows[index].Values, (shaded ? 4 : 2) + (index == 0 ? 1 : 0),
-                rows[index].Height, centerCustomerColumns: !vertical);
+            WriteRow(xml, rowNumber++, rows[index].Values, (shaded ? 4 : 2) + (index == 0 ? 1 : 0), rows[index].Height);
         if (rows.Count > 1)
-            foreach (var column in Enumerable.Range(0, noteCol + 1).Where(i => i is 0 or 1 || i == noteCol || !vertical && i >= AllocationStartColumn))
-                merges.Add($"{Col(column)}{firstRow}:{Col(column)}{rowNumber - 1}");
+            foreach (var column in "ABF")
+                merges.Add($"{column}{firstRow}:{column}{rowNumber - 1}");
     }
 
     private static int WrappedHeight(string text, int charactersPerLine) =>
         Math.Min(409, 6 + 15 * text.Split('\n').Sum(line => Math.Max(1, (line.Length + charactersPerLine - 1) / charactersPerLine)));
 
-    private static void WriteRow(StringBuilder xml, int row, string?[] values, int style, int height, bool centerCustomerColumns = false)
+    private static void WriteRow(StringBuilder xml, int row, string?[] values, int style, int height)
     {
         if (row > 1_048_576) throw new ArgumentException("Phiếu nấu vượt giới hạn số dòng Excel. Hãy thu hẹp phạm vi xuất.");
         xml.Append($"<row r=\"{row}\" ht=\"{height}\" customHeight=\"1\">");
@@ -248,7 +183,7 @@ internal static class KitchenCookingWorkbook
         {
             var reference = $"{Col(index)}{row}";
             var value = values[index] ?? "";
-            var cellStyle = isDish && (index is 0 or 1 || centerCustomerColumns && index >= AllocationStartColumn && index < values.Length - 1)
+            var cellStyle = isDish && (index is 0 or 1)
                 ? style + 4 : style;
             if (isDish && index is not (0 or 2) && index != values.Length - 1
                 && decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out _))

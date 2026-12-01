@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { ApiError } from '../../api/client';
 import { mrxApi, type MrxSourceHistoryEvent } from '../../api/mrxApi';
 import { PaginationBar } from '../../components/workbench/PaginationBar';
 import { StateBoundary } from '../../components/workbench/StateBoundary';
@@ -8,7 +9,7 @@ import { useWorkbenchQuery } from '../../hooks/useWorkbenchQuery';
 import { MrxDeltaHeaderBranch } from './branches/MrxDeltaHeaderBranch';
 import { MrxDeltaTableBranch } from './branches/MrxDeltaTableBranch';
 import { MrxSourceHistoryDetail } from './MrxSourceHistoryDetail';
-import { Input } from '../../components/ui/input';
+import { SearchInput } from '../../components/ui/input';
 import { VietnameseDateInput } from '../../components/ui/vietnamese-date-input';
 import { Button } from '../../components/ui/button';
 
@@ -41,7 +42,9 @@ export function MrxSourceDeltaWorkbench() {
     emptyTitle: 'Chưa có lịch sử thay đổi nguồn',
   });
   const { data, stateProps, refetch } = sourceHistoryQuery;
-  const matchingFilter = data?.filterKey === filterKey ? data.result : null;
+  const isAccessDenied = stateProps.error instanceof ApiError && [401, 403].includes(stateProps.error.status);
+  if (isAccessDenied && selected) setSelected(null);
+  const matchingFilter = !isAccessDenied && data?.filterKey === filterKey ? data.result : null;
   const displayed = stateProps.error ? matchingFilter : data?.result;
   const settledPage = matchingFilter?.pageNumber === page ? page : null;
   const pending = stateProps.isFetching || (!stateProps.error && stateProps.isPreviousData);
@@ -63,10 +66,10 @@ export function MrxSourceDeltaWorkbench() {
     <MrxDeltaHeaderBranch onNavigateDaily={() => navigate('/warehouse?view=mrx-daily')} isRefreshing={isRefreshing} onRefresh={handleRefresh} filters={<form className="mrx-source-filters flex flex-wrap items-center gap-2 min-w-0"
       onSubmit={event => { event.preventDefault(); applyFilters({ customerCode: draftFilters.customerCode.trim(), batchId: draftFilters.batchId.trim(), serviceDate: draftFilters.serviceDate }); }}>
       <label className="mrx-source-customer min-w-0"><span className="sr-only">Mã khách hàng</span>
-        <Input aria-label="Mã khách hàng lịch sử nguồn" value={draftFilters.customerCode} onChange={event => setDraftFilters(current => ({ ...current, customerCode: event.target.value }))} placeholder="Mã khách hàng" />
+        <SearchInput aria-label="Mã khách hàng lịch sử nguồn" value={draftFilters.customerCode} onValueChange={customerCode => setDraftFilters(current => ({ ...current, customerCode }))} placeholder="Mã khách hàng" />
       </label>
       <label className="mrx-source-batch min-w-0"><span className="sr-only">Mã lô đối soát</span>
-        <Input aria-label="Mã lô lịch sử nguồn" value={draftFilters.batchId} onChange={event => setDraftFilters(current => ({ ...current, batchId: event.target.value }))} placeholder="Dán mã lô nếu cần" />
+        <SearchInput aria-label="Mã lô lịch sử nguồn" value={draftFilters.batchId} onValueChange={batchId => setDraftFilters(current => ({ ...current, batchId }))} placeholder="Dán mã lô nếu cần" />
       </label>
       <div className="mrx-source-date"><span className="sr-only">Ngày phục vụ</span>
         <VietnameseDateInput aria-label="Ngày phục vụ lịch sử nguồn" value={draftFilters.serviceDate} onChange={serviceDate => setDraftFilters(current => ({ ...current, serviceDate }))} />
@@ -75,7 +78,7 @@ export function MrxSourceDeltaWorkbench() {
       {Object.values(filters).some(Boolean) && <Button type="button" variant="ghost" size="sm" onClick={() => applyFilters({ customerCode: '', batchId: '', serviceDate: '' })}>Xem tất cả</Button>}
     </form>} />
     <WorkspaceFrame.Body>
-      <StateBoundary {...stateProps} isLoading={!displayed && !stateProps.error} hasExistingData={Boolean(displayed)}
+      <StateBoundary {...stateProps} isForbidden={isAccessDenied} isLoading={!displayed && !stateProps.error} hasExistingData={Boolean(displayed)}
         isEmpty={!stateProps.error && !pending && displayed?.items.length === 0}
         emptyTitle={Object.values(filters).some(Boolean) ? 'Không tìm thấy thay đổi phù hợp' : 'Chưa có lịch sử thay đổi nguồn'}
         emptyDescription={Object.values(filters).some(Boolean) ? 'Thử đổi khách hàng, ngày hoặc mã lô.' : null}
@@ -84,11 +87,11 @@ export function MrxSourceDeltaWorkbench() {
           <MrxDeltaTableBranch items={displayed?.items ?? []} onOpen={setSelected} />
         </div>
       </StateBoundary>
-      <PaginationBar label="Phân trang lịch sử thay đổi nguồn" hideVisibleLabel page={stateProps.error ? page : displayed?.pageNumber ?? page} pageSize={25}
+      {!isAccessDenied && <PaginationBar label="Phân trang lịch sử thay đổi nguồn" hideVisibleLabel page={stateProps.error ? page : displayed?.pageNumber ?? page} pageSize={25}
         totalCount={matchingFilter?.totalCount} totalPages={matchingFilter?.totalPages}
         hasPrev={page > 1} hasNext={settledPage !== null && Boolean(matchingFilter?.hasNext)}
-        pending={pending} retainButtonFocus onPageChange={setPage} />
+        pending={pending} retainButtonFocus onPageChange={setPage} />}
     </WorkspaceFrame.Body>
-    <MrxSourceHistoryDetail event={selected} onClose={() => setSelected(null)} />
+    {!isAccessDenied && <MrxSourceHistoryDetail event={selected} onClose={() => setSelected(null)} />}
   </WorkspaceFrame.Root>;
 }

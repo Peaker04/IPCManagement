@@ -4,7 +4,7 @@ import { Check, ArrowRight } from 'lucide-react';
 import { WorkspaceHeader } from '../../components/workbench/WorkspaceHeader';
 import { SplitView } from '../../components/workbench/SplitView';
 import { StateBoundary } from '../../components/workbench/StateBoundary';
-import { Button } from '../../components/ui/button';
+import { Button, RefreshButton } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
 import { serverStateCache } from '../../store/serverStateCache';
 import { dashboardApi, type DashboardData } from '../../api/dashboardApi';
@@ -28,6 +28,7 @@ export function DashboardPage() {
   const cachedDashboard = serverStateCache.get<DashboardData>('dashboard_today')?.data ?? snapshot?.data;
   const [data, setData] = useState<DashboardData | null>(() => cachedDashboard || null);
   const [isFetching, setIsFetching] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const isLoading = isFetching && !data;
   const [error, setError] = useState<Error | null>(null);
   const [selectedMetricId, setSelectedMetricId] = useState<string | null>(() => snapshot?.selectedMetricId || null);
@@ -54,6 +55,7 @@ export function DashboardPage() {
       if (!controller.signal.aborted) {
         activeRead.current = null;
         setIsFetching(false);
+        setIsRefreshing(false);
       }
     }
   }, []);
@@ -71,6 +73,7 @@ export function DashboardPage() {
   }, [load]);
 
   const handleRefresh = () => {
+    setIsRefreshing(true);
     setIsFetching(true);
     setError(null);
     return load(selectedMetricId);
@@ -104,9 +107,7 @@ export function DashboardPage() {
         }
         actions={
           <>
-            <Button variant="outline" size="default" onClick={handleRefresh} className="h-9 text-sm font-medium">
-              Làm mới
-            </Button>
+            <RefreshButton loading={isRefreshing} onClick={handleRefresh} />
             {/* Rule D7: Single primary button */}
             <Button
               variant="default"

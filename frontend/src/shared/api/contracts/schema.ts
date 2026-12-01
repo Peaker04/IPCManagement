@@ -4800,6 +4800,265 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/Ingredients/{id}/mrx-supplier-group": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put: {
+            readonly parameters: {
+                readonly query?: never;
+                readonly header?: never;
+                readonly path: {
+                    readonly id: string;
+                };
+                readonly cookie?: never;
+            };
+            readonly requestBody?: {
+                readonly content: {
+                    readonly "application/*+json": components["schemas"]["UpdateMrxSupplierGroupRequest"];
+                    readonly "application/json": components["schemas"]["UpdateMrxSupplierGroupRequest"];
+                    readonly "text/json": components["schemas"]["UpdateMrxSupplierGroupRequest"];
+                };
+            };
+            readonly responses: {
+                /** @description OK */
+                readonly 200: {
+                    headers: {
+                        readonly [name: string]: unknown;
+                    };
+                    content: {
+                        readonly "application/json": components["schemas"]["MrxSupplierGroupDtoApiResponse"];
+                        readonly "text/json": components["schemas"]["MrxSupplierGroupDtoApiResponse"];
+                        readonly "text/plain": components["schemas"]["MrxSupplierGroupDtoApiResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                readonly 400: {
+                    headers: {
+                        readonly [name: string]: unknown;
+                    };
+                    content: {
+                        readonly "application/json": components["schemas"]["ProblemDetails"];
+                        readonly "text/json": components["schemas"]["ProblemDetails"];
+                        readonly "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                readonly 401: {
+                    headers: {
+                        readonly [name: string]: unknown;
+                    };
+                    content: {
+                        readonly "application/json": components["schemas"]["ProblemDetails"];
+                        readonly "text/json": components["schemas"]["ProblemDetails"];
+                        readonly "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                readonly 403: {
+                    headers: {
+                        readonly [name: string]: unknown;
+                    };
+                    content: {
+                        readonly "application/json": components["schemas"]["ProblemDetails"];
+                        readonly "text/json": components["schemas"]["ProblemDetails"];
+                        readonly "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                readonly 404: {
+                    headers: {
+                        readonly [name: string]: unknown;
+                    };
+                    content: {
+                        readonly "application/json": components["schemas"]["ProblemDetails"];
+                        readonly "text/json": components["schemas"]["ProblemDetails"];
+                        readonly "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                readonly 409: {
+                    headers: {
+                        readonly [name: string]: unknown;
+                    };
+                    content: {
+                        readonly "application/json": components["schemas"]["ProblemDetails"];
+                        readonly "text/json": components["schemas"]["ProblemDetails"];
+                        readonly "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/Ingredients/{id}/mrx-supplier-group/history": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: {
+            readonly parameters: {
+                readonly query?: {
+                    readonly PageNumber?: number;
+                    readonly PageSize?: number;
+                    readonly SearchKeyword?: string;
+                    readonly SortBy?: string;
+                    readonly SortDesc?: boolean;
+                };
+                readonly header?: never;
+                readonly path: {
+                    readonly id: string;
+                };
+                readonly cookie?: never;
+            };
+            readonly requestBody?: never;
+            readonly responses: {
+                /** @description OK */
+                readonly 200: {
+                    headers: {
+                        readonly [name: string]: unknown;
+                    };
+                    content: {
+                        readonly "application/json": components["schemas"]["MrxSupplierGroupChangeDtoPagedResponseDtoApiResponse"];
+                        readonly "text/json": components["schemas"]["MrxSupplierGroupChangeDtoPagedResponseDtoApiResponse"];
+                        readonly "text/plain": components["schemas"]["MrxSupplierGroupChangeDtoPagedResponseDtoApiResponse"];
+                    };
+                };
+                /** @description Unauthorized */
+                readonly 401: {
+                    headers: {
+                        readonly [name: string]: unknown;
+                    };
+                    content: {
+                        readonly "application/json": components["schemas"]["ProblemDetails"];
+                        readonly "text/json": components["schemas"]["ProblemDetails"];
+                        readonly "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                readonly 403: {
+                    headers: {
+                        readonly [name: string]: unknown;
+                    };
+                    content: {
+                        readonly "application/json": components["schemas"]["ProblemDetails"];
+                        readonly "text/json": components["schemas"]["ProblemDetails"];
+                        readonly "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                readonly 404: {
+                    headers: {
+                        readonly [name: string]: unknown;
+                    };
+                    content: {
+                        readonly "application/json": components["schemas"]["ProblemDetails"];
+                        readonly "text/json": components["schemas"]["ProblemDetails"];
+                        readonly "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                readonly 409: {
+                    headers: {
+                        readonly [name: string]: unknown;
+                    };
+                    content: {
+                        readonly "application/json": components["schemas"]["ProblemDetails"];
+                        readonly "text/json": components["schemas"]["ProblemDetails"];
+                        readonly "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/Ingredients/mrx-supplier-groups": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: {
+            readonly parameters: {
+                readonly query?: never;
+                readonly header?: never;
+                readonly path?: never;
+                readonly cookie?: never;
+            };
+            readonly requestBody?: never;
+            readonly responses: {
+                /** @description OK */
+                readonly 200: {
+                    headers: {
+                        readonly [name: string]: unknown;
+                    };
+                    content: {
+                        readonly "application/json": components["schemas"]["MrxSupplierGroupDtoIReadOnlyListApiResponse"];
+                        readonly "text/json": components["schemas"]["MrxSupplierGroupDtoIReadOnlyListApiResponse"];
+                        readonly "text/plain": components["schemas"]["MrxSupplierGroupDtoIReadOnlyListApiResponse"];
+                    };
+                };
+                /** @description Unauthorized */
+                readonly 401: {
+                    headers: {
+                        readonly [name: string]: unknown;
+                    };
+                    content: {
+                        readonly "application/json": components["schemas"]["ProblemDetails"];
+                        readonly "text/json": components["schemas"]["ProblemDetails"];
+                        readonly "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                readonly 403: {
+                    headers: {
+                        readonly [name: string]: unknown;
+                    };
+                    content: {
+                        readonly "application/json": components["schemas"]["ProblemDetails"];
+                        readonly "text/json": components["schemas"]["ProblemDetails"];
+                        readonly "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                readonly 409: {
+                    headers: {
+                        readonly [name: string]: unknown;
+                    };
+                    content: {
+                        readonly "application/json": components["schemas"]["ProblemDetails"];
+                        readonly "text/json": components["schemas"]["ProblemDetails"];
+                        readonly "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/inventory-issues": {
         readonly parameters: {
             readonly query?: never;
@@ -8027,6 +8286,7 @@ export interface paths {
                     readonly CustomerIds?: readonly string[];
                     readonly IncludeMenus?: boolean;
                     readonly IsSupplemental?: boolean;
+                    readonly layout?: string;
                     readonly ServiceDate?: string;
                     readonly SupplierName?: string;
                     readonly WeekStartDate?: string;
@@ -14371,6 +14631,8 @@ export interface components {
             readonly entityId?: string | null;
             readonly entityName: string;
             readonly fieldName?: string | null;
+            /** Format: date-time */
+            readonly mrxSupplierGroupChangedAt?: string | null;
             readonly newValue?: string | null;
             readonly oldValue?: string | null;
             readonly reason?: string | null;
@@ -15783,6 +16045,7 @@ export interface components {
             readonly ingredientName: string;
             readonly isActive: boolean;
             readonly isFreshDaily?: boolean | null;
+            readonly mrxSupplierGroup?: components["schemas"]["MrxSupplierGroupDto"];
             readonly preparationGroupCode: string;
             /** Format: double */
             readonly referencePrice: number;
@@ -15958,6 +16221,7 @@ export interface components {
             readonly unitId: string;
         };
         readonly InventoryIssueLineDto: {
+            readonly currentMrxSupplierGroupLabel?: string | null;
             readonly ingredientId: string;
             readonly ingredientName?: string | null;
             /** Format: double */
@@ -16126,6 +16390,7 @@ export interface components {
             readonly acceptedQuantity?: number | null;
             /** Format: double */
             readonly amount: number;
+            readonly currentMrxSupplierGroupLabel?: string | null;
             /** Format: date */
             readonly expiredDate?: string | null;
             readonly ingredientId: string;
@@ -17091,7 +17356,18 @@ export interface components {
             readonly targetUnitId: string;
             readonly targetUnitName: string;
         };
+        readonly MrxAuditIssueGroupDto: {
+            readonly events: readonly components["schemas"]["MrxAuditTrailRowDto"][];
+            readonly issueCode: string;
+            /** Format: date */
+            readonly issueDate: string;
+            readonly issueId: string;
+            /** Format: int32 */
+            readonly lineCount: number;
+            readonly summaryAuditId: string;
+        };
         readonly MrxAuditTrailReportDto: {
+            readonly issueGroups?: readonly components["schemas"]["MrxAuditIssueGroupDto"][] | null;
             readonly rows: readonly components["schemas"]["MrxAuditTrailRowDto"][];
             /** Format: int32 */
             readonly totalCount: number;
@@ -17111,9 +17387,12 @@ export interface components {
             readonly entityId: string;
             readonly entityName: string;
             readonly fieldName?: string | null;
+            readonly ingredientCode?: string | null;
+            readonly ingredientName?: string | null;
             readonly newValue?: string | null;
             readonly oldValue?: string | null;
             readonly reason?: string | null;
+            readonly unitName?: string | null;
         };
         readonly MrxBomMissingInterval: {
             /** Format: date */
@@ -17348,11 +17627,55 @@ export interface components {
             readonly unitId: string;
             readonly unitName?: string | null;
         };
+        readonly MrxSupplierGroupChangeDto: {
+            readonly auditId: string;
+            /** Format: date-time */
+            readonly changedAt: string;
+            readonly changedByName: string;
+            readonly newGroupLabel: string;
+            readonly previousGroupLabel: string;
+        };
+        readonly MrxSupplierGroupChangeDtoPagedResponseDto: {
+            readonly hasNext: boolean;
+            readonly hasPrev: boolean;
+            readonly items: readonly components["schemas"]["MrxSupplierGroupChangeDto"][];
+            /** Format: int32 */
+            readonly pageNumber: number;
+            /** Format: int32 */
+            readonly pageSize: number;
+            /** Format: int32 */
+            readonly totalCount: number;
+            /** Format: int32 */
+            readonly totalPages: number;
+        };
+        readonly MrxSupplierGroupChangeDtoPagedResponseDtoApiResponse: {
+            readonly data?: components["schemas"]["MrxSupplierGroupChangeDtoPagedResponseDto"];
+            readonly errors?: unknown;
+            readonly message: string;
+            readonly success: boolean;
+        };
+        readonly MrxSupplierGroupDto: {
+            readonly code: string | null;
+            readonly label: string;
+        };
+        readonly MrxSupplierGroupDtoApiResponse: {
+            readonly data?: components["schemas"]["MrxSupplierGroupDto"];
+            readonly errors?: unknown;
+            readonly message: string;
+            readonly success: boolean;
+        };
+        readonly MrxSupplierGroupDtoIReadOnlyListApiResponse: {
+            readonly data?: readonly components["schemas"]["MrxSupplierGroupDto"][] | null;
+            readonly errors?: unknown;
+            readonly message: string;
+            readonly success: boolean;
+        };
         readonly MrxTransactionHistoryRowDto: {
             readonly actorName: string;
             readonly batchId: string;
             /** Format: date-time */
             readonly createdAt: string;
+            readonly currentMrxSupplierGroupLabel?: string | null;
             readonly customerName: string;
             /** Format: date */
             readonly date: string;
@@ -17362,6 +17685,7 @@ export interface components {
             /** Format: double */
             readonly quantity: number;
             readonly reason?: string | null;
+            readonly sourceIssueCode?: string | null;
             readonly transactionType: string;
             readonly unitName: string;
         };
@@ -19256,6 +19580,7 @@ export interface components {
             readonly ingredientId: string;
             readonly ingredientName: string;
             readonly issueStatus: string;
+            readonly mrxSupplierGroup?: components["schemas"]["MrxSupplierGroupDto"];
             readonly preparationGroupCode: string;
             /** Format: double */
             readonly quantity: number;
@@ -19305,6 +19630,7 @@ export interface components {
             readonly ingredientCode: string;
             readonly ingredientId: string;
             readonly ingredientName: string;
+            readonly mrxSupplierGroup?: components["schemas"]["MrxSupplierGroupDto"];
             readonly preparationGroupCode: string;
             /** Format: double */
             readonly remainingQuantity?: number | null;
@@ -20933,6 +21259,10 @@ export interface components {
         readonly UpdateMenuScheduleVersionRequest: {
             readonly reason?: string | null;
             readonly status: string;
+        };
+        readonly UpdateMrxSupplierGroupRequest: {
+            readonly code: string | null;
+            readonly expectedCode: string | null;
         };
         readonly UpdatePortionRuleRequest: {
             readonly activeWeekDays?: readonly string[] | null;

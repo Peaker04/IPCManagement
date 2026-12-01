@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { WorkspaceFrame } from '../components/workbench/WorkspaceFrame';
 import { LocalizedBoundary } from '../components/workbench/LocalizedBoundary';
+import { ApiError } from '../api/client';
 
 describe('WorkspaceFrame and LocalizedBoundary', () => {
   it('keeps report data visible and locks retry until the pending request settles', () => {
@@ -89,5 +90,21 @@ describe('WorkspaceFrame and LocalizedBoundary', () => {
     );
 
     expect(screen.getByTestId('healthy-table')).toBeInTheDocument();
+  });
+
+  it('removes the report region when permission is denied', () => {
+    const view = (denied: boolean) => (
+      <LocalizedBoundary hasExistingData={!denied} error={denied ? new ApiError(403, 'Không có quyền') : null}>
+        <div role="region" aria-label="Báo cáo"><p>Existing report</p></div>
+      </LocalizedBoundary>
+    );
+    const { rerender } = render(view(false));
+    const report = screen.getByRole('region', { name: 'Báo cáo' });
+
+    rerender(view(true));
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Không có quyền');
+    expect(screen.queryByText('Existing report')).not.toBeInTheDocument();
+    expect(report).not.toBeInTheDocument();
   });
 });

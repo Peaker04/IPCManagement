@@ -49,7 +49,7 @@ describe('MRX active-workspace request ownership', () => {
     await userEvent.click(within(screen.getByRole('navigation', { name: 'Phân trang nhật ký kiểm toán' })).getByRole('button', { name: 'Trang sau' }));
     expect(await screen.findByText('Ghi nhận cũ hơn')).toBeVisible();
     expect(count('/source-changes')).toBe(0);
-    await userEvent.click(screen.getByRole('button', { name: /Nguồn & BOM/ }));
+    await userEvent.click(screen.getByRole('tab', { name: /Nguồn & BOM/ }));
     expect(await screen.findByText('Điều chỉnh số suất')).toBeVisible();
     expect(count('/source-changes')).toBe(1);
     expect(count('/audit-trail')).toBe(2);

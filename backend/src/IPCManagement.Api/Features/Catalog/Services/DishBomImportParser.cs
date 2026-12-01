@@ -128,7 +128,22 @@ internal sealed class DishBomImportParser(IpcManagementContext context)
             }
 
             var ingredient = default(Ingredient);
-            if (!string.IsNullOrWhiteSpace(ingredientCode))
+            var marker = ingredientName.LastIndexOf(BomTemplateWorkbookBuilder.IngredientCodeMarker, StringComparison.OrdinalIgnoreCase);
+            var isCatalogSelection = marker >= 0;
+            if (isCatalogSelection)
+            {
+                var codeStart = marker + BomTemplateWorkbookBuilder.IngredientCodeMarker.Length;
+                ingredientCode = ingredientName.EndsWith(']') && codeStart < ingredientName.Length
+                    ? ingredientName[codeStart..^1].Trim() : string.Empty;
+                if (ingredientCode.Length == 0)
+                    errors.Add("Mã nguyên liệu trong lựa chọn không hợp lệ. Hãy chọn lại từ danh sách.");
+                else if (ingredients.TryGetValue(ingredientCode, out ingredient))
+                {
+                    ingredientCode = ingredient.IngredientCode;
+                    ingredientName = ingredient.IngredientName;
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(ingredientCode))
             {
                 ingredients.TryGetValue(ingredientCode, out ingredient);
                 if (exportedUnitCode.Length > 0 && ingredient is not null && ingredientName.Length > 0 &&
@@ -157,7 +172,7 @@ internal sealed class DishBomImportParser(IpcManagementContext context)
             }
 
             var ambiguousIngredientName = false;
-            if (ingredient is null && string.IsNullOrWhiteSpace(ingredientCode) &&
+            if (!isCatalogSelection && ingredient is null && string.IsNullOrWhiteSpace(ingredientCode) &&
                 !string.IsNullOrWhiteSpace(ingredientName) && unit is not null)
             {
                 var nameUnitKey = NormalizeIngredientLookupKey(ingredientName, unit.UnitCode);
@@ -204,7 +219,7 @@ internal sealed class DishBomImportParser(IpcManagementContext context)
             {
                 errors.Add("Mã đơn vị không tồn tại.");
             }
-            else if (!ambiguousIngredientName && ingredient is null && string.IsNullOrWhiteSpace(ingredientCode))
+            else if (!isCatalogSelection && !ambiguousIngredientName && ingredient is null && string.IsNullOrWhiteSpace(ingredientCode))
             {
                 if (!hasWarehouse)
                 {
@@ -222,7 +237,12 @@ internal sealed class DishBomImportParser(IpcManagementContext context)
                 }
             }
 
-            if (!TryParseImportDecimal(grossQtyText, out var grossQty) || grossQty <= 0)
+            var hasValidGrossQty = TryParseImportDecimal(grossQtyText, out var grossQty);
+            if (grossQtyText.Length > 0 && !hasValidGrossQty)
+            {
+                errors.Add("Định lượng/suất phải là số thập phân hợp lệ, ví dụ 0,025.");
+            }
+            else if (grossQty <= 0)
             {
                 errors.Add("Định lượng/suất phải lớn hơn 0.");
             }
@@ -231,7 +251,11 @@ internal sealed class DishBomImportParser(IpcManagementContext context)
             {
                 wasteRate = 0m;
             }
-            else if (!TryParseImportDecimal(wasteRateText, out var parsedWaste) || parsedWaste < 0 || parsedWaste > 100)
+            else if (!TryParseImportDecimal(wasteRateText, out var parsedWaste))
+            {
+                errors.Add("Hao hụt (%) phải là số thập phân hợp lệ, ví dụ 0,025.");
+            }
+            else if (parsedWaste < 0 || parsedWaste > 100)
             {
                 errors.Add("Hao hụt (%) phải nằm trong 0-100.");
             }
@@ -527,10 +551,16 @@ internal sealed class DishBomImportParser(IpcManagementContext context)
     private static string NormalizeHeader(string value)
         => value.Trim().Replace(" ", string.Empty, StringComparison.OrdinalIgnoreCase).ToUpperInvariant();
 
-    // Excel can serialize numeric cells with an exponent, without group separators.
+    // Numeric Excel cells use invariant notation. Text cells may use a Vietnamese decimal comma.
     private static bool TryParseImportDecimal(string value, out decimal result)
-        => decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out result) ||
-           decimal.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out result);
+    {
+        value = value.Trim();
+        var comma = value.IndexOf(',');
+        result = 0m;
+        return (comma < 0 || (comma > 0 && comma + 1 < value.Length &&
+                            char.IsAsciiDigit(value[comma - 1]) && char.IsAsciiDigit(value[comma + 1]))) &&
+               decimal.TryParse(value.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out result);
+    }
 
     private static bool IsBlankBomEntry(
         string ingredientCode,

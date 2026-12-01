@@ -1,14 +1,17 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useUrlWorkbenchState } from '../../../hooks/useUrlWorkbenchState';
+import { useUrlSearchDraft } from '../../../hooks/useUrlSearchDraft';
 import { PaginationBar } from '../../../components/workbench/PaginationBar';
 import { useWorkbenchQuery } from '../../../hooks/useWorkbenchQuery';
-import { AlertTriangle, CheckCircle2, Download, Utensils, RefreshCw, Upload } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Download, Utensils, Upload } from 'lucide-react';
 import { StateBoundary } from '../../../components/workbench/StateBoundary';
 import { DataGrid, type ColumnDef } from '../../../components/workbench/DataGrid';
 import { IdentifierText } from '../../../components/ui/identifier-text';
 import { Badge } from '../../../components/ui/badge';
-import { Button } from '../../../components/ui/button';
+import { Button, RefreshButton } from '../../../components/ui/button';
+import { WorkspaceFrame } from '../../../components/workbench/WorkspaceFrame';
+import { WorkspaceHeader } from '../../../components/workbench/WorkspaceHeader';
 import { LocalFindBar } from '../../../components/workbench/LocalFindBar';
 import { normalizeSearchText } from '../../../utils/search';
 import { DishBomEditorModal } from '../../../components/workbench/DishBomEditorModal';
@@ -28,7 +31,9 @@ import { isIsoDate, todayInBusinessTimezone } from '../../../utils/dates';
 const CATALOG_WRITE_ROLES = ['Admin', 'ADMIN', 'Manager', 'MANAGER', 'Quản lý'];
 
 export function AdminBomBranch() {
-  const { q: searchQuery, setQ: setSearchQuery, page, pageSize, setPage, setPageSize, filters, setFilter } = useUrlWorkbenchState();
+  const { q, setQ, page: urlPage, pageSize, setPage, setPageSize, filters, setFilter } = useUrlWorkbenchState();
+  const [searchQuery, setSearchQuery] = useUrlSearchDraft(q, setQ);
+  const page = searchQuery === q ? urlPage : 1;
   const { tiers, isLoading: tiersLoading, error: tiersError, retry: retryTiers } = useSupportedPriceTiers();
   const selectedTier = filters.bomPriceTier ? Number(filters.bomPriceTier) : undefined;
   const tierValid = selectedTier === undefined || tiers.includes(selectedTier);
@@ -57,13 +62,16 @@ export function AdminBomBranch() {
   const statusFilter = filters.bomStatus === 'MISSING' || filters.bomStatus === 'COMPLETE' ? filters.bomStatus : 'ALL';
   const setStatusFilter = (value: 'ALL' | 'MISSING' | 'COMPLETE') => setFilter('bomStatus', value);
   const [, setSearchParams] = useSearchParams();
-  const clearFilters = () => setSearchParams(current => {
-    const next = new URLSearchParams(current);
-    next.delete('q');
-    next.delete('bomStatus');
-    next.set('page', '1');
-    return next;
-  }, { replace: true });
+  const clearFilters = () => {
+    setSearchQuery('');
+    setSearchParams(current => {
+      const next = new URLSearchParams(current);
+      next.delete('q');
+      next.delete('bomStatus');
+      next.set('page', '1');
+      return next;
+    }, { replace: true });
+  };
   const [editingDish, setEditingDish] = useState<{ dishId: string; dishCode: string; dishName: string; readOnly?: boolean } | null>(null);
   const [isBatchImportOpen, setIsBatchImportOpen] = useState(false);
   const [exportPending, setExportPending] = useState(false);
@@ -262,66 +270,56 @@ export function AdminBomBranch() {
           <span>Nhập BOM Excel</span>
         </Button>
       </ActionGuard>
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={() => void loadData()}
-        disabled={isLoading || isFetching}
-        className="h-8 px-2.5 text-xs flex items-center gap-1"
-      >
-        <RefreshCw size={13} className={isLoading || isFetching ? 'animate-spin' : ''} aria-hidden="true" />
-        <span>Làm mới</span>
-      </Button>
+      <RefreshButton size="sm" loading={isLoading || isFetching} onClick={() => void loadData()} />
     </div>
   );
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col bg-white">
-      {!mrxShared && (
-        <div className="min-h-11 px-4 py-1.5 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="text-slate-500">{isPreviousReport ? 'Kết quả trước:' : 'Độ phủ BOM:'}</span>
-            <span className="font-semibold text-slate-800 flex items-center gap-1.5">
-              <Utensils size={14} className="text-slate-500" aria-hidden="true" />
-              <strong className="font-mono">{report ? totalCount : '—'}</strong> món ăn
-            </span>
-            <span className="text-slate-300">·</span>
-            <span className="font-semibold text-emerald-700 flex items-center gap-1">
-              <CheckCircle2 size={13} aria-hidden="true" />
-              <strong className="font-mono">{report ? completeCount : '—'}</strong> món hoàn tất
-            </span>
-            <span className="text-slate-300">·</span>
-            <span className="font-semibold text-amber-700 flex items-center gap-1">
-              <AlertTriangle size={13} aria-hidden="true" />
-              <strong className="font-mono">{report ? missingCount : '—'}</strong> món thiếu BOM
-            </span>
-          </div>
+    <WorkspaceFrame.Root className="select-text">
+      <WorkspaceHeader
+        responsive
+        title="Quản trị dữ liệu & Danh mục"
+        breadcrumb="Hệ thống · Quản trị dữ liệu · Định mức BOM"
+        contextSelectors={<>
+          {scopeControls}
+          <LocalFindBar placement="header" label="Tìm kiếm món ăn" placeholder="Tìm mã, tên món…" value={searchQuery} onChange={setSearchQuery}
+            matched={report ? filteredDishes.length : undefined} total={report ? dishes.length : undefined}
+            clearLabel="Xóa tìm kiếm BOM" scope="Tìm trong báo cáo BOM đã tải." />
+        </>}
+      />
+      {/* Zone 2: Telemetry Subbar with 4 KPI items */}
+      <div className="min-h-11 px-4 py-1.5 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="text-slate-500">Độ phủ định mức BOM:</span>
+          <span className="font-semibold text-slate-800 flex items-center gap-1.5">
+            <Utensils size={14} className="text-slate-500" aria-hidden="true" />
+            <strong className="font-mono">{report ? totalCount : '—'}</strong> món ăn
+          </span>
+          <span className="text-slate-300">·</span>
+          <span className="font-semibold text-emerald-700 flex items-center gap-1">
+            <CheckCircle2 size={13} aria-hidden="true" />
+            <strong className="font-mono">{report ? completeCount : '—'}</strong> món hoàn tất
+          </span>
+          <span className="text-slate-300">·</span>
+          <span className="font-semibold text-amber-700 flex items-center gap-1">
+            <AlertTriangle size={13} aria-hidden="true" />
+            <strong className="font-mono">{report ? missingCount : '—'}</strong> món thiếu BOM
+          </span>
+        </div>
 
           <div className="text-xs text-slate-500 font-mono">
-            Tổng cộng <strong>{report ? totalBomLines : '—'}</strong> dòng định mức đang áp dụng
+            {isPreviousReport && 'Kết quả trước · '}<strong>{report ? totalBomLines : '—'}</strong>
+            {mrxShared ? ' dòng BOM dùng chung có hiệu lực' : ' dòng định mức đang áp dụng'}
           </div>
-        </div>
-      )}
+      </div>
 
       {tiersError && <InlineBanner variant="error" actionLabel="Tải lại mốc giá" onAction={() => void retryTiers()}>{tiersError.message}</InlineBanner>}
       {exportError && <InlineBanner variant="error" onClose={() => setExportError(null)}>{exportError}</InlineBanner>}
       {!tiersLoading && !tiersError && !tierValid && <InlineBanner variant="error">Mốc giá BOM không hợp lệ. Vui lòng chọn lại mốc giá.</InlineBanner>}
-      <LocalFindBar label="Tìm kiếm món ăn" value={searchQuery} onChange={setSearchQuery}
-        matched={report ? filteredDishes.length : undefined} total={report ? dishes.length : undefined}
-        clearLabel="Xóa tìm kiếm BOM" scope="Trong báo cáo BOM đã tải; không đổi phạm vi nhập BOM."
-        searchTrailing={mrxShared ? undefined : scopeControls}>
-        {mrxShared ? scopeControls : <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-          {statusControls}
-          {actions}
-        </div>}
-      </LocalFindBar>
-      {mrxShared && (
-        <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-slate-200 bg-slate-50 px-4 py-2">
-          {statusControls}
-          <span className="text-xs text-slate-600">{isPreviousReport && 'Kết quả trước · '}{report ? totalBomLines : '—'} dòng BOM dùng chung có hiệu lực</span>
-          {actions}
-        </div>
-      )}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-1 shrink-0">
+        {statusControls}
+        {actions}
+      </div>
 
       {/* Main DataGrid */}
       <div className="flex-1 min-h-0 flex flex-col">
@@ -389,6 +387,6 @@ export function AdminBomBranch() {
         onClose={() => setIsBatchImportOpen(false)}
         onImportSuccess={afterSaved}
       />
-    </div>
+    </WorkspaceFrame.Root>
   );
 }

@@ -176,8 +176,38 @@ public sealed class ReconciliationKitchenExportService(IpcManagementContext cont
             _ => Task.FromResult(false), IsolationLevel.Serializable, token);
 
         var shiftLabel = shift == "ALL" ? "Tất cả ca" : Shift(shift);
-        var sheet = KitchenCookingWorkbook.BuildWorksheet(documents, weekStart, serviceDate, shiftLabel, shift == "ALL");
-        return BuildXlsxPackage(sheet, printTitles: true);
+        var sheets = new List<(string Name, string Worksheet)>();
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var customer in documents.OrderBy(batch => batch.CustomerCode, StringComparer.Ordinal).GroupBy(batch => batch.CustomerId))
+        {
+            var customerCode = customer.First().CustomerCode.Trim();
+            if (KitchenCookingWorkbook.BuildWorksheet(customer.ToArray(), customerCode, weekStart, serviceDate, shiftLabel, shift == "ALL") is { } sheet)
+                sheets.Add((CustomerSheetName(customerCode, names), sheet));
+        }
+        if (sheets.Count == 0)
+            throw new ArgumentException("Không có món trong ngày và ca đã chọn.");
+        return BuildXlsxPackage(sheets, printTitles: true);
+    }
+
+    private static string CustomerSheetName(string customerCode, HashSet<string> usedNames)
+    {
+        const int maxLength = 31;
+        var safeCode = string.Concat(customerCode.Select(ch => char.IsControl(ch) || "[]:*?/\\".Contains(ch) ? '-' : ch)).Trim('\'', ' ');
+        var title = string.IsNullOrEmpty(safeCode) ? "Phiếu nấu" : $"Phiếu nấu {safeCode}";
+        var name = Truncate(title, maxLength);
+        for (var index = 2; !usedNames.Add(name); index++)
+        {
+            var suffix = $" ({index})";
+            name = Truncate(title, maxLength - suffix.Length) + suffix;
+        }
+        return name;
+
+        static string Truncate(string value, int length)
+        {
+            if (value.Length <= length) return value;
+            if (char.IsHighSurrogate(value[length - 1])) length--;
+            return value[..length].TrimEnd('\'', ' ');
+        }
     }
 
     private async Task<List<KitchenCookingWorkbook.Batch>> ReadScopedDocumentsAsync(
@@ -220,21 +250,40 @@ public sealed class ReconciliationKitchenExportService(IpcManagementContext cont
     }
 
     public static byte[] BuildXlsx(IReadOnlyList<ReconciliationKitchenCookingRowDto> rows, string customerLabel, DateOnly weekStart) =>
-        BuildXlsxPackage(BuildWorksheet(rows, customerLabel, weekStart));
+        BuildXlsxPackage([("Phiếu nấu", BuildWorksheet(rows, customerLabel, weekStart))]);
 
-    private static byte[] BuildXlsxPackage(string worksheet, bool printTitles = false)
+    private static byte[] BuildXlsxPackage(IReadOnlyList<(string Name, string Worksheet)> worksheets, bool printTitles = false)
     {
         using var output = new MemoryStream();
         using (var archive = new ZipArchive(output, ZipArchiveMode.Create, true))
         {
-            WriteEntry(archive, "[Content_Types].xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>""");
+            var contentTypes = new StringBuilder("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>""");
+            var relationships = new StringBuilder("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">""");
+            var workbook = new StringBuilder("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>""");
+            var titles = new StringBuilder();
+            for (var index = 0; index < worksheets.Count; index++)
+            {
+                var id = index + 1;
+                var (name, worksheet) = worksheets[index];
+                workbook.Append($"""<sheet name="{SecurityElement.Escape(name)}" sheetId="{id}" r:id="rId{id}"/>""");
+                relationships.Append($"""<Relationship Id="rId{id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet{id}.xml"/>""");
+                contentTypes.Append($"""<Override PartName="/xl/worksheets/sheet{id}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>""");
+                if (printTitles)
+                {
+                    var escaped = SecurityElement.Escape(name.Replace("'", "''", StringComparison.Ordinal));
+                    titles.Append($"""<definedName name="_xlnm.Print_Titles" localSheetId="{index}">'{escaped}'!$1:$2</definedName>""");
+                }
+                WriteEntry(archive, $"xl/worksheets/sheet{id}.xml", worksheet);
+            }
+            workbook.Append("</sheets>");
+            if (printTitles) workbook.Append("<definedNames>").Append(titles).Append("</definedNames>");
+            relationships.Append("""<Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>""");
+            WriteEntry(archive, "[Content_Types].xml", contentTypes.Append("</Types>").ToString());
             WriteEntry(archive, "_rels/.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>""");
-            const string workbook = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Phiếu nấu" sheetId="1" r:id="rId1"/></sheets></workbook>""";
-            WriteEntry(archive, "xl/workbook.xml", printTitles ? workbook.Replace("</workbook>", """<definedNames><definedName name="_xlnm.Print_Titles" localSheetId="0">'Phiếu nấu'!$1:$2</definedName></definedNames></workbook>""", StringComparison.Ordinal) : workbook);
-            WriteEntry(archive, "xl/_rels/workbook.xml.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>""");
+            WriteEntry(archive, "xl/workbook.xml", workbook.Append("</workbook>").ToString());
+            WriteEntry(archive, "xl/_rels/workbook.xml.rels", relationships.ToString());
             const string styles = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Aptos"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Aptos"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1F4E78"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf></cellXfs></styleSheet>""";
             WriteEntry(archive, "xl/styles.xml", printTitles ? AddCookingStyles(styles) : styles);
-            WriteEntry(archive, "xl/worksheets/sheet1.xml", worksheet);
         }
         return output.ToArray();
     }

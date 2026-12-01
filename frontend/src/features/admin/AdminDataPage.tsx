@@ -10,18 +10,7 @@ export function AdminDataPage() {
   const { view } = useUrlWorkbenchState({ defaultView: 'ingredients' });
   const { user, operationalMode } = useAuth();
 
-  if (view === 'bom') {
-    const isMrx = operationalMode === 'MATERIAL_RECONCILIATION';
-    return (
-      <WorkspaceFrame.Root className="select-text">
-        <WorkspaceHeader
-          title="Quản trị dữ liệu & Danh mục"
-          breadcrumb={isMrx ? undefined : "Hệ thống · Quản trị dữ liệu · Định mức BOM"}
-        />
-        <AdminBomBranch />
-      </WorkspaceFrame.Root>
-    );
-  }
+  if (view === 'bom') return <AdminBomBranch />;
 
   if (view === 'customers') {
     return (

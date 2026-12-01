@@ -6,7 +6,7 @@ import { DataGrid, type ColumnDef } from '../../components/workbench/DataGrid';
 import { SplitView } from '../../components/workbench/SplitView';
 import { StateBoundary } from '../../components/workbench/StateBoundary';
 import { Select } from '../../components/ui/select';
-import { Button } from '../../components/ui/button';
+import { Button, RefreshButton } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
 import { Num } from '../../components/ui/num';
 import { IdentifierText } from '../../components/ui/identifier-text';
@@ -209,15 +209,7 @@ export function PurchasingPage() {
             <span className="text-xs text-slate-500 hidden sm:inline">
               PO chỉ được tạo từ đề xuất mua hàng đã duyệt.
             </span>
-            <Button
-              variant="outline"
-              size="default"
-              onClick={() => void loadData()}
-              disabled={isFetching || isCancelling}
-              className="h-9 text-sm font-medium"
-            >
-              Làm mới
-            </Button>
+            <RefreshButton loading={isFetching} disabled={isCancelling} onClick={() => void loadData()} />
           </div>
         }
       />

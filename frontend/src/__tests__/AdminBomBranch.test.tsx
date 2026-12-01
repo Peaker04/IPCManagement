@@ -4,7 +4,7 @@ import type { ReactElement } from 'react';
 import { AuthProvider } from '../store/authContext';
 
 const render = (ui: ReactElement) => rtlRender(ui, { wrapper: AuthProvider });
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { AdminBomBranch } from '../features/admin/branches/AdminBomBranch';
 import type { BomCoverageReport } from '../api/bomApi';
 import * as apiTransport from '../api/client';
@@ -113,6 +113,23 @@ describe('AdminBomBranch Sub-tree Branch Tests (Rule TA-2 & TA-4)', () => {
     expect(await screen.findByText('Cơm sườn nướng')).toBeVisible();
   });
 
+  it('filters from the latest input while the BOM search URL waits for typing to settle', async () => {
+    function Address() {
+      return <output aria-label="Từ khóa trong URL">{new URLSearchParams(useLocation().search).get('q')}</output>;
+    }
+    render(<MemoryRouter><AdminBomBranch /><Address /></MemoryRouter>);
+    await screen.findByText('Canh bí đao');
+    const input = screen.getByRole('searchbox', { name: 'Tìm kiếm món ăn' });
+    const address = screen.getByLabelText('Từ khóa trong URL');
+    fireEvent.input(input, { target: { value: 'Canh bi' } });
+    expect(address).toBeEmptyDOMElement();
+    fireEvent.input(input, { target: { value: 'Canh bí đao' } });
+    expect(screen.getByText('Canh bí đao')).toBeVisible();
+    expect(screen.queryByText('Cơm sườn nướng')).not.toBeInTheDocument();
+    await waitFor(() => expect(address).toHaveTextContent('Canh bí đao'));
+    expect(input).toHaveValue('Canh bí đao');
+  });
+
   it('hydrates a warm remount and keeps its rows when revalidation fails', async () => {
     const first = render(<MemoryRouter><AdminBomBranch /></MemoryRouter>);
     await screen.findByText('Cơm sườn nướng');
@@ -143,7 +160,9 @@ describe('AdminBomBranch Sub-tree Branch Tests (Rule TA-2 & TA-4)', () => {
     expect(screen.queryByText('Cơm sườn nướng')).not.toBeInTheDocument();
     expect(screen.queryByText('Canh bí đao')).not.toBeInTheDocument();
     coverageError = new Error('Không tải được mốc giá 30k');
-    fireEvent.change(screen.getByRole('combobox', { name: 'Lọc mốc giá BOM' }), { target: { value: '30000' } });
+    const priceTier = screen.getByRole('combobox', { name: 'Lọc mốc giá BOM' });
+    expect(priceTier.closest('[data-slot="workspace-header"]')).toContainElement(priceTier);
+    fireEvent.change(priceTier, { target: { value: '30000' } });
     expect(await screen.findByText('Không tải được mốc giá 30k')).toBeVisible();
     expect(screen.queryByText('Gà hấp lá chanh')).not.toBeInTheDocument();
     coverageError = null;

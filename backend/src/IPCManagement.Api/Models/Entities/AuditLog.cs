@@ -8,6 +8,7 @@ public partial class AuditLog
     public byte[] AuditId { get; set; } = null!;
 
     public DateTime ChangedAt { get; set; }
+    public DateTime? MrxSupplierGroupChangedAt { get; set; }
 
     public byte[] ChangedBy { get; set; } = null!;
 

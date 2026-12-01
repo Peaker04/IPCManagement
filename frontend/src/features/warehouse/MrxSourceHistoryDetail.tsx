@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { ApiError } from '../../api/client';
 import { mrxApi, type MrxSourceHistoryDetail as Detail, type MrxSourceHistoryEvent } from '../../api/mrxApi';
+import { ApiError } from '../../api/client';
 import { Button } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
 import { IdentifierText } from '../../components/ui/identifier-text';
@@ -16,38 +16,59 @@ function time(value?: string | null) {
 
 export function MrxSourceHistoryDetail({ event, onClose }: { event: MrxSourceHistoryEvent | null; onClose: () => void }) {
   const [page, setPage] = useState(1);
-  const [result, setResult] = useState<{ key: string; data: Detail | null; error: 'denied' | 'load' | null } | null>(null);
+  const [result, setResult] = useState<{ eventId: string; key: string; data: Detail | null; error: string; retryable?: boolean } | null>(null);
   const [retry, setRetry] = useState(0);
   const eventId = event?.eventId;
   const key = `${eventId ?? ''}:${page}:${retry}`;
-  const detail = result?.data?.event.eventId === eventId ? result?.data : null;
-  const error = result?.key === key ? result.error : null;
-  const loading = Boolean(event) && result?.key !== key;
+  const current = result?.eventId === eventId ? result : null;
+  const detail = current?.data;
+  const error = current?.error;
+  const loading = Boolean(eventId) && current?.key !== key;
+  const previousPage = detail != null && detail.materials.pageNumber !== page;
   useEffect(() => {
     if (!eventId) return;
     const controller = new AbortController();
     mrxApi.getSourceHistoryDetail(eventId, page, 25, controller.signal)
-      .then(data => { if (!controller.signal.aborted) setResult({ key, data, error: null }); })
+      .then(data => {
+        if (!controller.signal.aborted) setResult({ eventId, key, data, error: '' });
+      })
       .catch((cause: unknown) => {
         if (controller.signal.aborted) return;
-        const canKeepPrevious = !(cause instanceof ApiError && cause.status < 500);
-        setResult(previous => ({ key,
-          data: canKeepPrevious && previous?.data?.event.eventId === eventId ? previous.data : null,
-          error: cause instanceof ApiError && cause.status === 403 ? 'denied' : 'load',
+        const status = cause instanceof ApiError ? cause.status : undefined;
+        const denied = status === 401 || status === 403;
+        const notFound = status === 404;
+        const retryable = !denied && !notFound;
+        const error = denied ? 'Bạn không có quyền xem chi tiết thay đổi nguồn.'
+          : notFound ? 'Không tìm thấy chi tiết thay đổi nguồn.'
+            : 'Không tải được chi tiết thay đổi nguồn.';
+        setResult(previous => ({
+          eventId, key,
+          data: retryable && previous?.eventId === eventId ? previous.data : null,
+          error, retryable,
         }));
       });
-    return () => controller.abort();
+    return () => { controller.abort(); };
   }, [eventId, page, key]);
   const close = () => { setPage(1); setResult(null); onClose(); };
-  const changePage = (next: number) => {
-    if (next === page) setRetry(value => value + 1);
-    else setPage(next);
-  };
-  return <Modal isOpen={Boolean(event)} onClose={close} title="Chi tiết thay đổi nguồn" maxWidth="max-w-4xl"
-    className={detail && detail.materials.totalPages > 1 ? 'h-[90dvh]' : undefined}
-    footer={<><span role="status" className="mr-auto text-xs text-slate-600">{loading && detail ? `Đang tải trang ${page}…` : ''}</span><Button variant="outline" onClick={close}>Đóng</Button></>}>
-    {loading && !detail && <p role="status" className="mrx-history-message">Đang tải chi tiết…</p>}
-    {detail && <div className="mrx-history-detail" aria-busy={loading || undefined}>
+  return <Modal isOpen={Boolean(event)} onClose={close} title="Chi tiết thay đổi nguồn" description="Lịch sử theo yêu cầu và lần cập nhật thực tế" maxWidth="max-w-4xl"
+    className="mrx-history-detail-dialog"
+    bodyClassName="mrx-history-detail-scroll"
+    footer={<div className="w-full min-w-0">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {loading && <span role="status" className="mr-auto text-xs">Đang tải chi tiết…</span>}
+        {error && !loading && <>
+          <span role="alert" className="mr-auto text-xs">{error} {previousPage && 'Đang hiển thị trang trước.'}</span>
+          {current?.retryable && <Button variant="outline" size="sm" onClick={() => setRetry(value => value + 1)}>Thử lại</Button>}
+        </>}
+        <Button variant="outline" onClick={close}>Đóng</Button>
+      </div>
+      {detail && detail.materials.totalPages > 1 && (
+        <PaginationBar label="Phân trang nguyên liệu thay đổi" page={page} pageSize={detail.materials.pageSize}
+          totalCount={detail.materials.totalCount} totalPages={detail.materials.totalPages} hasPrev={page > 1} hasNext={page < detail.materials.totalPages}
+          placement="toolbar" hideVisibleLabel retainButtonFocus pending={loading} onPageChange={setPage} />
+      )}
+    </div>}>
+    {detail && <div className="mrx-history-detail">
       <dl className="mrx-history-meta">
         <div><dt>Khách hàng · Tuần</dt><dd>{detail.event.customerCode} · {detail.event.customerName} · {toVietnameseDate(detail.event.weekStartDate)}</dd></div>
         <div><dt>Trạng thái</dt><dd><Badge variant={historyStatusVariant(detail.event.status)} size="sm">{HISTORY_STATUS_LABELS[detail.event.status] ?? detail.event.status}</Badge></dd></div>
@@ -66,7 +87,7 @@ export function MrxSourceHistoryDetail({ event, onClose }: { event: MrxSourceHis
       <section>{detail.materials.totalCount > 0 && <h3>{detail.revisions.length === 0 ? 'Ảnh hưởng dự kiến' : 'Thay đổi định lượng đã áp dụng'}</h3>}
         {detail.revisions.length === 0 && detail.event.status === 'EXECUTED' && <p>Chưa ghi nhận cập nhật nguồn.</p>}
         {detail.materials.totalCount === 0 ? <p>Chưa có dòng nguyên liệu định lượng trong bản ghi này.</p> :
-          <table className="mrx-history-materials" aria-label="Định lượng nguyên liệu trước và sau">
+          <table className="mrx-history-materials" aria-label="Định lượng nguyên liệu trước và sau" aria-busy={loading || undefined} inert={previousPage || undefined}>
             <thead><tr><th>Nguyên liệu · Ngày</th><th>Trước</th><th>Sau</th><th>Chênh lệch</th><th>Đơn vị</th></tr></thead>
             <tbody>{detail.materials.items.map((material, index) => <tr key={`${material.serviceDate}-${material.ingredientCode}-${index}`}>
               <th scope="row"><strong>{material.ingredientName}</strong><span>{toVietnameseDate(material.serviceDate)} · {material.ingredientCode}</span></th>
@@ -76,12 +97,7 @@ export function MrxSourceHistoryDetail({ event, onClose }: { event: MrxSourceHis
               <td data-label="Đơn vị">{material.unitName}</td>
             </tr>)}</tbody>
           </table>}
-        {detail.materials.totalPages > 1 && <PaginationBar label="Phân trang nguyên liệu thay đổi" page={detail.materials.pageNumber} pageSize={detail.materials.pageSize}
-          totalCount={detail.materials.totalCount} totalPages={detail.materials.totalPages} hasPrev={detail.materials.hasPrev} hasNext={detail.materials.hasNext}
-          pending={loading} retainButtonFocus onPageChange={changePage} />}
       </section>
     </div>}
-    {error === 'denied' && <div className="mrx-history-message" role="alert">Bạn không có quyền xem chi tiết thay đổi nguồn.</div>}
-    {error === 'load' && <div className="mrx-history-message" role="alert">Không tải được chi tiết thay đổi nguồn. <Button variant="outline" size="sm" onClick={() => changePage(page)}>Thử lại</Button></div>}
   </Modal>;
 }

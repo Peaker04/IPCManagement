@@ -77,7 +77,7 @@ public sealed class ReconciliationPreparationWorkbookTests
     {
         await using var fixture = await WorkflowGenerationTests.WorkflowFixture.CreateAsync();
         await using var context = fixture.CreateContext();
-        var (_, _, a, b, sharedId, litreIngredientId, _, monday) = await SetupWorkbookFixtureAsync(fixture, context, variedUnits: true);
+        var (customerA, customerB, a, b, sharedId, litreIngredientId, ambiguousId, monday) = await SetupWorkbookFixtureAsync(fixture, context, variedUnits: true);
         var litreUnit = (await context.Ingredients.SingleAsync(i => i.IngredientId == litreIngredientId)).UnitId;
         var thirdId = GuidHelper.NewId();
         var versionId = GuidHelper.NewId();
@@ -86,6 +86,13 @@ public sealed class ReconciliationPreparationWorkbookTests
         context.Customers.Add(new Customer { CustomerId = thirdId, CustomerCode = "CUST-C", CustomerName = "Khách hàng C", IsActive = true });
         context.Menuversions.Add(new MenuVersion { MenuVersionId = versionId, CustomerId = thirdId, WeekStartDate = monday, VersionNo = 1, Status = "ACTIVE", CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow });
         context.Ingredients.Add(new Ingredient { IngredientId = uniqueId, IngredientCode = "ING-C-ONLY", IngredientName = "Rau Muống", UnitId = litreUnit, WarehouseId = fixture.WarehouseId, IsActive = true });
+        var extraBatchId = GuidHelper.NewId();
+        var customerAVersion = (await context.Reconciliationbatches.SingleAsync(batch => batch.BatchId == a)).MenuVersionId;
+        context.Reconciliationbatches.Add(new ReconciliationBatch { BatchId = extraBatchId, MenuVersionId = customerAVersion,
+            QuantityImportBatchId = GuidHelper.NewId(), Status = "TRANSFERRED", Version = 1, CreatedBy = fixture.UserId,
+            CreatedAt = DateTime.UtcNow, Lines = [CreateBatchLine(extraBatchId, sharedId, fixture.UnitId, monday.AddDays(2), 1.5m)] });
+        (await context.Ingredients.SingleAsync(i => i.IngredientId == sharedId)).MrxSupplierGroupCode = "PRODUCE";
+        (await context.Ingredients.SingleAsync(i => i.IngredientId == ambiguousId)).MrxSupplierGroupCode = "LEGACY_UNKNOWN";
         var quotation = await context.Supplierquotations.SingleAsync(q => q.IngredientId == sharedId);
         quotation.EffectiveTo = monday;
         var newSupplier = await context.Suppliers.SingleAsync(s => s.SupplierCode == "SUP-02");
@@ -123,6 +130,52 @@ public sealed class ReconciliationPreparationWorkbookTests
         Assert.Contains(supplierRows, row => row[0].Contains("(SUP-01)"));
         Assert.Contains(supplierRows, row => row[0].Contains("(SUP-02)"));
         Assert.Contains(supplierRows, row => row[0].StartsWith("CẦN XÁC MINH NCC"));
+
+        var groupQuery = new ReconciliationPreparationWorkbookQuery
+        {
+            WeekStartDate = monday, BatchIds = [.. ids, GuidHelper.ToGuidString(extraBatchId)], Layout = "supplier-group-demand"
+        };
+        var grouped = await exporter.GetWorkbookAsync(groupQuery);
+        Assert.Equal(3, grouped.CustomerColumnDefinitions.Count);
+        var material = grouped.SummaryRows.Single(row => row.IngredientId == GuidHelper.ToGuidString(sharedId));
+        Assert.Equal(18.5m, material.TotalQuantity);
+        Assert.Equal(5.5m, material.CustomerQuantities[GuidHelper.ToGuidString(customerA)]);
+        Assert.Equal(6m, material.CustomerQuantities[GuidHelper.ToGuidString(customerB)]);
+        Assert.Equal(7m, material.CustomerQuantities[GuidHelper.ToGuidString(thirdId)]);
+        Assert.Equal(grouped.DetailRows.Sum(row => row.Quantity), grouped.SummaryTotalQuantity);
+
+        var day = await exporter.GetWorkbookAsync(new() { ServiceDate = monday, BatchIds = groupQuery.BatchIds, Layout = groupQuery.Layout });
+        Assert.Equal(combined.DetailRows.Where(row => row.ServiceDate == monday).Sum(row => row.Quantity), day.SummaryTotalQuantity);
+        Assert.Equal(2, day.CustomerColumnDefinitions.Count);
+        var subset = await exporter.GetWorkbookAsync(new() { WeekStartDate = monday, BatchIds = [ids[0], ids[1], groupQuery.BatchIds![3]], Layout = groupQuery.Layout });
+        Assert.DoesNotContain(subset.SummaryRows, row => row.IngredientCode == "ING-C-ONLY");
+        Assert.Equal(11.5m, subset.SummaryRows.Single(row => row.IngredientCode == "ING-SINGLE").TotalQuantity);
+        var groupedFile = await exporter.ExportWorkbookXlsxAsync(groupQuery);
+        PreparationWorkbookSchemaTests.Validate(groupedFile);
+        using var groupedZip = new ZipArchive(new MemoryStream(groupedFile));
+        using var groupedSheet = groupedZip.GetEntry("xl/worksheets/sheet1.xml")!.Open();
+        var groupedXml = System.Xml.Linq.XDocument.Load(groupedSheet);
+        var groupedNs = groupedXml.Root!.Name.Namespace;
+        var columns = groupedXml.Descendants(groupedNs + "col").ToArray();
+        var hiddenCustomers = Assert.Single(columns, column => (string?)column.Attribute("hidden") == "1");
+        Assert.Equal(4, (int)hiddenCustomers.Attribute("min")!);
+        Assert.Equal(6, (int)hiddenCustomers.Attribute("max")!);
+        var totalColumn = Assert.Single(columns, column => (int)column.Attribute("min")! == 7);
+        Assert.Equal(7, (int)totalColumn.Attribute("max")!);
+        Assert.Null(totalColumn.Attribute("hidden"));
+        var groupedRows = groupedXml.Descendants()
+            .Where(element => element.Name.LocalName == "row")
+            .Select(element => element.Elements().Select(cell => cell.Value).ToArray()).ToArray();
+        Assert.Contains(groupedRows, row => row.SequenceEqual(new[] { "ING-SINGLE", "Rau Muống", "kg", "5.5", "6", "7", "18.5" }));
+        Assert.Contains(groupedRows, row => row[0] == "ING-C-ONLY" && row[^1] == "2.25");
+        var produceHeading = Array.FindIndex(groupedRows, row => row[0] == "NCC Rau");
+        var unclassifiedHeading = Array.FindIndex(groupedRows, row => row[0] == "Chưa phân nhóm");
+        Assert.True(produceHeading >= 0 && unclassifiedHeading > produceHeading);
+        Assert.Contains("Danh mục chưa có nhóm NCC hợp lệ", groupedRows[unclassifiedHeading + 1][0]);
+        Assert.Null(grouped.SummaryRows.Single(row => row.IngredientId == GuidHelper.ToGuidString(ambiguousId)).MrxSupplierGroup?.Code);
+        Assert.NotEqual(material.CanonicalUnitId, grouped.SummaryRows.Single(row => row.IngredientCode == "ING-C-ONLY").CanonicalUnitId);
+        Assert.DoesNotContain(groupedRows, row => row[0].Contains("SUP-01") || row[0].Contains("SUP-02"));
+        Assert.Null(groupedZip.GetEntry("xl/worksheets/sheet2.xml"));
     }
 
     [Fact]
@@ -855,6 +908,49 @@ public sealed class ReconciliationPreparationWorkbookTests
 
         var row = workbook.DetailRows.Single(r => r.IngredientId == GuidHelper.ToGuidString(ingSingle));
         row.IssueStatus.Should().Be("EXACT");
+    }
+
+    [Fact]
+    public async Task MrxReportWorkbookExporter_Streams_10500_Rows_Under_2000ms_With_Valid_OpenXml_And_MultiLetter_Columns()
+    {
+        MrxReportWorkbookExporter.GetColumnName(0).Should().Be("A");
+        MrxReportWorkbookExporter.GetColumnName(25).Should().Be("Z");
+        MrxReportWorkbookExporter.GetColumnName(26).Should().Be("AA");
+
+        var rows = Enumerable.Range(1, 10_500).Select(index => new MrxTransactionHistoryRowDto(
+            index % 2 == 0 ? "INITIAL_ISSUE" : "SUPPLEMENTAL_ISSUE",
+            $"DOC-{index:D6}",
+            new DateOnly(2026, 10, 26),
+            "00000000-0000-0000-0000-000000000001",
+            "CÔNG TY CỔ PHẦN ĐẠI TÍN",
+            $"ING-{index:D4}",
+            $"Nguyên liệu kiểm thử hiệu năng dòng {index}",
+            "kg",
+            12.345678m,
+            "Thủ kho kiểm thử",
+            new DateTime(2026, 10, 26, 8, 30, 0, DateTimeKind.Utc),
+            "Xuất kho phục vụ sản xuất")
+        {
+            CurrentMrxSupplierGroupLabel = "NCC Rau"
+        });
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        await using var stream = await MrxReportWorkbookExporter.TransactionsAsync(
+            MrxReportWorkbookExporter.Enumerate(rows));
+        sw.Stop();
+
+        sw.ElapsedMilliseconds.Should().BeLessThan(2_000);
+        stream.Length.Should().BeGreaterThan(100_000);
+
+        using var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
+        var sheetEntry = archive.GetEntry("xl/worksheets/sheet1.xml");
+        sheetEntry.Should().NotBeNull();
+        using var reader = new StreamReader(sheetEntry!.Open());
+        var xml = await reader.ReadToEndAsync();
+        xml.Should().Contain("<row r=\"1\">");
+        xml.Should().Contain("<row r=\"10501\">");
+        xml.Should().Contain("<autoFilter ref=\"A1:N10501\"/>");
+        xml.Should().Contain("<c r=\"M1\" t=\"inlineStr\"><is><t xml:space=\"preserve\">Nhóm NCC hiện hành");
     }
 
     [Fact]

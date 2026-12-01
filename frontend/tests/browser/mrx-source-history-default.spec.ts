@@ -14,9 +14,13 @@ test('MRX source history keeps event list and detail readable without horizontal
     { serviceDate: '2027-01-19', ingredientCode: 'ING-1F2388D926', ingredientName: 'Cá bạc má', unitName: 'Kilogram', previousQuantity: 97.778, newQuantity: 99.73356, deltaQuantity: 1.95556, isApplied: false },
     { serviceDate: '2027-01-19', ingredientCode: 'ING-1B39C45C0B', ingredientName: 'Chuối', unitName: 'Quả', previousQuantity: 0, newQuantity: 2.5, deltaQuantity: 2.5, isApplied: false },
   ], totalCount: 2, pageNumber: 1, pageSize: 25, totalPages: 1, hasPrev: false, hasNext: false } };
+  let listDenied = false;
   await page.route('**/api/**', async route => {
     const url = new URL(route.request().url());
     if (!url.pathname.startsWith('/api/')) return route.continue();
+    if (listDenied && url.pathname === '/api/reconciliation/source-history') {
+      return route.fulfill({ status: 403, json: { success: false, message: 'Không có quyền xem lịch sử nguồn.' } });
+    }
     const data = url.pathname === '/api/system-operation-mode'
       ? { mode: 'MATERIAL_RECONCILIATION', label: 'Đối soát MRX', version: 1, updatedAt: '2026-11-15T00:00:00Z', reasonRequired: false, capabilities: { navigation: [], pageTabs: {} } }
       : url.pathname === '/api/reconciliation/source-history'
@@ -82,4 +86,33 @@ test('MRX source history keeps event list and detail readable without horizontal
   await expect(applied.getByRole('definition').filter({ hasText: /^Người áp dụng nguồn\s*\d{1,2}:\d{2}/ })).toBeVisible();
   await expect(applied.getByText('Đổi món trong tuần', { exact: true })).toBeVisible();
   await expect(applied.getByText('Lần 2', { exact: false })).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 834, height: 1194 });
+  await page.goto('/warehouse?view=mrx-issues');
+  const opener = page.getByRole('button', { name: /Xem chi tiết thay đổi nguồn/ });
+  const dialog = page.getByRole('dialog', { name: 'Chi tiết thay đổi nguồn' });
+  await opener.click();
+  await expect(dialog.getByText('Cá bạc má')).toBeVisible();
+  listDenied = true;
+  const denied = page.waitForResponse(response =>
+    new URL(response.url()).pathname === '/api/reconciliation/source-history' && response.status() === 403);
+  await page.bringToFront();
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await denied;
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('alert')).toContainText('Truy cập bị hạn chế');
+  await expect(page.getByRole('listitem')).toHaveCount(0);
+  await expect(page.getByRole('navigation', { name: 'Phân trang lịch sử thay đổi nguồn' })).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => Object.keys(sessionStorage)
+    .filter(key => key.includes('mrx_source_history_events_v2_')))).toEqual([]);
+
+  listDenied = false;
+  await page.getByRole('button', { name: 'Thử lại', exact: true }).click();
+  await expect(opener).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await opener.click();
+  await expect(dialog.getByText('Cá bạc má')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(opener).toBeFocused();
 });
