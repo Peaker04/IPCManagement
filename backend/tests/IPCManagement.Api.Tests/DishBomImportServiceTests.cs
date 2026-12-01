@@ -272,6 +272,72 @@ public class DishBomImportServiceTests
     }
 
     [Theory]
+    [InlineData("Cá nục bông 6-8", "Cá nục bông 6/8", true, "", "ING-DASH")]
+    [InlineData("Cá nục bông 6/8", "Cá nục bông 6/8", true, "", "ING-SLASH")]
+    [InlineData("Cá nục bông 6_8", "Cá nục bông 6/8", true, "", null)]
+    [InlineData("Cá nục bông 6-8", "Cá nục bông 6-8", true, "", null)]
+    [InlineData("Cá nục bông 6-8", "Cá nục bông 6/8", false, "", null)]
+    [InlineData("Cá nục bông 6-8", "Cá nục bông 6/8", true, "ING-SLASH", "ING-SLASH")]
+    public async Task PreviewAndCommitAsync_Should_ResolveUniqueExactMrxNameAmongNormalizedMatches(
+        string enteredName, string secondName, bool mrxShared, string enteredCode, string? expectedCode)
+    {
+        var options = new DbContextOptionsBuilder<IpcManagementContext>()
+            .UseInMemoryDatabase($"dish-bom-name-match-{Guid.NewGuid():N}")
+            .ConfigureWarnings(warnings => warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning))
+            .Options;
+        await using var context = new IpcManagementContext(options);
+        var unitId = GuidHelper.NewId();
+        var warehouseId = GuidHelper.NewId();
+        context.Units.Add(new Unit
+        {
+            UnitId = unitId, UnitCode = "KG", UnitName = "Kilogram", ConvertRateToBase = 1
+        });
+        context.Warehouses.Add(new Warehouse
+        {
+            WarehouseId = warehouseId, WarehouseCode = "WH-BOM", WarehouseName = "Kho BOM", WarehouseType = "DRY"
+        });
+        context.Dishes.Add(new Dish
+        {
+            DishId = GuidHelper.NewId(), DishCode = "DISH-TEST", DishName = "Món kiểm thử", IsActive = true
+        });
+        context.Ingredients.AddRange(
+            new Ingredient
+            {
+                IngredientId = GuidHelper.NewId(), IngredientCode = "ING-DASH", IngredientName = "Cá nục bông 6-8",
+                UnitId = unitId, WarehouseId = warehouseId, IsActive = true
+            },
+            new Ingredient
+            {
+                IngredientId = GuidHelper.NewId(), IngredientCode = "ING-SLASH", IngredientName = secondName,
+                UnitId = unitId, WarehouseId = warehouseId, IsActive = true
+            });
+        await context.SaveChangesAsync();
+
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var service = new DishBomImportService(context, cache, new EfTransactionRunner(context), CreateOperationalWarehouseResolver(context));
+        var workbook = BomTemplateWorkbookBuilder.Build(25000, "Dùng chung", new DateOnly(2026, 12, 1),
+            [["DISH-TEST", "Món kiểm thử", "25000", "", enteredName, "Kilôgam", "0.13", "", "2026-12-01", "", "PUBLISHED", "", enteredCode]],
+            editableRows: mrxShared);
+        var request = new BomImportCommitRequestDto { PriceTier = 25000m, MrxShared = mrxShared };
+        var preview = await service.PreviewAsync(new MemoryStream(workbook), request);
+        var row = Assert.Single(preview.Rows);
+
+        preview.CanCommit.Should().Be(expectedCode is not null, string.Join("; ", row.Errors));
+        row.Warnings.Should().NotContain(warning => warning.StartsWith("Nguyên liệu mới sẽ được tạo"));
+        if (expectedCode is null)
+        {
+            row.Errors.Should().Contain(error => error.Contains("hãy nhập mã nguyên liệu"));
+            return;
+        }
+
+        row.IngredientCode.Should().Be(expectedCode);
+        request.PreviewFingerprint = preview.PreviewFingerprint;
+        await service.CommitAsync(new MemoryStream(workbook), request, userId: null);
+        var saved = Assert.Single(await context.Dishboms.Include(line => line.Ingredient).ToListAsync());
+        saved.Ingredient.IngredientCode.Should().Be(expectedCode);
+    }
+
+    [Theory]
     [InlineData("KG", "Kilogram", "Kilôgam")]
     [InlineData("G", "Gram", "Gam")]
     [InlineData("L", "Liter", "Lít")]
