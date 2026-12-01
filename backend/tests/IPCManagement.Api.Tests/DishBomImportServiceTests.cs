@@ -281,11 +281,11 @@ public class DishBomImportServiceTests
     public async Task PreviewAndCommitAsync_Should_ResolveUniqueExactMrxNameAmongNormalizedMatches(
         string enteredName, string secondName, bool mrxShared, string enteredCode, string? expectedCode)
     {
-        var options = new DbContextOptionsBuilder<IpcManagementContext>()
-            .UseInMemoryDatabase($"dish-bom-name-match-{Guid.NewGuid():N}")
-            .ConfigureWarnings(warnings => warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning))
-            .Options;
-        await using var context = new IpcManagementContext(options);
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<IpcManagementContext>().UseSqlite(connection).Options;
+        await using var context = new BomSourceHistoryTestContext(options);
+        await context.Database.EnsureCreatedAsync();
         var unitId = GuidHelper.NewId();
         var warehouseId = GuidHelper.NewId();
         context.Units.Add(new Unit
@@ -304,12 +304,12 @@ public class DishBomImportServiceTests
             new Ingredient
             {
                 IngredientId = GuidHelper.NewId(), IngredientCode = "ING-DASH", IngredientName = "Cá nục bông 6-8",
-                UnitId = unitId, WarehouseId = warehouseId, IsActive = true
+                UnitId = unitId, WarehouseId = warehouseId, ReferencePrice = 1, IsActive = true
             },
             new Ingredient
             {
                 IngredientId = GuidHelper.NewId(), IngredientCode = "ING-SLASH", IngredientName = secondName,
-                UnitId = unitId, WarehouseId = warehouseId, IsActive = true
+                UnitId = unitId, WarehouseId = warehouseId, ReferencePrice = 1, IsActive = true
             });
         await context.SaveChangesAsync();
 
@@ -333,7 +333,7 @@ public class DishBomImportServiceTests
         row.IngredientCode.Should().Be(expectedCode);
         request.PreviewFingerprint = preview.PreviewFingerprint;
         await service.CommitAsync(new MemoryStream(workbook), request, userId: null);
-        var saved = Assert.Single(await context.Dishboms.Include(line => line.Ingredient).ToListAsync());
+        var saved = Assert.Single(await context.Dishboms.AsNoTracking().Include(line => line.Ingredient).ToListAsync());
         saved.Ingredient.IngredientCode.Should().Be(expectedCode);
     }
 
