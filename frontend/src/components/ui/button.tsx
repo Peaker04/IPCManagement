@@ -2,7 +2,7 @@ import React from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import { Loader2 } from 'lucide-react';
+import { Loader2, RefreshCw } from 'lucide-react';
 import { resolveInteractionState } from './button-state';
 
 export type { ComponentInteractionState } from './button-state';
@@ -39,11 +39,12 @@ export interface ButtonProps
   asChild?: boolean;
   loading?: boolean;
   loadingText?: string;
+  keepContentWhileLoading?: boolean;
   active?: boolean;
 }
 
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, disabled, loading, loadingText, active, children, onClick, ...props }, ref) => {
+  ({ className, variant, size, disabled, loading, loadingText, keepContentWhileLoading, active, children, onClick, ...props }, ref) => {
     const interactionState = resolveInteractionState({
       disabled,
       loading,
@@ -52,6 +53,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
 
     const isNonInteractive = interactionState === 'disabled' || interactionState === 'loading';
     const isLoading = interactionState === 'loading';
+    const showSpinner = isLoading && !keepContentWhileLoading;
     const spinnerSize = size === 'xs' || size === 'sm' ? 12 : 14;
 
     return (
@@ -69,15 +71,15 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
             // When loading or disabled, kill all hover/active pointer interactions
             isNonInteractive && 'pointer-events-none cursor-not-allowed active:scale-100',
             interactionState === 'disabled' && 'opacity-50 shadow-none',
-            isLoading && 'opacity-85 shadow-none',
-            isLoading && !loadingText && 'relative',
+            showSpinner && 'opacity-85 shadow-none',
+            showSpinner && !loadingText && 'relative',
             interactionState === 'active' && 'ring-2 ring-slate-400 ring-offset-1',
             className
           )
         )}
         {...props}
       >
-        {loadingText ? (
+        {keepContentWhileLoading ? children : loadingText ? (
           <span className="inline-grid items-center justify-items-center">
             <span aria-hidden={isLoading || undefined} className={clsx('col-start-1 row-start-1 inline-flex items-center gap-1.5', isLoading && 'invisible')}>{children}</span>
             <span aria-hidden={!isLoading || undefined} className={clsx('col-start-1 row-start-1 inline-flex items-center gap-1.5', !isLoading && 'invisible')}>
@@ -85,7 +87,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
               {loadingText}
             </span>
           </span>
-        ) : isLoading ? (
+        ) : showSpinner ? (
           <>
             <span className="inline-flex items-center gap-1.5 opacity-0">{children}</span>
             <span className="pointer-events-none absolute inset-0 grid place-items-center" aria-hidden="true">
@@ -98,3 +100,23 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   }
 );
 Button.displayName = 'Button';
+
+export function RefreshButton({ size, loading, disabled, onClick, ...props }: Omit<ButtonProps, 'children' | 'loadingText' | 'keepContentWhileLoading' | 'variant' | 'type'>) {
+  const [acknowledging, setAcknowledging] = React.useState(false);
+  const busy = loading && !disabled;
+
+  return <Button type="button" variant="outline" size={size} loading={loading} disabled={disabled} keepContentWhileLoading
+    onClick={event => {
+      setAcknowledging(true);
+      onClick?.(event);
+    }} {...props}>
+    <RefreshCw
+      size={size === 'xs' || size === 'sm' ? 12 : 14}
+      className={clsx('shrink-0', acknowledging ? 'ui-refresh-turn' : busy && 'motion-safe:animate-spin',
+        busy && 'motion-reduce:opacity-70')}
+      onAnimationEnd={() => setAcknowledging(false)}
+      aria-hidden="true"
+    />
+    Làm mới
+  </Button>;
+}

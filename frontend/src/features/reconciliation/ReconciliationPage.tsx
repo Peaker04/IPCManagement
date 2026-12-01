@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { LocalFindBar } from '../../components/workbench/LocalFindBar';
 import { TelemetrySubbar } from '../../components/workbench/TelemetrySubbar';
 import { StateBoundary, type StateBoundaryProps } from '../../components/workbench/StateBoundary';
 import { WorkspaceFrame } from '../../components/workbench/WorkspaceFrame';
 import { Button } from '../../components/ui/button';
+import { Tabs } from '../../components/ui/tabs';
 import { InlineBanner } from '../../components/ui/inline-banner';
 import { ApiError } from '../../api/client';
 import { downloadAuthenticatedFile } from '../../utils/fileDownload';
@@ -28,6 +30,7 @@ const STATUS_LABELS: Record<string, string> = {
   MATCHED: 'Khớp định mức', EXACT: 'Khớp', NEEDS_REVIEW: 'Cần giải trình',
   DISPOSED: 'Đã giải trình', UNDER_ISSUED: 'Chờ xuất đủ', OVER_ISSUED: 'Xuất vượt',
 };
+const AUDIT_TABS = [{ id: 'warehouse', label: 'Nhật ký lô' }, { id: 'source', label: 'Nguồn & BOM' }];
 
 export function ReconciliationPage() {
   const navigate = useNavigate();
@@ -92,6 +95,8 @@ export function ReconciliationPage() {
   } = useReconciliationWorkspace(auditSubTab);
 
   const isReportUnavailable = reports.isReportLoading || Boolean(reports.reportError) || (activeReportTab !== 'completed' && (catalogLoading || Boolean(catalogError) || !hasBatchesLoaded || isPreviousData));
+  const auditResultCount = reports.hasExactReport
+    ? (auditSubTab === 'source' ? reports.sourceTotalCount : reports.auditReport?.totalCount) : undefined;
   const batchCount = catalogInfo?.totalCount ?? 0;
   const selectedCustomerId = customers.find(customer => customer.customerCode === customerCode)?.customerId;
 
@@ -104,10 +109,13 @@ export function ReconciliationPage() {
     finally { setIsDownloading(false); }
   }
 
-  const isScopePending = !error && Boolean((data ? data.batchId !== batchId : isLoading) || (!batchId && catalogLoading));
+  const isScopePending = activeReportTab === 'audit'
+    ? !error && !catalogError && (catalogLoading || (Boolean(batchId) && !reports.auditBatchConfirmed))
+    : !error && Boolean((data ? data.batchId !== batchId : isLoading) || (!batchId && catalogLoading));
   const currentData = data?.batchId === batchId ? data : null;
+  const canUseBatchActions = Boolean(batchId && !isScopePending && currentData);
   const isDayPending = isPreviousData || isLoading;
-  const effectiveBatchStatus = isScopePending ? undefined : data?.status ?? batches.find(b => b.batchId === batchId)?.status;
+  const effectiveBatchStatus = isScopePending ? undefined : currentData?.status ?? batches.find(b => b.batchId === batchId)?.status;
   const dayNavigation = (batchId || data) && <div role="group" aria-label="Ngày đối soát" className="flex shrink-0 gap-1 overflow-x-auto no-scrollbar px-3 py-1">
     {Array.from({ length: 6 }, (_, index) => {
       const day = new Date(`${selectedWeek}T00:00:00Z`);
@@ -121,11 +129,11 @@ export function ReconciliationPage() {
     })}
   </div>;
   const bodyState: Omit<StateBoundaryProps, 'children'> = {
-    isLoading: activeReportTab === 'lines' && !hasHydratedData && (isBootstrapping || (Boolean(batchId) && isLoading)),
+    isLoading: activeReportTab === 'lines' && !hasHydratedData && (isBootstrapping || catalogLoading || (Boolean(batchId) && isLoading)),
     isFetching: isFetching && hasHydratedData,
     isPreviousData: activeReportTab === 'lines' && isPreviousData,
     loadingGeometry: { kind: 'table', columns: 8, rows: 10, columnWidths: ['16%', '28%', '10%', '14%', '14%', '14%', '14%', '14%'] },
-    hasExistingData: activeReportTab === 'lines' ? hasHydratedData : true,
+    hasExistingData: activeReportTab === 'lines' ? hasHydratedData : activeReportTab !== 'audit' || reports.auditBatchConfirmed,
     error: displayedError, isForbidden, isModeConflict, isConflict,
     modeConflictMessage: isAdmin ? 'Cần bật chế độ MRX tại Thiết lập nâng cao.' : 'Cần chế độ MRX. Liên hệ Quản trị viên để bật.',
     onSwitchMode: isAdmin ? () => navigate('/settings/advanced?view=mode') : undefined,
@@ -134,7 +142,7 @@ export function ReconciliationPage() {
     onRetry: () => catalogError ? retryCatalog() : loadData(),
     isPartial: false,
     partialMessage: 'Chưa có số liệu rà soát cho ngày đã chọn.',
-    isEmpty: activeReportTab === 'lines' && ((!hasHydratedData && !isBootstrapping && !isLoading && !isFetching && hasBatchesLoaded && !batchId)
+    isEmpty: activeReportTab === 'lines' && ((!hasHydratedData && !isBootstrapping && !isLoading && !isFetching && hasBatchesLoaded && !batchId && !catalogLoading)
       || (hasHydratedData && !isBootstrapping && !isLoading && !isFetching && (!data || data.lines.length === 0))),
     emptyScenario: data?.status === 'COMPLETED' ? 'true-empty' : 'prerequisite-blocked',
     emptyTitle: !batchId ? `Chưa có lô đối soát cho tháng ${selectedMonth.slice(5)}/${selectedMonth.slice(0, 4)}` : 'Chưa có dữ liệu rà soát dòng ngày',
@@ -173,48 +181,42 @@ export function ReconciliationPage() {
         onOpenBatchPicker={() => setIsBatchPickerOpen(true)}
         batchStatus={effectiveBatchStatus}
         statusLabels={STATUS_LABELS}
-        isRefreshing={isRefreshing}
+        isRefreshing={isRefreshing || (activeReportTab !== 'completed' && catalogLoading && customers.some(customer => customer.customerCode === customerCode))}
         onRefresh={handleRefresh}
         canComplete={Boolean(canComplete)}
         onOpenComplete={() => setIsCompleteOpen(true)}
       />
 
+      {activeReportTab === 'audit' ? (
+        <LocalFindBar
+          leading={<Tabs items={AUDIT_TABS} activeId={auditSubTab} size="sm" aria-label="Nhóm nhật ký kiểm toán"
+            onChange={id => setAuditSubTab(id === 'source' ? 'source' : 'warehouse')} />}
+          label={auditSubTab === 'source' ? 'Tìm trong lịch sử nguồn và BOM' : 'Tìm trong nhật ký của lô'}
+          value={reports.auditSearch}
+          onChange={reports.setAuditSearch}
+          disabled={!reports.auditBatchConfirmed}
+          matched={auditResultCount}
+          total={auditResultCount}
+          placeholder={auditSubTab === 'source' ? 'Người sửa, ca, nội dung…' : 'Mã phiếu, nguyên liệu, lý do…'}
+          scope={auditSubTab === 'source' ? 'Tìm trong lịch sử nguồn và BOM của lô.' : 'Tìm trong toàn bộ nhật ký của lô.'}>
+          <Button className="mrx-audit-action ml-auto"
+              variant="outline"
+              size="sm"
+              loading={isDownloading} loadingText="Đang tải Excel…"
+              disabled={isReportUnavailable || !reports.auditBatchConfirmed}
+              aria-description="File gồm các bản ghi kiểm toán của lô đang chọn, kể cả khi đang lọc trên màn hình."
+              onClick={() => void downloadReport(`/api/reconciliation/reports/audit-trail/xlsx?batchId=${encodeURIComponent(batchId)}`, `nhat-ky-${batchId.slice(0, 8)}.xlsx`)}
+            >
+              Xuất Excel toàn bộ nhật ký lô
+            </Button>
+        </LocalFindBar>
+      ) : (
       <TelemetrySubbar
         responsive
         className="mrx-tools-subbar"
         leftControls={
           activeReportTab === 'lines' ? (
             effectiveBatchStatus !== 'COMPLETED' && <ReconciliationLifecycleStrip status={effectiveBatchStatus} isPending={isScopePending} />
-          ) : activeReportTab === 'audit' ? (
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-slate-700">Nhật ký kiểm toán đối soát nguyên liệu:</span>
-              <div role="group" aria-label="Loại nhật ký kiểm toán" className="flex items-center gap-1.5 bg-slate-200/70 p-0.5 rounded">
-                <button
-                  type="button"
-                  aria-pressed={auditSubTab === 'warehouse'}
-                  onClick={() => setAuditSubTab('warehouse')}
-                  className={`px-2.5 py-0.5 rounded text-xs font-semibold transition-colors cursor-pointer ${
-                    auditSubTab === 'warehouse'
-                      ? 'bg-white text-slate-900 shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Kho
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={auditSubTab === 'source'}
-                  onClick={() => setAuditSubTab('source')}
-                  className={`px-2.5 py-0.5 rounded text-xs font-semibold transition-colors cursor-pointer ${
-                    auditSubTab === 'source'
-                      ? 'bg-white text-slate-900 shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Nguồn & BOM
-                </button>
-              </div>
-            </div>
           ) : (
             <span className="text-xs font-semibold text-slate-700">
               {activeReportTab === 'variances'
@@ -246,7 +248,7 @@ export function ReconciliationPage() {
               {canOpenKitchen && <Button
                 variant="outline"
                 size="xs"
-                disabled={!batchId}
+                disabled={!canUseBatchActions}
                 onClick={() => batchId && navigate(`/chef?view=mrx-cooking&batchId=${batchId}`)}
                 className="h-7 text-xs font-medium"
               >
@@ -255,7 +257,7 @@ export function ReconciliationPage() {
               <Button
                 variant="outline"
                 size="xs"
-                disabled={!batchId}
+                disabled={!canUseBatchActions}
                 onClick={() => setIsDishesModalOpen(true)}
                 className="h-7 text-xs font-medium"
               >
@@ -266,7 +268,8 @@ export function ReconciliationPage() {
             <Button
               variant="outline"
               size="xs"
-              disabled={isDownloading || isReportUnavailable || !batchId || (reports.variancesReport?.rows?.length ?? 0) === 0}
+              loading={isDownloading} loadingText="Đang tải Excel…"
+              disabled={isReportUnavailable || !batchId || (reports.variancesReport?.rows?.length ?? 0) === 0}
               onClick={() => void downloadReport(`/api/reconciliation/reports/variance-register/xlsx?batchId=${batchId}`, `so-chenh-lech-${batchId.slice(0, 8)}.xlsx`)}
             >
               Tải Excel Sổ chênh lệch
@@ -275,25 +278,18 @@ export function ReconciliationPage() {
             <Button
               variant="outline"
               size="xs"
-              disabled={isDownloading || isReportUnavailable || !batchId || (reports.transactionsReport?.items?.length ?? 0) === 0}
+              loading={isDownloading} loadingText="Đang tải Excel…"
+              disabled={isReportUnavailable || !batchId || (reports.transactionsReport?.items?.length ?? 0) === 0}
               onClick={() => void downloadReport(`/api/reconciliation/reports/transactions-history/xlsx?batchId=${batchId}`, `lich-su-kho-${batchId.slice(0, 8)}.xlsx`)}
             >
               Tải Excel Lịch sử kho
-            </Button>
-          ) : activeReportTab === 'audit' ? (
-            <Button
-              variant="outline"
-              size="xs"
-              disabled={isDownloading || isReportUnavailable || !batchId || ((reports.auditReport?.rows?.length ?? 0) + (reports.sourceChanges?.length ?? 0)) === 0}
-              onClick={() => void downloadReport(`/api/reconciliation/reports/audit-trail/xlsx?batchId=${batchId}`, `nhat-ky-${batchId.slice(0, 8)}.xlsx`)}
-            >
-              Tải Excel Nhật ký
             </Button>
           ) : activeReportTab === 'completed' ? (
             <Button
               variant="outline"
               size="xs"
-              disabled={isDownloading || isReportUnavailable || (reports.completedReport?.rows?.length ?? 0) === 0}
+              loading={isDownloading} loadingText="Đang tải Excel…"
+              disabled={isReportUnavailable || (reports.completedReport?.rows?.length ?? 0) === 0}
               onClick={() => void downloadReport(`/api/reconciliation/reports/completed-register/xlsx${completedExportParams.size ? `?${completedExportParams}` : ''}`, 'danh-ba-hoan-tat.xlsx')}
             >
               Tải Excel Danh bạ hoàn tất
@@ -301,6 +297,7 @@ export function ReconciliationPage() {
           ) : null
         }
       />
+      )}
 
       {mutationError && (
         <InlineBanner
@@ -354,7 +351,6 @@ export function ReconciliationPage() {
               auditReport={reports.auditReport}
               auditPage={reports.auditPage}
               auditSearch={reports.auditSearch}
-              onAuditSearchChange={reports.setAuditSearch}
               sourceTotalCount={reports.sourceTotalCount}
               onAuditPageChange={reports.setAuditPage}
               completedReport={reports.completedReport}
@@ -371,7 +367,7 @@ export function ReconciliationPage() {
         onClose={() => setIsBatchPickerOpen(false)} onSelect={batch => { handleSelectBatch(batch); setIsBatchPickerOpen(false); }} />}
 
       <MrxBatchDishesModal
-        isOpen={isDishesModalOpen}
+        isOpen={isDishesModalOpen && canUseBatchActions}
         onClose={() => setIsDishesModalOpen(false)}
         batchId={batchId}
         customerName={data?.customerName}

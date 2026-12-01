@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../../store/useAuth';
 import { useDebouncedValue } from '../../../hooks/useDebouncedValue';
+import { useUrlSearchDraft } from '../../../hooks/useUrlSearchDraft';
 import { PaginationBar } from '../../../components/workbench/PaginationBar';
 import { useUrlWorkbenchState } from '../../../hooks/useUrlWorkbenchState';
 import { WorkspaceHeader } from '../../../components/workbench/WorkspaceHeader';
@@ -8,9 +9,9 @@ import { WorkspaceFrame } from '../../../components/workbench/WorkspaceFrame';
 import { TelemetrySubbar } from '../../../components/workbench/TelemetrySubbar';
 import { DataGrid, type ColumnDef } from '../../../components/workbench/DataGrid';
 import { StateBoundary } from '../../../components/workbench/StateBoundary';
-import { Button } from '../../../components/ui/button';
+import { Button, RefreshButton } from '../../../components/ui/button';
 import { Select } from '../../../components/ui/select';
-import { Input } from '../../../components/ui/input';
+import { Input, SearchInput } from '../../../components/ui/input';
 import { Badge } from '../../../components/ui/badge';
 import { Num } from '../../../components/ui/num';
 import { IdentifierText } from '../../../components/ui/identifier-text';
@@ -25,7 +26,9 @@ import {
   type IngredientItem,
   type DishItem,
   type PagedResult,
+  type MrxSupplierGroup,
 } from '../../../api/adminApi';
+import { MrxSupplierGroupDialog } from './MrxSupplierGroupDialog';
 
 export interface AdminCatalogBranchProps {
   activeView: 'ingredients' | 'dishes';
@@ -44,17 +47,21 @@ interface CatalogQueryResult {
 
 export function AdminCatalogBranch({ activeView }: AdminCatalogBranchProps) {
   const {
-    q: searchKeyword,
-    setQ: setSearchKeyword,
-    page: pageNumber,
+    q,
+    setQ,
+    page: urlPage,
     pageSize,
     setPageSize,
     setPage: setPageNumber,
   } = useUrlWorkbenchState({ defaultView: 'ingredients' });
+  const [searchKeyword, setSearchKeyword] = useUrlSearchDraft(q, setQ);
+  const pageNumber = searchKeyword === q ? urlPage : 1;
 
   const { user, operationalMode } = useAuth();
+  const isMrx = operationalMode === 'MATERIAL_RECONCILIATION';
+  const [groupIngredient, setGroupIngredient] = useState<(IngredientItem & { mrxSupplierGroup: MrxSupplierGroup }) | null>(null);
+  const [verifiedGroup, setVerifiedGroup] = useState<IngredientItem | null>(null);
   const searchInput = useRef<HTMLInputElement>(null);
-  const [isComposing, setIsComposing] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [createPending, setCreatePending] = useState(false);
   const [createUnknown, setCreateUnknown] = useState(false);
@@ -67,6 +74,9 @@ export function AdminCatalogBranch({ activeView }: AdminCatalogBranchProps) {
   const [newUnitId, setNewUnitId] = useState('');
   const [newReferencePrice, setNewReferencePrice] = useState('0');
   const [newFreshDaily, setNewFreshDaily] = useState(false);
+  const showPreparationGroup = !isMrx || !editingIngredient;
+  const preparationGroupChanged = showPreparationGroup
+    && newGroup !== (editingIngredient?.preparationGroupCode || 'UNCLASSIFIED');
   const keyword = searchKeyword.trim();
   const settledKeyword = useDebouncedValue(keyword, 300);
   const scopeKey = JSON.stringify(['admin', 'catalog', user?.userId, user?.roleCode, operationalMode]);
@@ -77,7 +87,7 @@ export function AdminCatalogBranch({ activeView }: AdminCatalogBranchProps) {
     scopeKey,
     cacheKey,
     snapshotKey: `snapshot:${cacheKey}`,
-    enabled: !isComposing && keyword === settledKeyword,
+    enabled: keyword === settledKeyword,
     queryFn: async (_params, signal) => {
       const search = { pageNumber, pageSize, searchKeyword: keyword || undefined };
       if (activeView === 'ingredients') {
@@ -123,7 +133,12 @@ export function AdminCatalogBranch({ activeView }: AdminCatalogBranchProps) {
         ? await adminApi.getIngredient(editingIngredient.ingredientId)
         : await adminApi.findActiveIngredientByNameAndUnit(newName, newUnitId);
       if (existing) {
-        if (!editingIngredient || (existing.ingredientName === newName.trim() && (existing.preparationGroupCode || 'UNCLASSIFIED') === newGroup && existing.referencePrice === Number(newReferencePrice) && Boolean(existing.isFreshDaily) === newFreshDaily)) {
+        if (!editingIngredient || (
+          existing.ingredientName === newName.trim()
+          && (!showPreparationGroup || (existing.preparationGroupCode || 'UNCLASSIFIED') === newGroup)
+          && existing.referencePrice === Number(newReferencePrice)
+          && Boolean(existing.isFreshDaily) === newFreshDaily
+        )) {
           setCreateOpen(false);
           setCreateUnknown(false);
           setSearchKeyword(existing.ingredientCode);
@@ -156,12 +171,20 @@ export function AdminCatalogBranch({ activeView }: AdminCatalogBranchProps) {
         return;
       }
       writeAttempted = true;
+      const details = {
+        referencePrice: price,
+        isFreshDaily: newFreshDaily,
+        ...(preparationGroupChanged ? { preparationGroupCode: newGroup } : {}),
+      };
       const saved = editingIngredient
-        ? await adminApi.updateIngredient(editingIngredient.ingredientId, { ...(newName.trim() !== editingIngredient.ingredientName ? { ingredientName: newName.trim() } : {}), referencePrice: price, isFreshDaily: newFreshDaily, ...(newGroup !== (editingIngredient?.preparationGroupCode || 'UNCLASSIFIED') ? { preparationGroupCode: newGroup } : {}) })
-        : await adminApi.createIngredient({ ingredientName: newName.trim(), unitId: newUnitId, referencePrice: price, isFreshDaily: newFreshDaily, ...(newGroup !== 'UNCLASSIFIED' ? { preparationGroupCode: newGroup } : {}) });
+        ? await adminApi.updateIngredient(editingIngredient.ingredientId, {
+          ...details,
+          ...(newName.trim() !== editingIngredient.ingredientName ? { ingredientName: newName.trim() } : {}),
+        })
+        : await adminApi.createIngredient({ ...details, ingredientName: newName.trim(), unitId: newUnitId });
       setCreateOpen(false);
       setNewGroup('UNCLASSIFIED');
-    setEditingIngredient(null);
+      setEditingIngredient(null);
       setNewName(''); setNewUnitId(''); setNewReferencePrice('0'); setNewFreshDaily(false);
       if (keyword === saved.ingredientCode) void loadData(true);
       else setSearchKeyword(saved.ingredientCode);
@@ -178,12 +201,32 @@ export function AdminCatalogBranch({ activeView }: AdminCatalogBranchProps) {
   const exactPageInfo = queryResult?.requestKey === cacheKey ? queryResult.pageInfo : undefined;
   const canonicalPage = exactPageInfo ? Math.max(1, Math.min(exactPageInfo.pageNumber, exactPageInfo.totalPages || 1)) : pageNumber;
   const needsPageCorrection = Boolean(exactPageInfo && !stateProps.isFetching && !stateProps.error && canonicalPage !== pageNumber);
-  const pending = stateProps.isLoading || stateProps.isFetching || isComposing || needsPageCorrection;
+  const pending = stateProps.isLoading || stateProps.isFetching || needsPageCorrection;
   useEffect(() => {
     if (needsPageCorrection) setPageNumber(canonicalPage, true);
   }, [canonicalPage, needsPageCorrection, setPageNumber]);
 
-  const ingredientColumns: ColumnDef<IngredientItem>[] = [
+  const ingredientIdentityColumns: ColumnDef<IngredientItem>[] = isMrx ? [
+    {
+      id: 'ingredient',
+      header: 'Nguyên liệu',
+      width: '25%',
+      minWidth: '144px',
+      cell: (row) => (
+        <div className="flex min-w-0 flex-col items-start">
+          <span className="max-w-full truncate font-semibold text-slate-900" title={row.ingredientName}>{row.ingredientName}</span>
+          <IdentifierText value={row.ingredientCode} />
+        </div>
+      ),
+    },
+    {
+      id: 'mrxSupplierGroup',
+      header: 'Nhóm NCC',
+      width: '24%',
+      minWidth: '150px',
+      cell: (row) => <span className="whitespace-normal">{row.mrxSupplierGroup?.label ?? 'Chưa tải nhóm'}</span>,
+    },
+  ] : [
     {
       id: 'code',
       header: 'Mã nguyên liệu',
@@ -198,6 +241,10 @@ export function AdminCatalogBranch({ activeView }: AdminCatalogBranchProps) {
       minWidth: '200px',
       cell: (row) => <span className="font-semibold text-slate-900 text-sm">{row.ingredientName}</span>,
     },
+  ];
+
+  const ingredientColumns: ColumnDef<IngredientItem>[] = [
+    ...ingredientIdentityColumns,
     {
       id: 'unit',
       header: 'ĐVT',
@@ -210,37 +257,37 @@ export function AdminCatalogBranch({ activeView }: AdminCatalogBranchProps) {
         </span>
       ),
     },
-    {
+    ...(!isMrx ? [{
       id: 'warehouse',
       header: 'Kho quản lý',
       width: '16%',
       minWidth: '130px',
-      cell: (row) => <span className="text-slate-600 text-sm">{row.warehouseName || '—'}</span>,
-    },
+      cell: (row: IngredientItem) => <span className="text-slate-600 text-sm">{row.warehouseName || '—'}</span>,
+    }] : []),
     {
       id: 'price',
-      header: 'Đơn giá tham chiếu',
-      width: '14%',
+      header: isMrx ? <span className="whitespace-normal">Đơn giá tham chiếu</span> : 'Đơn giá tham chiếu',
+      width: isMrx ? '15%' : '14%',
       minWidth: '120px',
       align: 'right',
       cell: (row) => <Num value={row.referencePrice} format="currency" className="font-bold text-slate-900 text-sm" />,
     },
-    {
+    ...(!isMrx ? [{
       id: 'fresh',
       header: 'Loại hàng',
       width: '10%',
       minWidth: '95px',
-      align: 'center',
-      cell: (row) => (
+      align: 'center' as const,
+      cell: (row: IngredientItem) => (
         <Badge variant="neutral" size="sm" className="whitespace-nowrap">
           {row.isFreshDaily ? 'Tươi sống' : 'Tiêu chuẩn'}
         </Badge>
       ),
-    },
+    }] : []),
     {
       id: 'status',
       header: 'Trạng thái',
-      width: '10%',
+      width: isMrx ? '12%' : '10%',
       minWidth: '105px',
       align: 'center',
       cell: (row) => (
@@ -252,11 +299,21 @@ export function AdminCatalogBranch({ activeView }: AdminCatalogBranchProps) {
     {
       id: 'actions',
       header: 'Thao tác',
-      width: '8%',
-      minWidth: '72px',
+      width: isMrx ? '16%' : '8%',
+      minWidth: isMrx ? '138px' : '72px',
       align: 'center',
       cell: (row) => <ActionGuard capabilityId="CAT.INGREDIENT.UPDATE" roles={['Admin', 'ADMIN', 'Manager', 'MANAGER', 'Quản lý']}>
-        <Button variant="outline" size="xs" aria-label={`Sửa nguyên liệu ${row.ingredientName}`} onClick={() => openEdit(row)}>Sửa</Button>
+        <div className="flex flex-wrap justify-center gap-1.5">
+          <Button variant="outline" size="xs" aria-label={`Sửa nguyên liệu ${row.ingredientName}`} onClick={() => openEdit(row)}>Sửa</Button>
+          {isMrx && row.isActive && row.mrxSupplierGroup && <Button variant="outline" size="xs"
+            aria-label={`Đổi nhóm NCC ${row.ingredientName}`}
+            onClick={() => {
+              setVerifiedGroup(null);
+              if (row.mrxSupplierGroup) setGroupIngredient({ ...row, mrxSupplierGroup: row.mrxSupplierGroup });
+            }}>
+            Đổi nhóm NCC
+          </Button>}
+        </div>
       </ActionGuard>,
     },
   ];
@@ -309,19 +366,18 @@ export function AdminCatalogBranch({ activeView }: AdminCatalogBranchProps) {
       {/* Zone 1: WorkspaceHeader (56px / h-14) */}
       <WorkspaceHeader
         responsive
+        className={isMrx && activeView === 'ingredients' ? 'mrx-catalog-header' : undefined}
         title="Quản trị dữ liệu & Danh mục"
         breadcrumb="Hệ thống · Quản trị dữ liệu"
         contextSelectors={
           <>
-            <Input
+            <SearchInput
               ref={searchInput}
               type="search"
               aria-label="Tìm kiếm danh mục"
               placeholder={activeView === 'ingredients' ? 'Tìm mã, tên nguyên liệu...' : 'Tìm mã, tên món ăn...'}
               value={searchKeyword}
-              onChange={(event) => setSearchKeyword(event.target.value)}
-              onCompositionStart={() => setIsComposing(true)}
-              onCompositionEnd={() => setIsComposing(false)}
+              onValueChange={setSearchKeyword}
               className="h-9 w-full sm:w-60 text-sm"
             />
             <Button variant="outline" size="default" className="h-9 text-xs" aria-label="Xóa tìm kiếm danh mục" disabled={!searchKeyword} onClick={() => { setSearchKeyword(''); searchInput.current?.focus(); }}>Xóa tìm kiếm</Button>
@@ -337,9 +393,7 @@ export function AdminCatalogBranch({ activeView }: AdminCatalogBranchProps) {
             {activeView === 'ingredients' && <ActionGuard capabilityId="CAT.INGREDIENT.CREATE" roles={['Admin', 'ADMIN', 'Manager', 'MANAGER', 'Quản lý']}>
               <Button variant="default" size="default" className="h-9 text-sm font-medium" onClick={() => void openCreate()}>Thêm nguyên liệu</Button>
             </ActionGuard>}
-            <Button variant="outline" size="default" onClick={() => void loadData(true)} disabled={pending} className="h-9 text-sm font-medium">
-              Làm mới
-            </Button>
+            <RefreshButton loading={pending} onClick={() => void loadData(true)} />
           </WorkspaceHeader.Actions>
         }
       />
@@ -363,6 +417,10 @@ export function AdminCatalogBranch({ activeView }: AdminCatalogBranchProps) {
 
       {/* Zone 3: DataGrid inside WorkspaceFrame.Body */}
       <WorkspaceFrame.Body>
+        {isMrx && activeView === 'ingredients' && verifiedGroup && <InlineBanner variant="success" title="Đã cập nhật nhóm NCC"
+          onClose={() => setVerifiedGroup(null)} className="shrink-0">
+          {verifiedGroup.ingredientName} · {verifiedGroup.ingredientCode} · {verifiedGroup.mrxSupplierGroup?.label}
+        </InlineBanner>}
         <StateBoundary
           {...stateProps}
           isLoading={stateProps.isLoading || needsPageCorrection}
@@ -379,6 +437,8 @@ export function AdminCatalogBranch({ activeView }: AdminCatalogBranchProps) {
             <DataGrid<IngredientItem>
               data={items as IngredientItem[]}
               columns={ingredientColumns}
+              minWidth={isMrx ? 'min-w-[730px]' : undefined}
+              scrollLabel={isMrx ? 'Danh mục nguyên liệu' : undefined}
               keyExtractor={(row) => row.ingredientId}
               emptyState={
                 keyword ? (
@@ -431,8 +491,8 @@ export function AdminCatalogBranch({ activeView }: AdminCatalogBranchProps) {
       />
       <Modal isOpen={createOpen} onClose={() => setCreateOpen(false)} closeDisabled={createPending}
         isDirty={editingIngredient
-          ? newGroup !== (editingIngredient.preparationGroupCode || 'UNCLASSIFIED') || newName !== editingIngredient.ingredientName || newReferencePrice !== String(editingIngredient.referencePrice) || newFreshDaily !== Boolean(editingIngredient.isFreshDaily)
-          : Boolean(newGroup !== 'UNCLASSIFIED' || newName || newUnitId || newFreshDaily || newReferencePrice !== '0')}
+          ? preparationGroupChanged || newName !== editingIngredient.ingredientName || newReferencePrice !== String(editingIngredient.referencePrice) || newFreshDaily !== Boolean(editingIngredient.isFreshDaily)
+          : Boolean(preparationGroupChanged || newName || newUnitId || newFreshDaily || newReferencePrice !== '0')}
         title={editingIngredient ? 'Sửa nguyên liệu' : 'Thêm nguyên liệu'}
         description={editingIngredient ? 'Cập nhật thông tin danh mục; mã và đơn vị được giữ nguyên.' : 'Tạo nguyên liệu để sử dụng trong định mức BOM.'}
         footer={requestClose => <>
@@ -453,7 +513,7 @@ export function AdminCatalogBranch({ activeView }: AdminCatalogBranchProps) {
             : <label className="block space-y-1 text-xs font-medium">Đơn vị tính
               <SearchableCombobox aria-label="Đơn vị tính nguyên liệu" value={newUnitId} onChange={setNewUnitId} options={units.map(unit => ({ value: unit.unitId, label: unit.unitName }))} placeholder="Tìm và chọn đơn vị" maxVisibleOptions={5} listInFlow disabled={createPending || createUnknown || Boolean(unitError)} />
             </label>}
-          <label className="block space-y-1 text-xs font-medium">Nhóm cung ứng
+          {showPreparationGroup && <label className="block space-y-1 text-xs font-medium">Nhóm cung ứng
             <Select aria-label="Nhóm cung ứng" value={newGroup} onChange={event => setNewGroup(event.target.value)} disabled={createPending || createUnknown} options={[
               { value: 'UNCLASSIFIED', label: 'Chưa phân nhóm' }, { value: 'PRODUCE', label: 'Rau củ quả' },
               { value: 'FRESH_MEAT', label: 'Thịt tươi' }, { value: 'FRESH_SEAFOOD', label: 'Thủy hải sản' },
@@ -464,14 +524,33 @@ export function AdminCatalogBranch({ activeView }: AdminCatalogBranchProps) {
               { value: 'PACKAGING', label: 'Bao bì' }, { value: 'ICE', label: 'Nước đá' },
               { value: 'OTHER', label: 'Khác' },
             ]} />
-          </label>
+          </label>}
           <label className="block space-y-1 text-xs font-medium">Giá tham chiếu
             <Input aria-label="Giá tham chiếu" type="number" min="0" step="0.01" value={newReferencePrice} onChange={event => setNewReferencePrice(event.target.value)} required disabled={createPending || createUnknown} />
           </label>
-          <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={newFreshDaily} onChange={event => setNewFreshDaily(event.target.checked)} disabled={createPending || createUnknown} />Nguyên liệu tươi nhập hằng ngày</label>
+          <label className="flex items-center gap-2 text-xs">
+            <input type="checkbox" className="shrink-0" checked={newFreshDaily} onChange={event => setNewFreshDaily(event.target.checked)} disabled={createPending || createUnknown} />
+            {isMrx ? 'Yêu cầu ngày sản xuất và hạn sử dụng khi nhận hàng' : 'Nguyên liệu tươi nhập hằng ngày'}
+          </label>
           <p className="text-xs">Giá tham chiếu bằng 0 khiến giá vốn BOM chưa đầy đủ cho đến khi cập nhật giá.</p>
         </form>
       </Modal>
+      {isMrx && activeView === 'ingredients' && groupIngredient && <MrxSupplierGroupDialog
+        ingredient={groupIngredient}
+        onClose={refresh => {
+          setGroupIngredient(null);
+          if (refresh) void loadData(true);
+        }}
+        onSaved={verified => {
+          catalogQuery.setData(result => result?.activeView === 'ingredients' ? {
+            ...result,
+            items: result.items.map(row => 'ingredientId' in row && row.ingredientId === verified.ingredientId ? verified : row),
+          } : result);
+          setVerifiedGroup(verified);
+          setGroupIngredient(null);
+          void loadData(true);
+        }}
+      />}
     </WorkspaceFrame.Root>
   );
 }

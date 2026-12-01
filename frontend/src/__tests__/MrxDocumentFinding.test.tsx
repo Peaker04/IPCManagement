@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { ReconciliationVariancesBranch } from '../features/reconciliation/branches/ReconciliationVariancesBranch';
 import { ReconciliationAuditBranch } from '../features/reconciliation/branches/ReconciliationAuditBranch';
@@ -30,25 +30,24 @@ it('finds variance rows locally and restores unchanged canonical quantities on c
   expect(within(screen.getByRole('row', { name: /Gạo tẻ/ })).getAllByRole('cell').slice(4, 7).map(cell => cell.textContent)).toEqual(quantities);
 });
 
-it('forwards source-history search and renders server results without discarding original audit facts', () => {
+it('renders source-history results and preserves original audit facts in the detail', () => {
   // ReconciliationSourceChangeDto, ReconciliationContracts.cs.
   const change: MrxSourceChangeItem = {
     changeId: 'change-1', changedAt: '2026-10-19T05:00:00Z', actor: 'Điều phối', businessArea: 'WeeklyMenu',
     entityName: 'MenuItem', entityId: null, fieldName: 'Servings', oldValue: '100', newValue: '120', reason: 'Điều chỉnh số suất',
   };
   const matching = { ...change, changeId: 'change-2', reason: 'Đổi nguyên liệu', oldValue: 'Gạo', newValue: 'Đậu hạt' };
-  const onSearchChange = vi.fn();
-  const view = render(<ReconciliationAuditBranch auditSubTab="source" auditReport={null} sourceChanges={[change, matching]} onSearchChange={onSearchChange} />);
-  fireEvent.change(screen.getByRole('searchbox', { name: 'Tìm trong lịch sử nguồn và BOM' }), { target: { value: '  DOI  NGUYEN LIEU ' } });
-  expect(onSearchChange).toHaveBeenCalledWith('  DOI  NGUYEN LIEU ');
-  view.rerender(<ReconciliationAuditBranch auditSubTab="source" auditReport={null} sourceChanges={[matching]} sourceTotalCount={1} searchTerm="  DOI  NGUYEN LIEU " onSearchChange={onSearchChange} />);
+  const view = render(<ReconciliationAuditBranch auditSubTab="source" auditReport={null} sourceChanges={[change, matching]} />);
+  view.rerender(<ReconciliationAuditBranch auditSubTab="source" auditReport={null} sourceChanges={[matching]} sourceTotalCount={1} searchTerm="  DOI  NGUYEN LIEU " />);
   expect(screen.queryByText('Điều chỉnh số suất')).not.toBeInTheDocument();
   expect(screen.getByText('Đổi nguyên liệu')).toBeVisible();
-  fireEvent.click(screen.getByRole('button', { name: 'Xóa tìm kiếm' }));
-  expect(onSearchChange).toHaveBeenLastCalledWith('');
-  view.rerender(<ReconciliationAuditBranch auditSubTab="source" auditReport={null} sourceChanges={[change, matching]} onSearchChange={onSearchChange} />);
+  view.rerender(<ReconciliationAuditBranch auditSubTab="source" auditReport={null} sourceChanges={[change, matching]} />);
   expect(screen.getByText('Điều chỉnh số suất')).toBeVisible();
   expect(screen.getByText('100 suất')).toBeVisible();
   expect(screen.getByText('120 suất')).toBeVisible();
-  expect(screen.getByTitle('Gốc: 100 → 120')).toBeVisible();
+  fireEvent.click(within(screen.getByRole('row', { name: /Điều chỉnh số suất/ })).getByRole('button', { name: 'Chi tiết' }));
+  const detail = within(screen.getByRole('dialog', { name: 'Chi tiết sự kiện kiểm toán' }));
+  fireEvent.click(detail.getByText('Dữ liệu gốc'));
+  expect(detail.getByText('100', { exact: true })).toBeVisible();
+  expect(detail.getByText('120', { exact: true })).toBeVisible();
 });

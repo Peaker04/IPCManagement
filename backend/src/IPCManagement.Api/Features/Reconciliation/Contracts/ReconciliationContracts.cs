@@ -1,5 +1,6 @@
 namespace IPCManagement.Api.Features.Reconciliation.Contracts;
 
+using System.Text.Json.Serialization;
 using IPCManagement.Api.Shared.Contracts;
 
 public sealed record ReconciliationBatchDto(
@@ -266,7 +267,10 @@ public sealed class ReconciliationPreparationWorkbookQuery
     public bool? IsSupplemental { get; set; }
     public bool IncludeMenus { get; set; }
     internal string? Layout { get; set; }
+    internal const string SupplierGroupDemandLayout = "supplier-group-demand";
     internal bool SupplierDemand => Layout == "supplier-demand";
+    internal bool SupplierGroupDemand => Layout == SupplierGroupDemandLayout;
+    internal bool IsDemandLayout => SupplierDemand || SupplierGroupDemand;
 
     public (DateOnly Start, DateOnly End) GetDateRange()
     {
@@ -296,6 +300,8 @@ public sealed record ReconciliationPreparationSummaryRowDto(
     public string? SupplierId { get; init; }
     public string? SupplierCode { get; init; }
     public string PreparationGroupCode { get; init; } = "UNCLASSIFIED";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MrxSupplierGroupDto? MrxSupplierGroup { get; init; }
 }
 
 public sealed record ReconciliationPreparationDetailRowDto(
@@ -321,6 +327,8 @@ public sealed record ReconciliationPreparationDetailRowDto(
     public string? SupplierId { get; init; }
     public string? SupplierCode { get; init; }
     public string PreparationGroupCode { get; init; } = "UNCLASSIFIED";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MrxSupplierGroupDto? MrxSupplierGroup { get; init; }
 }
 
 public sealed record ReconciliationPreparationMenuRowDto(
@@ -395,7 +403,11 @@ public sealed record MrxTransactionHistoryRowDto(
     decimal Quantity,
     string ActorName,
     DateTime CreatedAt,
-    string? Reason);
+    string? Reason)
+{
+    public string? CurrentMrxSupplierGroupLabel { get; init; }
+    public string? SourceIssueCode { get; init; }
+}
 
 public sealed record MrxVarianceRegisterRowDto(
     string BatchId,
@@ -453,8 +465,24 @@ public sealed record MrxAuditTrailRowDto(
     string? FieldName,
     string? OldValue,
     string? NewValue,
-    string? Reason);
+    string? Reason)
+{
+    public string? IngredientName { get; init; }
+    public string? IngredientCode { get; init; }
+    public string? UnitName { get; init; }
+}
+
+public sealed record MrxAuditIssueGroupDto(
+    string SummaryAuditId,
+    string IssueId,
+    string IssueCode,
+    DateOnly IssueDate,
+    int LineCount,
+    IReadOnlyList<MrxAuditTrailRowDto> Events);
 
 public sealed record MrxAuditTrailReportDto(
     IReadOnlyList<MrxAuditTrailRowDto> Rows,
-    int TotalCount);
+    int TotalCount)
+{
+    public IReadOnlyList<MrxAuditIssueGroupDto>? IssueGroups { get; init; }
+}

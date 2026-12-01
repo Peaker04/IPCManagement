@@ -48,13 +48,15 @@ Strict trace-auditable meal production supply chain based on flat 1-level BOM qu
 - **Operational Warehouse Singleton:** Enforced by database migration `20260824161853_EnforceSingleOperationalWarehouse` (`OperationalSingletonKey` at-most-one unique fence).
 - **Presentation Authority:** Governed by `docs/DESIGN.md` canonical rule IDs (P/D/L/S/T/M/I/C/F/E/A/N/V and Q0–Q3).
 - **Data Authenticity:** Strict prohibition of fabricated page capacity, synthetic rows, or speculative zero/empty states prior to authoritative API resolution (C1/C2/C10).
-- **Action Hierarchy:** One primary action with an optional destructive decision partner pattern (D7); density policy (T8) remains pending owner decision.
+- **Action Hierarchy:** One primary action with an optional destructive decision partner pattern (D7).
+- **Table Density:** Follow the locked T8 defaults in `docs/DESIGN.md`, with 36–40 px data rows and 44 px inline-edit rows.
 
 ## Brand Commitments
 
 - **Application Name:** IPCManagement.
 - **Aesthetic Tone:** Quiet Operational — calm, flat cool-slate surfaces, hairline borders, dense tabular layouts tailored for food-service logistics; free from promotional marketing fluff or decorative excess.
 - **Language & Labels:** Vietnamese operational vocabulary across all UI surfaces (`Điều phối`, `Thu mua`, `Kho`, `Bếp`, `Quản lý`, `Quản trị viên`, `Phiếu nhập`, `Phiếu xuất`, etc.). Technical keys, UUIDs, and foreign terms remain relegated to secondary metadata or copy affordances.
+- **Operational Copy:** Keep visible text tied to the task, its state, or a decision. Place necessary guidance next to the relevant control. Preserve reasons for blocked actions, recovery instructions, and the consequences of irreversible actions. Follow [UXR-04](../docs/DESIGN.md#2-user-experience-requirements-uxr).
 
 ## Evidence on Hand
 

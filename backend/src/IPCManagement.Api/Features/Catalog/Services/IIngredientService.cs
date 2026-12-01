@@ -9,5 +9,7 @@ public interface IIngredientService
     Task<IngredientDto?>                 GetByIdAsync(string id);
     Task<IngredientDto>                  CreateAsync(CreateIngredientRequest dto);
     Task<IngredientDto?>                 UpdateAsync(string id, UpdateIngredientRequest dto);
+    Task<MrxSupplierGroupDto?>           UpdateMrxSupplierGroupAsync(string id, UpdateMrxSupplierGroupRequest request, byte[] actor, CancellationToken cancellationToken);
+    Task<PagedResponseDto<MrxSupplierGroupChangeDto>?> GetMrxSupplierGroupHistoryAsync(string id, PagedRequestDto page, CancellationToken cancellationToken);
     Task<bool>                           DeleteAsync(string id);
 }

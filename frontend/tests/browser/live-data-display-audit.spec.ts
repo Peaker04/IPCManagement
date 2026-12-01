@@ -98,21 +98,26 @@ test.describe('Live Data Display Audit Across Routes (Real Backend & MySQL)', ()
     // Zone 1 Badge displays real count (756 nguyên liệu)
     await expect(page.getByText(/756 nguyên liệu/)).toBeVisible({ timeout: 10_000 });
 
-    // Zone 2 Telemetry displays 756 items
-    await expect(page.getByText('756 mặt hàng chính thức')).toBeVisible();
+    await expect(page.getByText('Tổng danh mục:')).toBeVisible();
 
     // Table renders real C# DTO column headers
-    await expect(page.getByRole('columnheader', { name: 'Mã nguyên liệu' })).toBeVisible();
-    await expect(page.getByRole('columnheader', { name: 'Tên nguyên liệu thực phẩm' })).toBeVisible();
+    if (serverMode === 'MATERIAL_RECONCILIATION') {
+      await expect(page.getByRole('columnheader', { name: 'Nguyên liệu', exact: true })).toBeVisible();
+      await expect(page.getByRole('columnheader', { name: 'Nhóm NCC' })).toBeInViewport();
+      await expect(page.getByRole('columnheader', { name: 'Kho quản lý' })).toHaveCount(0);
+      await expect(page.getByRole('columnheader', { name: 'Loại hàng' })).toHaveCount(0);
+    } else {
+      await expect(page.getByRole('columnheader', { name: 'Mã nguyên liệu' })).toBeVisible();
+      await expect(page.getByRole('columnheader', { name: 'Tên nguyên liệu thực phẩm' })).toBeVisible();
+      await expect(page.getByRole('columnheader', { name: 'Kho quản lý' })).toBeVisible();
+    }
     await expect(page.getByRole('columnheader', { name: 'ĐVT' })).toBeVisible();
-    await expect(page.getByRole('columnheader', { name: 'Kho quản lý' })).toBeVisible();
     await expect(page.getByRole('columnheader', { name: 'Đơn giá tham chiếu' })).toBeVisible();
 
     // Ensure categoryName column is NEVER rendered
     await expect(page.getByRole('columnheader', { name: 'Nhóm thực phẩm' })).not.toBeAttached();
 
-    // Server Pagination displays Trang 1/31 (756 mục)
-    await expect(page.getByText(/Trang 1\/31 \(756 mục\)/)).toBeVisible();
+    await expect(page.getByText(/Trang 1\/31/)).toBeVisible();
 
     // Test clicking "Trang sau" -> Fetches page 2 from real backend
     const nextBtn = page.getByRole('button', { name: 'Trang sau' });
@@ -120,7 +125,7 @@ test.describe('Live Data Display Audit Across Routes (Real Backend & MySQL)', ()
     await nextBtn.click();
 
     // Verify page 2 rendered
-    await expect(page.getByText(/Trang 2\/31 \(756 mục\)/)).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(/Trang 2\/31/)).toBeVisible({ timeout: 10_000 });
     const prevBtn = page.getByRole('button', { name: 'Trang trước' });
     await expect(prevBtn).toBeEnabled();
 

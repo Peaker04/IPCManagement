@@ -6,6 +6,7 @@ import { Num } from '../ui/num';
 interface PaginationBarProps {
   label: string;
   hideVisibleLabel?: boolean;
+  countLabel?: string;
   page: number;
   pageSize: number;
   totalCount?: number;
@@ -19,7 +20,7 @@ interface PaginationBarProps {
   placement?: 'footer' | 'toolbar' | 'selector';
 }
 
-export function PaginationBar({ label, hideVisibleLabel, page, pageSize, totalCount, totalPages, hasPrev, hasNext, pending, retainButtonFocus, onPageChange, onPageSizeChange, placement = 'footer' }: PaginationBarProps) {
+export function PaginationBar({ label, hideVisibleLabel, countLabel = 'kết quả', page, pageSize, totalCount, totalPages, hasPrev, hasNext, pending, retainButtonFocus, onPageChange, onPageSizeChange, placement = 'footer' }: PaginationBarProps) {
   const isSelector = placement === 'selector';
   const showNavigation = isSelector
     ? (totalPages !== undefined && totalPages > 1) || page > 1 || hasPrev || hasNext
@@ -34,7 +35,7 @@ export function PaginationBar({ label, hideVisibleLabel, page, pageSize, totalCo
         <span className="sr-only"><Num value={totalCount} /> lô · </span>{showControls && <><span className="sr-only">Trang </span>{page}/{totalPages ?? '—'}</>}
       </span> : <div className="flex flex-wrap items-center gap-x-2 text-xs text-slate-500 tabular-nums">
         {!hideVisibleLabel && <span className="font-medium text-slate-700">{label}</span>}
-        <span>{totalPages !== 0 && <>Trang {page}/{totalPages ?? '—'} · </>}<span className="inline-block min-w-[3ch] text-right font-mono tabular-nums"><Num value={totalCount} /></span> kết quả</span>
+        <span>{totalPages !== 0 && <>Trang {page}/{totalPages ?? '—'} · </>}<span className="inline-block min-w-[3ch] text-right font-mono tabular-nums"><Num value={totalCount} /></span> {countLabel}</span>
       </div>}
       {showControls && <div className="flex flex-wrap items-center gap-1">
         {onPageSizeChange && <div className="w-36 shrink-0"><Select

@@ -13,12 +13,11 @@ import {
 import { invalidateMrxCaches, subscribeMrxReads } from '../../../api/mrxCacheInvalidation';
 import { businessMonthRange, isServiceDate, todayInBusinessTimezone, weekStartFor } from '../../../utils/dates';
 import { weeklyMenuApi } from '../../../api/weeklyMenuApi';
-import { ApiError } from '../../../api/client';
 import type { CustomerOption } from '../../../types';
 import { reconciliationReportScope } from '../reconciliationReportScope';
 import type { LineStatusFilter } from '../ReconciliationLinesFilterToolbar';
 import { useReconciliationReports } from '../useReconciliationReports';
-import { useReconciliationScopeActions } from './reconciliationScopeActions';
+import { belongsToCustomer, classifyReconciliationScopeError, useReconciliationScopeActions } from './reconciliationScopeActions';
 
 interface ReconSnapshot {
   customerCode: string;
@@ -44,7 +43,9 @@ export function useReconciliationWorkspace(auditSubTab: 'warehouse' | 'source' =
     : undefined;
   const initialCode = matchedInitialCustomer?.customerCode || urlCustomerParam || sessionScope.customerCode || sessionScope.customerId
     || cachedCustomers?.[0]?.customerCode || '';
-  const [customerCode, setCustomerCode] = useState(() => initialCode);
+  const [rememberedCustomer, setCustomerCode] = useState(() => initialCode);
+  const requestedCustomer = customers.find(c => c.customerId === urlCustomerParam || c.customerCode === urlCustomerParam)?.customerCode ?? urlCustomerParam;
+  const customerCode = requestedCustomer ?? rememberedCustomer;
   const rawInitialDate = searchParams.get('date') || sessionScope.serviceDate || todayInBusinessTimezone();
   const initialDate = !searchParams.get('date') && !isServiceDate(rawInitialDate) ? weekStartFor(rawInitialDate) : rawInitialDate;
   const initialWeek = weekStartFor(initialDate);
@@ -64,14 +65,14 @@ export function useReconciliationWorkspace(auditSubTab: 'warehouse' | 'source' =
 
   const initialBatchId = searchParams.get('batchId') ||
     (!urlCustomerParam && (sessionScope.customerCode === initialCode || sessionScope.customerId === initialCode) && sessionScope.serviceDate && weekStartFor(sessionScope.serviceDate).slice(0, 7) === initialMonth ? sessionScope.batchId : '') || '';
-  const [internalBatchId, setInternalBatchId] = useState(() => initialBatchId);
-  const [internalDate, setInternalDate] = useState(() => initialDate);
+  const [internalBatch, setInternalBatch] = useState(() => ({ customer: initialCode, id: initialBatchId }));
+  const [internalDate, setServiceDate] = useState(() => initialDate);
 
-  const batchId = searchParams.get('batchId') || internalBatchId;
+  const linkedBatchId = searchParams.get('batchId');
+  const batchId = linkedBatchId || (internalBatch.customer === customerCode ? internalBatch.id : '');
   const serviceDate = searchParams.get('date') || internalDate;
 
-  const setBatchId = useCallback((id: string) => setInternalBatchId(id), []);
-  const setServiceDate = useCallback((date: string) => setInternalDate(date), []);
+  const setBatchId = useCallback((id: string, customer = customerCode) => setInternalBatch({ customer, id }), [customerCode]);
 
   const batchIdRef = useRef(batchId);
   const customerCodeRef = useRef(customerCode);
@@ -80,7 +81,7 @@ export function useReconciliationWorkspace(auditSubTab: 'warehouse' | 'source' =
   const serviceDateRef = useRef(serviceDate);
   const [resolvedLink, setResolvedLink] = useState('');
   const prefetchedKeyRef = useRef('');
-  const linkedBatchId = searchParams.get('batchId');
+  const requestedCustomerRef = useRef(requestedCustomer);
   const urlDate = searchParams.get('date');
   const [syncedUrlDate, setSyncedUrlDate] = useState(urlDate);
   const [syncedUrlMonth, setSyncedUrlMonth] = useState(urlMonth);
@@ -117,9 +118,11 @@ export function useReconciliationWorkspace(auditSubTab: 'warehouse' | 'source' =
   const isTransitioningScope = !batchId
     ? (!hasBatchesLoaded || isLoading)
     : (loadedScope !== reconCacheKey || storedData?.batchId !== batchId);
-  const data = storedData?.batchId === batchId
-    ? storedData
-    : (storedData && hasUserSwitchedScope && isTransitioningScope && !error ? storedData : null);
+  const scopedData = storedData && ((!requestedCustomer && linkedBatchId === storedData.batchId) ||
+    belongsToCustomer(storedData, customerCode)) ? storedData : null;
+  const data = scopedData?.batchId === batchId
+    ? scopedData
+    : (scopedData && hasUserSwitchedScope && isTransitioningScope && !error ? scopedData : null);
   const isPreviousData = Boolean(data && (isSameBatchDateSwitch || (hasUserSwitchedScope && isTransitioningScope)));
   const hasHydratedData = Boolean(data);
   const isBootstrapping = !hasHydratedData && (!hasBatchesLoaded || (customers.length === 0 && !cachedCustomers));
@@ -135,7 +138,6 @@ export function useReconciliationWorkspace(auditSubTab: 'warehouse' | 'source' =
       : 'lines';
   const hasUserSwitchedScopeRef = useRef(hasUserSwitchedScope);
   const activeReportTabRef = useRef(activeReportTab);
-  const auditSubTabRef = useRef(auditSubTab);
   const userIdRef = useRef(user?.userId);
   const operationalModeRef = useRef(operationalMode);
   useEffect(() => {
@@ -144,12 +146,12 @@ export function useReconciliationWorkspace(auditSubTab: 'warehouse' | 'source' =
     explicitBatchIdRef.current = searchParams.get('batchId');
     setSearchParamsRef.current = setSearchParams;
     serviceDateRef.current = serviceDate;
+    requestedCustomerRef.current = requestedCustomer;
     hasUserSwitchedScopeRef.current = hasUserSwitchedScope;
     activeReportTabRef.current = activeReportTab;
-    auditSubTabRef.current = auditSubTab;
     userIdRef.current = user?.userId;
     operationalModeRef.current = operationalMode;
-  }, [batchId, serviceDate, customerCode, searchParams, setSearchParams, hasUserSwitchedScope, activeReportTab, auditSubTab, user?.userId, operationalMode]);
+  }, [batchId, serviceDate, customerCode, requestedCustomer, searchParams, setSearchParams, hasUserSwitchedScope, activeReportTab, user?.userId, operationalMode]);
 
   const [isDishesModalOpen, setIsDishesModalOpen] = useState(false);
   const [lineStatusState, setLineStatusState] = useState<{ batchId: string; filter: LineStatusFilter }>({
@@ -163,24 +165,19 @@ export function useReconciliationWorkspace(auditSubTab: 'warehouse' | 'source' =
   );
   const [isRefreshing, setIsRefreshing] = useState(false);
 
-  const [syncedUrlCustomer, setSyncedUrlCustomer] = useState(urlCustomerParam);
-  if (urlCustomerParam !== syncedUrlCustomer && customers.length > 0) {
-    setSyncedUrlCustomer(urlCustomerParam);
-    if (urlCustomerParam) {
-      const matched = customers.find((c) => c.customerCode === urlCustomerParam || c.customerId === urlCustomerParam);
-      if (matched && matched.customerCode !== customerCode) {
-        setCustomerCode(matched.customerCode);
-        setHasBatchesLoaded(false);
-        setIsLoading(true);
-      }
-    }
-  }
-
+  const batchInCatalog = Boolean(catalogCurrent?.page?.items.some(batch => batch.batchId === batchId));
+  const reportBatchConfirmed = batchInCatalog || Boolean(scopedData?.batchId === batchId && resolvedLink === batchId);
   const reports = useReconciliationReports({
     activeReportTab,
     batchId,
     auditSubTab,
+    customerScope: customerCode,
+    batchOwnershipConfirmed: !requestedCustomer || reportBatchConfirmed,
     isCatalogTransitioning: !hasBatchesLoaded || catalogLoading || Boolean(catalogError) || (activeReportTab === 'lines' && isLoading),
+    auditBatchConfirmed: !catalogLoading && !catalogError && Boolean(
+      batchInCatalog ||
+      (data?.batchId === batchId && data.customerCode === customerCode && data.weekStartDate?.slice(0, 7) === selectedMonth),
+    ),
   });
 
   const needsReviewCount = useMemo(
@@ -203,7 +200,7 @@ export function useReconciliationWorkspace(auditSubTab: 'warehouse' | 'source' =
     setError(null);
     try {
       const summary = await mrxApi.getBatchSummary(id, date);
-      if (!isCurrent()) return;
+      if (!isCurrent() || !belongsToCustomer(summary, requestedCustomerRef.current ?? '')) return;
       setData(summary);
       setLoadedScope(key);
       serverStateCache.set(key, summary);
@@ -235,7 +232,7 @@ export function useReconciliationWorkspace(auditSubTab: 'warehouse' | 'source' =
       serverStateCache.delete('snapshot:mrx_reconciliation');
       serverStateCache.deletePrefix('mrx_report_');
       serverStateCache.invalidate('mrx_');
-      if (catalogError) retryCatalog();
+      if (!batchId || catalogError || (activeReportTab === 'audit' && error)) retryCatalog();
       else if (activeReportTab === 'lines') await loadData();
       else await reports.reloadReport();
     } finally {
@@ -269,7 +266,7 @@ export function useReconciliationWorkspace(auditSubTab: 'warehouse' | 'source' =
     const { signal } = controller;
     mrxApi.getBatchPage({ customerId, ...businessMonthRange(selectedMonth), pageSize: 5, pageNumber: 1 }, signal)
       .then(async (page) => {
-        if (signal.aborted) return;
+        if (signal.aborted || customerCodeRef.current !== customerCode) return;
         const sortedItems = page.items;
         serverStateCache.set(bKey, sortedItems);
         const currentBatchId = batchIdRef.current;
@@ -316,34 +313,27 @@ export function useReconciliationWorkspace(auditSubTab: 'warehouse' | 'source' =
           } catch (err: unknown) {
             prefetchedError = err instanceof Error ? err : new Error('Không thể tải lô đối soát nguyên liệu.');
           }
-          if (signal.aborted) return;
+          if (signal.aborted || customerCodeRef.current !== customerCode) return;
         } else if (
           selected &&
           hasUserSwitchedScopeRef.current &&
-          (activeReportTabRef.current === 'variances' ||
-            activeReportTabRef.current === 'transactions' ||
-            activeReportTabRef.current === 'audit')
+          (activeReportTabRef.current === 'variances' || activeReportTabRef.current === 'transactions')
         ) {
           const reportTab = activeReportTabRef.current;
-          const subTab = reportTab === 'audit' ? auditSubTabRef.current : '';
-          const { reportScope } = reconciliationReportScope(`mrx_report_${userIdRef.current}_${operationalModeRef.current}_`, reportTab, selected, subTab);
+          const { reportScope } = reconciliationReportScope(`mrx_report_${userIdRef.current}_${operationalModeRef.current}_`, reportTab, selected);
           const reportCacheKey = `${reportScope}_1`;
           if (!serverStateCache.get(reportCacheKey)?.data) {
             try {
               const report = reportTab === 'variances'
                 ? { variancesReport: await mrxApi.getVarianceRegister(selected, undefined, signal) }
-                : reportTab === 'transactions'
-                  ? { transactionsReport: await mrxApi.getTransactionsHistory({ batchId: selected, pageNumber: 1, pageSize: 25 }, signal) }
-                  : subTab === 'source'
-                    ? { sourceReport: await mrxApi.getSourceChangesPage(selected, 1, 50, '', signal) }
-                    : { auditReport: await mrxApi.getAuditTrail(selected, 1, 50, '', signal) };
+                : { transactionsReport: await mrxApi.getTransactionsHistory({ batchId: selected, pageNumber: 1, pageSize: 25 }, signal) };
               signal.throwIfAborted();
               serverStateCache.set(reportCacheKey, report);
             } catch {
               // Let useReconciliationReports surface report fetch errors
             }
           }
-          if (signal.aborted) return;
+          if (signal.aborted || customerCodeRef.current !== customerCode) return;
         }
         setBatches(sortedItems);
         setCatalogState({ key: catalogKey, page, error: null });
@@ -351,7 +341,9 @@ export function useReconciliationWorkspace(auditSubTab: 'warehouse' | 'source' =
         setBatchId(selected);
         if (!selected) {
           setData(null);
+          setLoadedScope('');
           setIsLoading(false);
+          setIsFetching(false);
           workspaceSessionStore.setScope({ batchId: '' });
         } else {
           let effectiveDate = nextServiceDate;
@@ -391,6 +383,7 @@ export function useReconciliationWorkspace(auditSubTab: 'warehouse' | 'source' =
         }
         setSearchParamsRef.current((curr) => {
           const next = new URLSearchParams(curr);
+          if (requestedCustomerRef.current) next.set('customerId', customerId);
           next.set('month', selectedMonth);
           if (selected) {
             next.set('batchId', selected);
@@ -411,7 +404,7 @@ export function useReconciliationWorkspace(auditSubTab: 'warehouse' | 'source' =
     return () => controller.abort();
   }, [customerCode, customers, setBatchId, setServiceDate, selectedMonth, catalogKey, catalogRetry]);
 
-  const needsLinkedMetadata = activeReportTab !== 'lines' && Boolean(linkedBatchId && resolvedLink !== batchId &&
+  const needsLinkedMetadata = activeReportTab !== 'lines' && Boolean(batchId && (linkedBatchId || activeReportTab === 'audit') && resolvedLink !== batchId &&
     hasBatchesLoaded && !catalogLoading && !catalogError && !batches.some(item => item.batchId === batchId));
   const lastValidatedBatchRef = useRef('');
   const [lineRefreshRevision, setLineRefreshRevision] = useState(0);
@@ -442,13 +435,36 @@ export function useReconciliationWorkspace(auditSubTab: 'warehouse' | 'source' =
     mrxApi.getBatchSummary(batchId, serviceDate, needsFreshBatch)
       .then((result) => {
         if (isCurrent()) {
+          const desiredCustomer = requestedCustomerRef.current;
+          if (desiredCustomer && !belongsToCustomer(result, desiredCustomer)) {
+            batchIdRef.current = '';
+            explicitBatchIdRef.current = null;
+            setBatchId('');
+            setData(null);
+            setLoadedScope('');
+            setHasBatchesLoaded(false);
+            setIsFetching(false);
+            setIsLoading(activeReportTab === 'lines');
+            setCatalogState(null);
+            setCatalogRetry(value => value + 1);
+            workspaceSessionStore.setScope({ batchId: '' });
+            setSearchParamsRef.current(curr => {
+              const next = new URLSearchParams(curr);
+              if (next.get('batchId') === batchId) next.delete('batchId');
+              return next;
+            }, { replace: true });
+            return;
+          }
+          if (activeReportTab === 'audit' && (result.batchId !== batchId || !result.weekStartDate || !result.customerCode || result.customerCode === '—')) {
+            throw new Error('Không thể xác nhận thông tin lô đã chọn.');
+          }
           setResolvedLink(batchId);
           const resolvedDate = result.weekStartDate && (weekStartFor(serviceDate) !== result.weekStartDate || !isServiceDate(serviceDate)) ? result.weekStartDate : serviceDate;
           const resolvedKey = `mrx_recon_${batchId}_${resolvedDate}`;
           setData(result);
           setLoadedScope(resolvedKey);
           setError(null);
-          if (result.batchId === batchId && result.customerCode) {
+          if (!desiredCustomer && result.batchId === batchId && result.customerCode) {
             customerCodeRef.current = result.customerCode;
             setCustomerCode(result.customerCode);
           }
@@ -459,6 +475,7 @@ export function useReconciliationWorkspace(auditSubTab: 'warehouse' | 'source' =
               const next = new URLSearchParams(curr);
               next.set('batchId', batchId);
               next.set('date', resolvedDate);
+              if (activeReportTab === 'audit' && result.customerId) next.set('customerId', result.customerId);
               if (result.weekStartDate) next.set('month', result.weekStartDate.slice(0, 7));
               return next;
             }, { replace: true });
@@ -480,7 +497,7 @@ export function useReconciliationWorkspace(auditSubTab: 'warehouse' | 'source' =
         }
       });
     return () => { ignore = true; };
-  }, [batchId, serviceDate, setServiceDate, activeReportTab, needsLinkedMetadata, lineRefreshRevision]);
+  }, [batchId, serviceDate, requestedCustomer, setBatchId, setServiceDate, activeReportTab, needsLinkedMetadata, lineRefreshRevision]);
 
   const canComplete = !catalogLoading && !catalogError && !error && !isLoading && !isFetching && !isPreviousData && data?.batchId === batchId && data.status === 'IN_PROGRESS' && data.canComplete === true;
 
@@ -518,13 +535,12 @@ export function useReconciliationWorkspace(auditSubTab: 'warehouse' | 'source' =
     }
   };
 
-  const scopeError = error ?? catalogError;
-  const isForbidden = scopeError instanceof ApiError && scopeError.status === 403;
-  const isModeConflict = scopeError instanceof ApiError && scopeError.status === 409 && (scopeError.message.includes('chế độ') || scopeError.message.includes('Đối chiếu') || scopeError.message.includes('MRX') || scopeError.message.includes('DEFAULT'));
-  const isConflict = scopeError instanceof ApiError && scopeError.status === 409 && !isModeConflict;
-  const displayedError = isForbidden || isConflict || isModeConflict ? null : scopeError;
+  const { isForbidden, isModeConflict, isConflict, displayedError } = classifyReconciliationScopeError(error ?? catalogError);
 
-  const clearExplicitBatchId = useCallback(() => { explicitBatchIdRef.current = null; }, []);
+  const clearExplicitBatchId = useCallback(() => {
+    explicitBatchIdRef.current = null;
+    batchIdRef.current = '';
+  }, []);
   const { handleSelectCustomer, handleSelectBatch, handleSelectMonth, handleSelectDate } = useReconciliationScopeActions({
     customers, customerCode, selectedMonth, selectedWeek, serviceDate, batchId, activeReportTab,
     catalogLoading, catalogError, clearExplicitBatchId, setHasUserSwitchedScope, setError,
@@ -537,7 +553,7 @@ export function useReconciliationWorkspace(auditSubTab: 'warehouse' | 'source' =
     isAdmin,
     customerCode,
     customers,
-    batches,
+    batches: batches.filter(batch => belongsToCustomer(batch, customerCode)),
     selectedWeek,
     selectedMonth,
     handleSelectMonth,

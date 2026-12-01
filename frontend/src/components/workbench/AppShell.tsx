@@ -57,6 +57,7 @@ const ROUTE_ICONS: Record<string, LucideIcon> = {
 interface AppShellNavigationRoute {
   path: string;
   title: string;
+  modes?: readonly string[];
   navigationLabel?: string;
   leaves?: Array<{ to: string; label: string }>;
 }
@@ -219,10 +220,14 @@ export function AppShell({ children, navigation, homePath = '/', loadingFallback
 
   const modeLabel = operationalMode === 'MATERIAL_RECONCILIATION' ? 'Đối soát MRX' : 'Mặc định';
   const userLabel = `${user?.fullName || 'Người vận hành'} · ${user?.roleCode || 'GUEST'}`;
+  const activeRoute = navigation.find((route) => route.path === location.pathname);
+  const isMrxWorkbench = operationalMode === 'MATERIAL_RECONCILIATION'
+    && activeRoute?.modes?.includes(operationalMode);
 
   return (
     <div
       data-density={density}
+      data-mrx-workbench={isMrxWorkbench || undefined}
       className="flex h-dvh w-screen overflow-hidden bg-slate-50 text-slate-800"
     >
       {/* Mobile Drawer Backdrop */}

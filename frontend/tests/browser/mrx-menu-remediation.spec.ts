@@ -147,12 +147,21 @@ test('BROWSER_FIXTURE: MRX BOM from imported menu and direct catalog', async ({ 
   await importer.getByRole('button', { name: 'Xác nhận nhập', exact: true }).click();
   const openWeek = importer.getByRole('button', { name: /Mở tuần/ });
   await expect(page.getByText('1 món thiếu BOM', { exact: true }).or(openWeek)).toBeVisible();
-  if (await openWeek.isVisible()) await openWeek.click();
+  if (await openWeek.isVisible()) {
+    try {
+      await openWeek.click({ timeout: 2000 });
+    } catch (cause) {
+      if (await openWeek.isVisible()) throw cause;
+    }
+  }
   await expect(page.getByText('1 món thiếu BOM', { exact: true })).toBeVisible();
   await page.getByText('1 món thiếu BOM', { exact: true }).click();
   await expect(page.getByText('Canh bí đỏ · 20/07/2026 Sáng', { exact: true })).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('menu-missing-bom-expanded.png') });
   const menuUrl = page.url();
+  const workTableHeader = page.locator('main thead').first();
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const workTableTop = (await workTableHeader.boundingBox())!.y;
   await page.getByRole('button', { name: 'Bổ sung BOM', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await expect(page).toHaveURL(menuUrl);
@@ -183,6 +192,7 @@ test('BROWSER_FIXTURE: MRX BOM from imported menu and direct catalog', async ({ 
   await confirm.click();
   await expect(page.getByText('Đã lưu BOM dùng chung.')).toBeVisible();
   await expect(page.getByText('1 món thiếu BOM', { exact: true })).toHaveCount(0);
+  expect(Math.abs((await workTableHeader.boundingBox())!.y - workTableTop)).toBeLessThan(1);
 
   await page.goto('/admin-data?view=bom');
   await expect(page.getByRole('button', { name: 'Xuất toàn bộ BOM' })).toBeDisabled();
@@ -190,7 +200,10 @@ test('BROWSER_FIXTURE: MRX BOM from imported menu and direct catalog', async ({ 
     const url = new URL(request.url());
     return url.pathname.endsWith('/Dishes/bom-coverage') && url.searchParams.get('effectiveDate') === '2026-07-19';
   });
-  const inspectDate = page.getByLabel('Ngày xét BOM', { exact: true });
+  const catalogHeader = page.locator('[data-slot="workspace-header"]');
+  const inspectDate = catalogHeader.getByRole('textbox', { name: 'Ngày xét BOM', exact: true });
+  await expect(inspectDate).toBeVisible();
+  await expect(catalogHeader.getByRole('searchbox', { name: 'Tìm kiếm món ăn' })).toBeVisible();
   await inspectDate.fill('19/07/2026');
   await inspectDate.press('Tab');
   await coverageAtDate;
@@ -245,7 +258,7 @@ test('BROWSER_FIXTURE: MRX BOM from imported menu and direct catalog', async ({ 
     expect(query.get('CustomerId')).toBeNull();
     expect(await (await download).failure()).toBeNull();
   }
-  await expect(dialog.getByText('Ngày xét BOM của mẫu · 19/07/2026')).toBeVisible();
+  await expect(dialog.getByText('Ngày hiệu lực của mẫu · 19/07/2026')).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('catalog-bom-separate-dates.png') });
   await upload(30000);
   await preview.click();
@@ -461,7 +474,7 @@ test('BROWSER_FIXTURE: Kho Excel follows the selected preparation day and lots',
           allocations: members.map(member => ({ ...member, batchLineId: `line-${member.batchId}`, dailyLineId: `day-${member.batchId}`, status: 'UNTOUCHED' })) }],
       } satisfies MrxPreparation);
       case 'GET /api/reconciliation/preparation/export-workbook':
-        expect(url.searchParams.get('layout')).toBe('supplier-demand');
+        expect(url.searchParams.get('layout')).toBe('supplier-group-demand');
         expect(url.searchParams.getAll('batchIds')).toEqual(['batch-2']);
         expect(url.searchParams.get('serviceDate')).toBe('2026-11-18');
         expect(url.searchParams.has('includeMenus')).toBe(false);
@@ -472,15 +485,20 @@ test('BROWSER_FIXTURE: Kho Excel follows the selected preparation day and lots',
     }
   });
   await page.goto('/warehouse?view=mrx-preparation&date=2026-11-18&range=day');
-  const exportButton = page.getByRole('button', { name: 'Xuất nhu cầu theo NCC' });
+  const exportButton = page.getByRole('button', { name: 'Xuất Excel theo nhóm NCC' });
   await expect(exportButton).toBeEnabled();
   await page.getByRole('button', { name: /^Khách hàng:/ }).click();
   await page.getByRole('checkbox', { name: /Khách hàng 1/ }).uncheck();
   await page.keyboard.press('Escape');
+  await page.reload();
+  await page.getByRole('button', { name: /^Khách hàng:/ }).click();
+  await expect(page.getByRole('checkbox', { name: /Khách hàng 1/ })).not.toBeChecked();
+  await expect(page.getByRole('checkbox', { name: /Khách hàng 2/ })).toBeChecked();
+  await page.keyboard.press('Escape');
   await page.screenshot({ path: test.info().outputPath('BROWSER_FIXTURE-supplier-export.png') });
   const downloaded = page.waitForEvent('download');
   await exportButton.click();
-  expect((await downloaded).suggestedFilename()).toBe('nhu-cau-theo-ncc-ngay-2026-11-18.xlsx');
+  expect((await downloaded).suggestedFilename()).toBe('nhu-cau-theo-nhom-ncc-ngay-2026-11-18.xlsx');
   expect(unexpected).toEqual([]);
 });
 
@@ -550,7 +568,7 @@ test('BROWSER_FIXTURE: preparation scope at desktop/tablet and verified native b
     await expect(page.getByRole('row', { name: /Gạo tẻ.*kg/ }).getByRole('cell', { name: '2', exact: true })).toBeVisible();
     await expect(date).toHaveValue('16/11/2026');
     await expect(page.getByRole('button', { name: 'T4 (18/11)', exact: true })).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByRole('button', { name: 'Xuất nhu cầu theo NCC' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Xuất Excel theo nhóm NCC' })).toBeEnabled();
     await page.screenshot({ path: test.info().outputPath(`BROWSER_FIXTURE-preparation-day-${viewport.width}.png`) });
     if (viewport.width === 1440) {
       const find = page.getByRole('searchbox', { name: 'Tìm nguyên liệu chuẩn bị' });
@@ -569,7 +587,7 @@ test('BROWSER_FIXTURE: preparation scope at desktop/tablet and verified native b
         evidence.pending = pending;
         await expect(find).toHaveValue('gao', { timeout: 1500 });
         await expect(page.getByRole('button', { name: /Khách hàng:/ })).toBeVisible();
-        await expect(page.getByRole('button', { name: 'Xuất nhu cầu theo NCC' })).toBeDisabled();
+        await expect(page.getByRole('button', { name: 'Xuất Excel theo nhóm NCC' })).toBeDisabled();
         await expect(page.locator('[aria-busy="true"]').filter({ has: page.getByRole('table') })).toBeVisible();
         expect(pending!.y).toBe(before!.y);
         await page.screenshot({ path: test.info().outputPath('BROWSER_FIXTURE-filter-pending-1440.png') });
@@ -577,12 +595,12 @@ test('BROWSER_FIXTURE: preparation scope at desktop/tablet and verified native b
         releaseDayRead();
         writeFileSync(test.info().outputPath('FILTER-TRANSITION.json'), JSON.stringify(evidence, null, 2));
       }
-      await expect(page.getByRole('button', { name: 'Xuất nhu cầu theo NCC' })).toBeEnabled();
+      await expect(page.getByRole('button', { name: 'Xuất Excel theo nhóm NCC' })).toBeEnabled();
       await expect(find).toHaveValue('gao');
       await date.fill('16/11/2026');
       await date.press('Enter');
       await page.getByRole('button', { name: 'T4 (18/11)', exact: true }).click();
-      await expect(page.getByRole('button', { name: 'Xuất nhu cầu theo NCC' })).toBeEnabled();
+      await expect(page.getByRole('button', { name: 'Xuất Excel theo nhóm NCC' })).toBeEnabled();
     }
     await page.reload();
     await expect(page.getByRole('button', { name: 'T4 (18/11)', exact: true })).toHaveAttribute('aria-pressed', 'true');
@@ -596,9 +614,12 @@ test('BROWSER_FIXTURE: preparation scope at desktop/tablet and verified native b
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: /Khách hàng: Chọn khách hàng/ })).toBeFocused();
   await expect(page.getByRole('searchbox', { name: 'Tìm nguyên liệu chuẩn bị' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Xuất nhu cầu theo NCC' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Xuất Excel theo nhóm NCC' })).toBeDisabled();
   await expect(page.getByText('Chọn ít nhất một lô để xem nguyên liệu cần chuẩn bị.')).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('BROWSER_FIXTURE-preparation-zero.png') });
+  await page.reload();
+  await expect(page.getByText('Chọn ít nhất một lô để xem nguyên liệu cần chuẩn bị.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Xuất Excel theo nhóm NCC' })).toBeDisabled();
   const firstBatch = preparation.batches[0];
   const firstAllocation = preparation.aggregatedLines[0].allocations[0];
   preparation = { ...preparation,
@@ -610,6 +631,10 @@ test('BROWSER_FIXTURE: preparation scope at desktop/tablet and verified native b
         { ...firstAllocation, batchId: 'batch-2', batchLineId: 'batch-line-2', dailyLineId: 'daily-line-2', requiredQuantity: 3, remainingQuantity: 3 },
         { ...firstAllocation, batchId: 'batch-4', batchLineId: 'batch-line-4', dailyLineId: 'daily-line-4', customerId: 'customer-3', customerName: 'Khách đã xuất', issuedQuantity: 5, remainingQuantity: 0, status: 'EXACT' }] }],
   };
+  const nextVisit = new URL(page.url());
+  nextVisit.searchParams.delete('lots');
+  nextVisit.searchParams.delete('lotScope');
+  await page.goto(nextVisit.href);
   for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768 }]) {
     await page.setViewportSize(viewport);
     await page.evaluate(() => {
@@ -633,12 +658,12 @@ test('BROWSER_FIXTURE: preparation scope at desktop/tablet and verified native b
     const filter = page.getByRole('searchbox', { name: 'Tìm khách hàng hoặc mã' });
     await filter.fill('không tồn tại');
     await expect(page.getByRole('checkbox')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Xuất nhu cầu theo NCC' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Xuất Excel theo nhóm NCC' })).toBeEnabled();
     await filter.fill('KH01');
     await first.uncheck();
     await expect(second).toBeChecked();
-    await expect(page.getByRole('button', { name: 'Xuất nhu cầu theo NCC' })).toBeEnabled();
-    await expect(page.getByRole('row', { name: /Gạo tẻ/ }).getByRole('cell', { name: '8', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Xuất Excel theo nhóm NCC' })).toBeEnabled();
+    await expect(page.getByRole('row', { name: /Gạo tẻ.*kg/ }).getByRole('cell', { name: '8', exact: true })).toBeVisible();
     await first.check();
     await filter.clear();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

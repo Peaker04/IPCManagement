@@ -201,7 +201,7 @@ public class InventoryReceiptServiceTests
 
             CREATE TABLE auditlogs (
                 auditId BLOB PRIMARY KEY,
-                changedAt TEXT,
+                changedAt TEXT, mrxSupplierGroupChangedAt TEXT NULL,
                 changedBy BLOB,
                 businessArea TEXT,
                 entityName TEXT,

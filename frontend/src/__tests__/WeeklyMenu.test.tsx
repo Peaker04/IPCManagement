@@ -550,6 +550,8 @@ describe('Weekly Menu Feature (FR-MENU — 4 Views Zero AI-Slop Workbench)', () 
     await userEvent.click(await screen.findByRole('button', { name: 'Lưu & kiểm tra định lượng' }));
 
     expect(await screen.findByText('Món Canh bí đỏ chưa có định mức nguyên liệu.')).toBeInTheDocument();
+    expect(screen.getByText('Cần xử lý lỗi định lượng')).toHaveAttribute('role', 'status');
+    expect(screen.queryByText('Đã kiểm tra định lượng')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Bổ sung BOM' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('Bảng sửa nguồn MRX')).toBeInTheDocument();
     expect(screen.getAllByText('Canh bí đỏ').length).toBeGreaterThan(0);
@@ -560,6 +562,7 @@ describe('Weekly Menu Feature (FR-MENU — 4 Views Zero AI-Slop Workbench)', () 
     expect(screen.getByLabelText('Bảng sửa nguồn MRX')).toBeInTheDocument();
     expect(screen.queryByText('Tóm tắt định lượng và nguyên liệu')).not.toBeInTheDocument();
     expect(screen.queryByText('Món Canh bí đỏ chưa có định mức nguyên liệu.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Cần xử lý lỗi định lượng')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Lập lô đối soát' })).not.toBeInTheDocument();
     expect(mrxApi.commitQuantityImport).not.toHaveBeenCalled();
     expect(defaultQuery).not.toHaveBeenCalled();
@@ -618,6 +621,7 @@ describe('Weekly Menu Feature (FR-MENU — 4 Views Zero AI-Slop Workbench)', () 
 
     renderWeeklyMenu('/weekly-menu?view=mrx-batch&weekStartDate=2026-10-19');
     await userEvent.click(await screen.findByRole('button', { name: 'Lưu & kiểm tra định lượng' }));
+    expect(await screen.findByText('Đã kiểm tra định lượng')).toHaveAttribute('role', 'status');
     await userEvent.click(await screen.findByRole('button', { name: 'Lập lô đối soát' }));
     expect(mrxApi.commitQuantityImport).toHaveBeenCalledTimes(1);
     expect(createBatch).not.toHaveBeenCalled();

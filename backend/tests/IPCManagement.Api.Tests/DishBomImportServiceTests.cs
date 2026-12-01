@@ -41,10 +41,16 @@ public class DishBomImportServiceTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task CommitAsync_Should_PersistRowsAndClearBothCatalogCaches(bool mrxExcel)
+    [InlineData(null, null, false, null)]
+    [InlineData("5E-4", "2.5E-2", false, null)]
+    [InlineData("0,0005", "0,025", true, null)]
+    [InlineData("12,", "0,025", true, "Định lượng/suất")]
+    [InlineData("1,234.56", "0,025", true, "Định lượng/suất")]
+    [InlineData("0,0005", "12,", true, "Hao hụt (%)")]
+    public async Task PreviewAndCommit_Should_ValidateQuantitiesAndPersistValidRows(
+        string? excelQuantity, string? excelWaste, bool excelText, string? invalidField)
     {
+        var mrxExcel = excelQuantity is not null;
         var options = new DbContextOptionsBuilder<IpcManagementContext>()
             .UseInMemoryDatabase($"dish-bom-import-{Guid.NewGuid():N}")
             .ConfigureWarnings(warnings => warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning))
@@ -86,12 +92,22 @@ public class DishBomImportServiceTests
             """;
 
         var request = new BomImportCommitRequestDto { PriceTier = 25000m, MrxShared = mrxExcel };
-        var bytes = mrxExcel ? BuildWorkbookWithScientificNotation() : Encoding.UTF8.GetBytes(csv);
+        var bytes = mrxExcel
+            ? BuildWorkbookWithQuantities(excelQuantity!, excelWaste!, excelText)
+            : Encoding.UTF8.GetBytes(csv);
         var preview = await service.PreviewAsync(new MemoryStream(bytes), request);
+        var previewRow = Assert.Single(preview.Rows);
+        if (invalidField is not null)
+        {
+            preview.CanCommit.Should().BeFalse();
+            previewRow.Errors.Should().ContainSingle(error => error.StartsWith(invalidField));
+            context.Dishboms.Should().BeEmpty();
+            return;
+        }
+
         preview.CanCommit.Should().BeTrue(string.Join("; ", preview.Rows.SelectMany(row => row.Errors)));
         var expectedQuantity = mrxExcel ? 0.0005m : 0.12m;
         var expectedWaste = mrxExcel ? 0.025m : 5m;
-        var previewRow = Assert.Single(preview.Rows);
         previewRow.GrossQtyPerServing.Should().Be(expectedQuantity);
         previewRow.WasteRatePercent.Should().Be(expectedWaste);
         request.PreviewFingerprint = preview.PreviewFingerprint;
@@ -109,7 +125,7 @@ public class DishBomImportServiceTests
         cache.TryGetValue("DishCatalog:all", out _).Should().BeFalse();
     }
 
-    private static byte[] BuildWorkbookWithScientificNotation()
+    private static byte[] BuildWorkbookWithQuantities(string quantity, string waste, bool asText)
     {
         var effectiveFrom = new DateOnly(2026, 7, 1);
         var bytes = BomTemplateWorkbookBuilder.Build(25000, "Dùng chung", effectiveFrom,
@@ -121,8 +137,13 @@ public class DishBomImportServiceTests
         {
             var sheet = document.WorkbookPart!.WorksheetParts.Single(part => part.Uri.OriginalString == "/xl/worksheets/sheet1.xml");
             var cells = sheet.Worksheet.Descendants<Cell>().ToDictionary(cell => cell.CellReference!.Value!);
-            cells["D5"].CellValue = new CellValue("5E-4");
-            cells["E5"].CellValue = new CellValue("2.5E-2");
+            cells["D5"].CellValue = new CellValue(quantity);
+            cells["E5"].CellValue = new CellValue(waste);
+            if (asText)
+            {
+                cells["D5"].DataType = CellValues.String;
+                cells["E5"].DataType = CellValues.String;
+            }
         }
         return output.ToArray();
     }
@@ -272,6 +293,9 @@ public class DishBomImportServiceTests
     }
 
     [Theory]
+    [InlineData("Cá nục bông 6-8 [Mã: ING-SLASH]", "Cá nục bông 6-8", true, "", "ING-SLASH")]
+    [InlineData("Cá nục bông 6-8 [Mã: ING-SLASH]", "Cá nục bông 6-8", true, "ING-DASH", "ING-SLASH")]
+    [InlineData("Cá nục bông 6-8 [Mã: ING-MISSING]", "Cá nục bông 6-8", true, "", null)]
     [InlineData("Cá nục bông 6-8", "Cá nục bông 6/8", true, "", "ING-DASH")]
     [InlineData("Cá nục bông 6/8", "Cá nục bông 6/8", true, "", "ING-SLASH")]
     [InlineData("Cá nục bông 6_8", "Cá nục bông 6/8", true, "", null)]
@@ -326,7 +350,10 @@ public class DishBomImportServiceTests
         row.Warnings.Should().NotContain(warning => warning.StartsWith("Nguyên liệu mới sẽ được tạo"));
         if (expectedCode is null)
         {
-            row.Errors.Should().Contain(error => error.Contains("hãy nhập mã nguyên liệu"));
+            if (enteredName.Contains("[Mã: ", StringComparison.Ordinal))
+                row.Errors.Should().Contain(error => error.Contains("Mã nguyên liệu không tồn tại"));
+            else
+                row.Errors.Should().Contain(error => error.Contains("hãy nhập mã nguyên liệu"));
             return;
         }
 

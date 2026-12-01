@@ -305,7 +305,7 @@ public sealed class Phase30InactiveReconciliationOwnerTests
         ("CorrelationId", value.CorrelationId is null ? NullValue : Scalar(value.CorrelationId)), ("EntityId", GuidValue(value.EntityId)),
         ("EntityName", Scalar(value.EntityName)), ("FieldName", value.FieldName is null ? NullValue : Scalar(value.FieldName)),
         ("NewValue", value.NewValue is null ? NullValue : Scalar(value.NewValue)), ("OldValue", value.OldValue is null ? NullValue : Scalar(value.OldValue)),
-        ("Reason", value.Reason is null ? NullValue : Scalar(value.Reason)));
+        ("Reason", value.Reason is null ? NullValue : Scalar(value.Reason)), ("MrxSupplierGroupChangedAt", NullValue));
 
     private static RowChange Existing(string table, string keyProperty, string id, params (string Property, string Value)[] values) =>
         new(table, $"{keyProperty}=guid:{id}", false, values.ToDictionary(value => value.Property, value => value.Value, StringComparer.Ordinal), NoGenerated);
@@ -415,6 +415,7 @@ public sealed class Phase30InactiveReconciliationOwnerTests
                 ("CorrelationId", NullValue),
                 ("EntityId", NullValue),
                 ("EntityName", Scalar("SystemOperationMode")),
+                ("MrxSupplierGroupChangedAt", NullValue),
                 ("FieldName", Scalar("Mode")),
                 ("NewValue", Scalar(SystemOperationEligibility.MaterialReconciliation)),
                 ("OldValue", Scalar(SystemOperationEligibility.Default)),
@@ -1038,7 +1039,7 @@ public sealed class Phase30InactiveReconciliationOwnerTests
         }
 
         // PreparationGroupCode, ServiceShiftNames and the supplemental/allocation tables participate in full reconstruction; no cells are excluded.
-        private const string ExpectedScalarSchemaHash = "2456D4661D83C6FEE68BDEBE0D218BD05FFDA46F4945C8F5720099CD44BCB343";
+        private const string ExpectedScalarSchemaHash = "B6253E65CC1CA77F18B83A0B92AB76269088B4A38395FA837E8DDA7F7F70D61D";
 
         private sealed record EntityMapping(IEntityType Entity, string Table, StoreObjectIdentifier Store);
 

@@ -370,17 +370,19 @@ test.describe('@G5-Async Asynchronous, Offline Resilience & Session Expiry', () 
     const preparationResponse = thukhoPage.waitForResponse((r) => r.url().includes('/api/reconciliation/preparation?') && r.request().method() === 'GET');
     await thukhoPage.goto(`/warehouse?view=mrx-preparation&date=${scope.weekStartDate}&range=day`);
     const prepared = (await (await preparationResponse).json()).data as MrxPreparation;
-    await expect(thukhoPage.getByRole('button', { name: 'Xuất nhu cầu theo NCC', exact: true })).toBeEnabled();
+    await expect(thukhoPage.getByRole('button', { name: 'Xuất Excel theo nhóm NCC', exact: true })).toBeEnabled();
     await expect(thukhoPage.getByRole('button', { name: /^Xác nhận xuất phối hợp/ })).toHaveCount(0);
     const preparedMembers = prepared.batches.filter((b) => batchIds.includes(b.batchId));
     expect(preparedMembers).toHaveLength(2);
-    await captureStationUI(thukhoPage, 'preparation', 1280, 720, thukhoPage.getByRole('button', { name: 'Xuất nhu cầu theo NCC', exact: true }));
+    await captureStationUI(thukhoPage, 'preparation', 1280, 720, thukhoPage.getByRole('button', { name: 'Xuất Excel theo nhóm NCC', exact: true }));
     const workbookDownload = thukhoPage.waitForEvent('download');
-    await thukhoPage.getByRole('button', { name: 'Xuất nhu cầu theo NCC', exact: true }).click();
+    await thukhoPage.getByRole('button', { name: 'Xuất Excel theo nhóm NCC', exact: true }).click();
     const preparationFile = path.join(process.env.MRX_E2E_ARTIFACT_DIRECTORY!, 'coordinated-preparation.xlsx');
     await (await workbookDownload).saveAs(preparationFile);
     const summaryRows = parseCookingFile(preparationFile, 'xlsx', 1);
-    expect(summaryRows[3]).toEqual(['Nguyên liệu', 'ĐVT', 'Tổng nhu cầu']);
+    expect(summaryRows[3].slice(0, 3)).toEqual(['Mã nguyên liệu', 'Nguyên liệu', 'ĐVT']);
+    expect(summaryRows[3].at(-1)).toBe('Tổng nhu cầu');
+    expect(summaryRows[3].slice(3, -1).sort()).toEqual(preparedMembers.map(member => `${member.customerCode} · ${member.customerName}`).sort());
     expect(() => parseCookingFile(preparationFile, 'xlsx', 2)).toThrow('Missing worksheet');
     const legacyQuery = new URLSearchParams({ serviceDate: scope.weekStartDate, includeMenus: 'true', isSupplemental: 'false' });
     batchIds.forEach(id => legacyQuery.append('batchIds', id));
@@ -463,7 +465,7 @@ test.describe('@G5-Async Asynchronous, Offline Resilience & Session Expiry', () 
     expect(conflict.body.message).toMatch(/phiên bản|thay đổi|cập nhật/i);
     expect(rejectedBaseline()).toEqual(afterCompetingWrite);
     await thukhoPage.reload();
-    await expect(thukhoPage.getByRole('button', { name: 'Xuất nhu cầu theo NCC', exact: true })).toBeEnabled();
+    await expect(thukhoPage.getByRole('button', { name: 'Xuất Excel theo nhóm NCC', exact: true })).toBeEnabled();
     fs.writeFileSync(path.join(process.env.MRX_E2E_ARTIFACT_DIRECTORY!, 'coordinated-stale-member-rollback.json'), JSON.stringify({batchIds, staleLastMember:staleMember.batchId,preparedVersion:staleMember.batchVersion,actualVersion,status:409,baselineAfterCompetingWrite:true,noDurableEffects:true,members:afterCompetingWrite.members},null,2));
     let command: CreateCoordinatedPreparationIssueRequest | undefined;
     let committed: CoordinatedPreparationIssueResult | undefined;
@@ -523,7 +525,7 @@ test.describe('@G5-Async Asynchronous, Offline Resilience & Session Expiry', () 
     }
     await thukhoPage.reload();
     await expect(thukhoPage.getByRole('button', { name: /^Xác nhận xuất phối hợp/ })).toHaveCount(0);
-    await expect(thukhoPage.getByRole('button', { name: 'Xuất nhu cầu theo NCC', exact: true })).toBeEnabled();
+    await expect(thukhoPage.getByRole('button', { name: 'Xuất Excel theo nhóm NCC', exact: true })).toBeEnabled();
     for (const id of batchIds) {
       await thukhoPage.goto(`/warehouse?view=mrx-daily&batchId=${id}&date=${scope.weekStartDate}`);
       await expect(thukhoPage.getByRole('button', { name: /^Lịch sử phiếu \(\s*1\s*\)$/ })).toBeVisible();

@@ -3,7 +3,7 @@ import { Popover } from '@base-ui/react/popover';
 import { ChevronDown } from 'lucide-react';
 import { Button } from '../../../components/ui/button';
 import { Checkbox } from '../../../components/ui/checkbox';
-import { Input } from '../../../components/ui/input';
+import { SearchInput } from '../../../components/ui/input';
 import { Badge } from '../../../components/ui/badge';
 import { Num } from '../../../components/ui/num';
 import { normalizeSearchText } from '../../../utils/search';
@@ -37,7 +37,7 @@ export function MrxPrepCustomerSelector({ batches, selectedBatchIds, scopeLocked
         <Popover.Popup initialFocus={searchRef} className="w-96 max-w-[calc(100vw-2rem)] rounded border border-slate-200 bg-white text-slate-900">
           <div className="p-3 border-b border-slate-200 space-y-2">
             <Popover.Title className="text-sm font-semibold">Chọn khách hàng / lô chuẩn bị</Popover.Title>
-            <Input ref={searchRef} type="search" aria-label="Tìm khách hàng hoặc mã" placeholder="Tìm tên hoặc mã khách hàng…" value={search} onChange={event => setSearch(event.target.value)} />
+            <SearchInput ref={searchRef} type="search" aria-label="Tìm khách hàng hoặc mã" placeholder="Tìm tên hoặc mã khách hàng…" value={search} onValueChange={setSearch} />
           </div>
           <fieldset className="max-h-72 overflow-y-auto p-2">
             <legend className="sr-only">Các lô trong phạm vi chuẩn bị</legend>

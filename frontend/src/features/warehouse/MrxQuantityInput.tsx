@@ -12,7 +12,7 @@ export function MrxQuantityInput({ value, onChange, label, disabled }: {
   const text = edit.canonical === value ? edit.text : formatMrxQuantityText(value);
   const invalid = text !== '' && parseMrxQuantityText(text) === null;
   return <>
-    <Input type="text" inputMode="decimal" aria-label={label} value={text} disabled={disabled}
+    <Input type="text" inputMode="decimal" aria-label={label} value={text} disabled={disabled} data-slot="mrx-quantity-input"
       aria-invalid={invalid || undefined} aria-describedby={invalid ? id : undefined}
       onChange={event => {
         const next = event.target.value;

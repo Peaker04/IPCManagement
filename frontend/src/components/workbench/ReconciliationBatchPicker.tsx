@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { mrxApi, type MrxBatchPage, type MrxBatchSummary } from '../../api/mrxApi';
 import { Modal } from '../../components/ui/modal';
 import { Button } from '../../components/ui/button';
-import { Input } from '../../components/ui/input';
+import { SearchInput } from '../ui/input';
 import { VietnameseDateInput } from '../ui/vietnamese-date-input';
 import { InlineBanner } from '../../components/ui/inline-banner';
 import { IdentifierText } from '../../components/ui/identifier-text';
@@ -61,10 +61,10 @@ export function ReconciliationBatchPicker({ customerId, month, selectedBatchId, 
     description={month ? `Tuần bắt đầu trong tháng ${month.slice(5)}/${month.slice(0, 4)}` : undefined}
     bodyClassName="p-0 flex flex-col min-h-0 overflow-hidden">
     {!month && <form className="flex shrink-0 flex-wrap items-end gap-2 border-b border-slate-200 px-4 py-2" onSubmit={event => { event.preventDefault(); applyFilters(); }}>
-      <label className="w-28 text-xs text-slate-700">Mã khách hàng<Input placeholder="VD: ANV" value={draft.customerCode} onChange={event => setDraft(value => ({ ...value, customerCode: event.target.value }))} /></label>
+      <label className="w-28 text-xs text-slate-700">Mã khách hàng<SearchInput placeholder="VD: ANV" value={draft.customerCode} onValueChange={customerCode => setDraft(value => ({ ...value, customerCode }))} /></label>
       <div className="text-xs text-slate-700"><span className="block">Tuần từ</span><VietnameseDateInput aria-label="Tuần từ" value={draft.weekFrom} onChange={weekFrom => setDraft(value => ({ ...value, weekFrom }))} /></div>
       <div className="text-xs text-slate-700"><span className="block">Tuần đến</span><VietnameseDateInput aria-label="Tuần đến" value={draft.weekTo} onChange={weekTo => setDraft(value => ({ ...value, weekTo }))} /></div>
-      <label className="min-w-32 flex-1 text-xs text-slate-700">Mã lô đối soát<Input placeholder="Dán mã đầy đủ" value={draft.batchId} onChange={event => setDraft(value => ({ ...value, batchId: event.target.value }))} /></label>
+      <label className="min-w-32 flex-1 text-xs text-slate-700">Mã lô đối soát<SearchInput placeholder="Dán mã đầy đủ" value={draft.batchId} onValueChange={batchId => setDraft(value => ({ ...value, batchId }))} /></label>
       <Button type="submit">Tìm lô</Button>
       {filterError && <p role="alert" className="basis-full text-xs text-red-700">{filterError}</p>}
     </form>}

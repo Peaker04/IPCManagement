@@ -160,7 +160,7 @@ export function Modal({
       role={isDiscardConfirmOpen ? undefined : role}
       aria-modal={isDiscardConfirmOpen ? undefined : true}
       aria-labelledby={`${dirtyKey}-title`}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs animate-in fade-in duration-150"
+      className="ui-modal-enter fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs"
       onClick={(e) => {
         if (e.target === e.currentTarget) handleSafeClose();
       }}
@@ -169,7 +169,7 @@ export function Modal({
         ref={modalRef}
         className={twMerge(
           clsx(
-            'relative w-full rounded-lg border border-slate-200 bg-white shadow-xl flex flex-col max-h-[90dvh] overflow-hidden',
+            'ui-popup-enter relative w-full rounded-lg border border-slate-200 bg-white shadow-xl flex flex-col max-h-[90dvh] overflow-hidden',
             maxWidth,
             className
           )

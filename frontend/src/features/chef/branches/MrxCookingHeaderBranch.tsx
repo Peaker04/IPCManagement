@@ -48,7 +48,7 @@ export function MrxCookingHeaderBranch({
       className="mrx-scope-header"
       title="Phiếu nấu theo lô"
       breadcrumb="Đối soát MRX · Bếp trưởng"
-      actions={actions ? <WorkspaceHeader.Actions>{actions}</WorkspaceHeader.Actions> : undefined}
+      actions={actions ? <WorkspaceHeader.Actions className="mrx-header-action-strip">{actions}</WorkspaceHeader.Actions> : undefined}
       contextSelectors={
         <>
           <div className="mrx-batch-group flex flex-wrap items-center gap-2 min-w-0">

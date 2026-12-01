@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useMemo, useId } from 'react';
 import { ChevronDown, Check, X } from 'lucide-react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
+import { useSearchComposition } from '../../hooks/useSearchComposition';
 
 export interface ComboboxOption {
   value: string;
@@ -46,7 +47,6 @@ export function SearchableCombobox({
   const [searchTerm, setSearchTerm] = useState('');
   const [activeValue, setActiveValue] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
 
   // Close on outside click
   useEffect(() => {
@@ -63,6 +63,11 @@ export function SearchableCombobox({
     () => options.find((opt) => opt.value === value),
     [options, value]
   );
+  const { inputRef, inputProps, isComposingKey } = useSearchComposition(isOpen ? searchTerm : selectedOption?.label ?? '', next => {
+    setSearchTerm(next);
+    onSearchChange?.(next);
+    setIsOpen(true);
+  });
 
   // Efficient filtered options limited to maxVisibleOptions (performance NFR)
   const filteredOptions = useMemo(() => {
@@ -97,7 +102,11 @@ export function SearchableCombobox({
     setActiveValue(null);
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (isComposingKey(e)) {
+      e.stopPropagation();
+      return;
+    }
     if (e.key === 'Escape' && isOpen) {
       e.preventDefault();
       setIsOpen(false);
@@ -138,12 +147,7 @@ export function SearchableCombobox({
           aria-disabled={disabled}
           disabled={disabled}
           placeholder={selectedOption ? selectedOption.label : placeholder}
-          value={isOpen ? searchTerm : selectedOption ? selectedOption.label : ''}
-          onChange={(e) => {
-            setSearchTerm(e.target.value);
-            onSearchChange?.(e.target.value);
-            if (!isOpen) setIsOpen(true);
-          }}
+          {...inputProps}
           onFocus={() => {
             setIsOpen(true);
           }}

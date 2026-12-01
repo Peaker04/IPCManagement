@@ -113,7 +113,7 @@ public sealed class CustomWebApplicationFactory : WebApplicationFactory<Program>
             CREATE TABLE reconciliationbatches (
                 batchId BLOB PRIMARY KEY, status TEXT NOT NULL);
             CREATE TABLE auditlogs (
-                auditId BLOB PRIMARY KEY, changedAt TEXT NOT NULL, changedBy BLOB NOT NULL,
+                auditId BLOB PRIMARY KEY, changedAt TEXT NOT NULL, mrxSupplierGroupChangedAt TEXT NULL, changedBy BLOB NOT NULL,
                 businessArea TEXT NOT NULL, entityName TEXT NOT NULL, entityId BLOB NULL,
                 fieldName TEXT NULL, oldValue TEXT NULL, newValue TEXT NULL, reason TEXT NULL,
                 correlationId TEXT NULL);

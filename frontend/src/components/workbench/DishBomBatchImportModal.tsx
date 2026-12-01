@@ -332,7 +332,7 @@ export function DishBomBatchImportModal({
             </Button>
           </div>}
           {mrxShared && !isCurrentMrxScope && catalogInspectionDate && <p>
-            Ngày xét BOM của mẫu · {catalogInspectionDate.split('-').reverse().join('/')}
+            Ngày hiệu lực của mẫu · {catalogInspectionDate.split('-').reverse().join('/')}
           </p>}
           <div>
             <label htmlFor="bom-excel-file" className="block font-semibold text-slate-700 mb-1">
@@ -350,7 +350,7 @@ export function DishBomBatchImportModal({
             />
           </div>
           {!(mrxShared && isCurrentMrxScope) && <div className="space-y-1">
-            <label htmlFor="bom-template-effective-date" className="block font-semibold text-slate-700">{mrxShared ? 'Ngày áp dụng bản chỉnh sửa' : 'Ngày xét BOM toàn danh mục'}</label>
+            <label htmlFor="bom-template-effective-date" className="block font-semibold text-slate-700">{mrxShared ? 'Ngày áp dụng bản chỉnh sửa' : 'Ngày hiệu lực toàn danh mục'}</label>
             <VietnameseDateInput id="bom-template-effective-date" value={effectiveDate} disabled={isCommitting}
               onChange={value => { setEffectiveDate(value); setDateError(null); if (mrxShared) invalidatePreview(); }} onValidationChange={setDateError} error={Boolean(dateError)} />
             {mrxShared ? <p>Chọn ngày hiệu lực mới khi chỉnh công thức đã xuất bản.</p> : <p>Áp dụng khi tải file danh mục. File thiếu BOM của tuần MRX dùng ngày phục vụ của tuần đang xem.</p>}

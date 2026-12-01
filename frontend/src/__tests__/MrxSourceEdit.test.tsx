@@ -285,6 +285,31 @@ describe('MRX direct source edit', () => {
     });
   });
 
+  it('drops denied source rows from the editor and warm cache until a retry succeeds', async () => {
+    const cacheKey = 'mrx_edit_scope_customer-1_2026-06-15_menu-v1:';
+    const renderSource = () => renderHook(() => useMrxSourceEdit({
+      customerId: 'customer-1', weekStartDate: '2026-06-15', sourceVersionKey: 'menu-v1:',
+    }));
+    const forbidden = new ApiError(403, 'Không có quyền xem nguồn tuần.');
+    serverStateCache.set(cacheKey, scope);
+    vi.mocked(mrxApi.getEditScope).mockRejectedValueOnce(forbidden).mockRejectedValueOnce(forbidden);
+    const first = renderSource();
+    expect(first.result.current.editScope).toEqual(scope);
+    await waitFor(() => expect(first.result.current.error?.message).toBe(forbidden.message));
+    expect(first.result.current.editScope).toBeNull();
+    expect(first.result.current.draft).toEqual({});
+    expect(serverStateCache.get(cacheKey)).toBeNull();
+    expect(sessionStorage.getItem(`ipc_l2_cache:${cacheKey}`)).toBeNull();
+    first.unmount();
+
+    const reopened = renderSource();
+    expect(reopened.result.current.editScope).toBeNull();
+    await waitFor(() => expect(reopened.result.current.error?.message).toBe(forbidden.message));
+    await act(async () => { expect(await reopened.result.current.reload()).toBe(true); });
+    expect(reopened.result.current.editScope).toEqual(scope);
+    expect(reopened.result.current.error).toBeNull();
+  });
+
   it.each(['success', 'error'] as const)('revalidates cached pre-batch scope before allowing commands (%s)', async outcome => {
     vi.mocked(mrxApi.getEditScope).mockRestore();
     vi.mocked(adminApi.getDishes).mockRestore();

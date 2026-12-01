@@ -35,8 +35,10 @@ public sealed class ReconciliationPreparationController(
     [ProducesResponseType(typeof(ApiResponse<ReconciliationPreparationWorkbookDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetWorkbookPreview(
         [FromQuery] ReconciliationPreparationWorkbookQuery query,
+        [FromQuery] string? layout,
         CancellationToken token)
     {
+        query.Layout = layout;
         var result = await service.GetWorkbookAsync(query, token);
         return Ok(ApiResponse<ReconciliationPreparationWorkbookDto>.SuccessResult(result));
     }
@@ -51,15 +53,14 @@ public sealed class ReconciliationPreparationController(
         CancellationToken token)
     {
         query.Layout = layout;
-        if (layout is not null && !query.SupplierDemand)
-            return BadRequest(ApiResponse.FailResult("Bố cục file chuẩn bị không hợp lệ."));
-        if (query.SupplierDemand && query.BatchIds is not { Count: > 0 })
-            return BadRequest(ApiResponse.FailResult("Chọn ít nhất một lô để xuất nhu cầu nguyên liệu."));
-        if (query.SupplierDemand && query.IsSupplemental == true)
-            return BadRequest(ApiResponse.FailResult("File nhu cầu theo NCC dùng định lượng đã chốt của các lô đã chọn."));
         var bytes = await service.ExportWorkbookXlsxAsync(query, token);
         var dateStr = (query.ServiceDate ?? query.WeekStartDate)!.Value.ToString("yyyyMMdd");
-        var name = query.SupplierDemand ? "nhu-cau-theo-ncc" : "bang-chuan-bi-nguyen-lieu";
+        var name = query.Layout switch
+        {
+            ReconciliationPreparationWorkbookQuery.SupplierGroupDemandLayout => "nhu-cau-theo-nhom-ncc",
+            "supplier-demand" => "nhu-cau-theo-ncc",
+            _ => "bang-chuan-bi-nguyen-lieu"
+        };
         return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"{name}-{dateStr}.xlsx");
     }
 

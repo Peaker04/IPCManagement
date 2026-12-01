@@ -1,4 +1,5 @@
 using IPCManagement.Api.Data;
+using IPCManagement.Api.Shared.Contracts;
 using IPCManagement.Api.Features.Reports.Contracts;
 using IPCManagement.Api.Helpers;
 using IPCManagement.Api.Models.Entities;
@@ -28,6 +29,7 @@ internal sealed class AuditChangeQueryReader
     {
         var changes = _context.Auditlogs
             .AsNoTracking()
+            .Where(item => item.BusinessArea != MrxSupplierGroups.AuditBusinessArea)
             .Include(item => item.ChangedByNavigation)
             .AsQueryable();
 

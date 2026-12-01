@@ -473,7 +473,7 @@ public partial class WorkflowGenerationTests
                     IsOperationalActive INTEGER NOT NULL DEFAULT 0,
                     OperationalSingletonKey INTEGER NULL
                 );
-                CREATE TABLE ingredients (preparationGroupCode TEXT NOT NULL DEFAULT 'UNCLASSIFIED',
+                CREATE TABLE ingredients (mrxSupplierGroupCode TEXT NULL,preparationGroupCode TEXT NOT NULL DEFAULT 'UNCLASSIFIED',
                     ingredientId BLOB PRIMARY KEY,
                     ingredientCode TEXT NOT NULL,
                     ingredientName TEXT NOT NULL,
@@ -919,7 +919,7 @@ public partial class WorkflowGenerationTests
                 );
                 CREATE TABLE auditlogs (
                     auditId BLOB PRIMARY KEY,
-                    changedAt TEXT NOT NULL,
+                    changedAt TEXT NOT NULL, mrxSupplierGroupChangedAt TEXT NULL,
                     changedBy BLOB NOT NULL,
                     businessArea TEXT NOT NULL,
                     entityName TEXT NOT NULL,

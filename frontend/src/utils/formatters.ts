@@ -1,4 +1,5 @@
-import { MRX_STATUS_LABELS } from '../constants/mrxConstants';
+import { getMrxShiftLabel, MRX_DISPOSITION_CATEGORY_LABELS, MRX_STATUS_LABELS } from '../constants/mrxConstants';
+import { isIsoDate, toVietnameseDate } from './dates';
 
 export function formatNumber(
   value: number | string | null | undefined,
@@ -104,6 +105,8 @@ export function formatAuditArea(area?: string | null): string {
       return 'Kho';
     case 'planning':
       return 'Kế hoạch';
+    case 'lifecycle':
+      return 'Quy trình';
     default:
       return area;
   }
@@ -121,11 +124,19 @@ export function formatAuditEntity(entity?: string | null): string {
     case 'DishBom': return 'Định mức món ăn';
     case 'Menu': return 'Thực đơn';
     case 'MenuItem': return 'Món trong thực đơn';
+    case 'ReconciliationBatchLine': return 'Dòng đối soát tuần';
+    case 'ReconciliationBatchDailyLine': return 'Dòng đối soát ngày';
+    case 'ReconciliationBatchContributor': return 'Nguồn định lượng';
+    case 'ReconciliationActual': return 'Số liệu thực tế';
+    case 'ReconciliationActualRevision': return 'Phiên bản số liệu thực tế';
+    case 'ReconciliationSourceDelta': return 'Chênh lệch nguồn';
+    case 'ReconciliationDisposition':
     case 'ReconciliationDailyDisposition': return 'Xử lý chênh lệch';
     case 'ReconciliationSourceRevision': return 'Phiên bản nguồn đối soát';
     case 'InventoryIssueLine': return 'Dòng xuất kho';
     case 'InventoryReturn': return 'Phiếu hoàn trả kho';
     case 'InventoryReturnLine': return 'Dòng hoàn trả kho';
+    case 'StockMovement': return 'Giao dịch kho';
     case 'MealQuantityPlan':
       return 'Kế hoạch suất ăn';
     case 'MenuSchedule':
@@ -147,15 +158,24 @@ export function formatAuditField(field?: string | null): string {
     case 'SavoryServings': return 'Số suất mặn';
     case 'DishId': return 'Món ăn';
     case 'Commit': return 'Xác nhận nguồn số suất';
-    case 'IssuedQty': return 'Số lượng thực xuất';
+    case 'IssuedQty':
+    case 'IssuedQuantity': return 'Số lượng thực xuất';
     case 'ReceivedAt': return 'Xác nhận nhận hàng';
+    case 'KitchenReceived': return 'Bếp xác nhận nhận hàng';
+    case 'KitchenReceiptDiscrepancy': return 'Chênh lệch khi bếp nhận hàng';
+    case 'StorekeeperReceived': return 'Kho xác nhận nhận hàng';
+    case 'StorekeeperReceiptDiscrepancy': return 'Chênh lệch khi kho nhận hàng';
+    case 'WasteQuantity': return 'Số lượng hao hụt';
     case 'Category': return 'Phân loại giải trình';
     case 'Validity': return 'Hiệu lực giải trình';
     case 'SourceVersion': return 'Phiên bản nguồn';
     case 'MenuAndServings': return 'Thực đơn & số suất';
+    case 'Transition': return 'Thao tác';
     case 'QuantityAndWaste': return 'Định lượng & hao hụt';
     case 'QuickCompleteServings':
       return 'Chốt số suất ca';
+    case 'QuickForecastServings':
+      return 'Dự kiến số suất ca';
     case 'Status':
       return 'Trạng thái';
     case 'Quantity':
@@ -167,14 +187,44 @@ export function formatAuditField(field?: string | null): string {
   }
 }
 
+const AUDIT_EVENT_LABELS: Readonly<Record<string, string>> = {
+  ISSUED: 'Đã xuất kho',
+  SUPPLEMENTAL_ISSUED: 'Đã xuất bổ sung',
+  APPROVED_FOR_EXECUTION: 'Đã duyệt, chờ thực hiện',
+  EXECUTED: 'Đã thực hiện',
+  APPLIED: 'Đã áp dụng',
+  PENDING_REVIEW: 'Chờ duyệt',
+  REJECTED: 'Từ chối',
+  PUBLISHED: 'Đã phát hành',
+};
+
 export function formatAuditValue(field?: string | null, value?: string | null): string {
   if (!value) return '—';
   if (field === 'Commit') return 'Đã xác nhận dữ liệu nguồn';
-  if (field === 'Status') return MRX_STATUS_LABELS[value] ?? value;
+  if (field === 'Status' || field === 'Transition') return AUDIT_EVENT_LABELS[value] ?? MRX_STATUS_LABELS[value] ?? 'Trạng thái chưa nhận diện';
+  if (field === 'Validity') {
+    if (value === 'INVALIDATED') return 'Hết hiệu lực';
+    const disposition = /^([^|]+)\|([\s\S]*)\|v(\d+)$/.exec(value);
+    if (disposition) {
+      const [, category, reason, version] = disposition;
+      return [MRX_DISPOSITION_CATEGORY_LABELS[category] ?? 'Chưa rõ loại giải trình', reason, `Phiên bản ${version}`].filter(Boolean).join(' · ');
+    }
+  }
+  if (field === 'QuickCompleteServings' || field === 'QuickForecastServings') {
+    const [date, shift, total, savory, vegetarian, extra] = value.split('|');
+    if (!isIsoDate(date) || !shift || !/^\d+$/.test(total ?? '') || extra !== undefined
+      || ((savory !== undefined || vegetarian !== undefined) && (!/^savory=\d+$/.test(savory ?? '') || !/^vegetarian=\d+$/.test(vegetarian ?? ''))))
+      return 'Chưa diễn giải được số suất ca';
+    const formatCount = (count: string) => new Intl.NumberFormat('vi-VN').format(Number(count));
+    const shiftName = getMrxShiftLabel(shift);
+    const label = shiftName === 'Cả ngày' ? shiftName : shiftName.startsWith('Chưa rõ') ? 'Chưa xác định ca' : `Ca ${shiftName.toLowerCase()}`;
+    const totalLabel = `${toVietnameseDate(date)} · ${label} · ${formatCount(total)} suất`;
+    return savory && vegetarian ? `${totalLabel} (${formatCount(savory.slice(7))} suất mặn, ${formatCount(vegetarian.slice(11))} suất chay)` : totalLabel;
+  }
   if (field === 'DishId' && /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(value)) return `Mã món ${value}`;
-  if (['FinalServings', 'VegetarianServings', 'SavoryServings', 'Servings'].includes(field ?? '') && /^\d+(?:\.\d+)?$/.test(value))
+  if (['FinalServings', 'VegetarianServings', 'SavoryServings', 'Servings'].includes(field ?? '') && /^[+-]?\d+(?:\.\d+)?$/.test(value))
     return `${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 6 }).format(Number(value))} suất`;
-  if (['IssuedQty', 'Quantity'].includes(field ?? '') && /^\d+(?:\.\d+)?$/.test(value))
+  if (['IssuedQty', 'IssuedQuantity', 'Quantity'].includes(field ?? '') && /^[+-]?\d+(?:\.\d+)?$/.test(value))
     return new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 6 }).format(Number(value));
   return value;
 }

@@ -525,17 +525,11 @@ public sealed class ReconciliationReportsService(
         return Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv.ToString())).ToArray();
     }
 
-    public async Task<MrxAuditTrailReportDto> GetAuditTrailAsync(
+    public Task<MrxAuditTrailReportDto> GetAuditTrailAsync(
         string? batchId, PagedRequestDto page, CancellationToken token = default)
     {
         EnsureReconciliationMode();
-        var parsedBatchId = string.IsNullOrWhiteSpace(batchId) ? null : ReconciliationBatchService.RequiredId(batchId);
-        var query = await MrxAuditSearch.ApplyAsync(context, await BuildAuditTrailQueryAsync(parsedBatchId, token), page.SearchKeyword, token);
-        var total = await query.CountAsync(token);
-        var logs = await query.OrderByDescending(a => a.ChangedAt)
-            .Skip((page.PageNumber - 1) * page.PageSize).Take(page.PageSize).ToListAsync(token);
-        var actorNames = await LoadAuditActorNamesAsync(logs, token);
-        return new MrxAuditTrailReportDto(MapAuditRows(logs, actorNames), total);
+        return new MrxAuditTrailReader(context, LoadUserNamesByIdsAsync).GetAuditTrailAsync(batchId, page, token);
     }
 
     public async IAsyncEnumerable<MrxAuditTrailRowDto> StreamAuditTrailExportAsync(
@@ -543,33 +537,10 @@ public sealed class ReconciliationReportsService(
         [EnumeratorCancellation] CancellationToken token = default)
     {
         EnsureReconciliationMode();
-        var parsedBatchId = string.IsNullOrWhiteSpace(batchId) ? null : ReconciliationBatchService.RequiredId(batchId);
-        await using var exportContext = MrxReportExportContext.Create(context);
-        var scoped = await new MrxAuditScopeQuery(exportContext).ApplyScopedAsync(exportContext.Auditlogs.AsNoTracking(), parsedBatchId, token);
-        var query = scoped
-            .OrderByDescending(audit => audit.ChangedAt)
-            .Select(audit => new
-            {
-                Audit = audit,
-                ActorName = exportContext.Users
-                    .Where(user => user.UserId == audit.ChangedBy)
-                    .Select(user => user.FullName ?? user.Username)
-                    .FirstOrDefault()
-            });
-
-        await foreach (var row in query.AsAsyncEnumerable().WithCancellation(token))
-        {
-            yield return MapAuditRow(row.Audit, row.ActorName);
-        }
+        var reader = new MrxAuditTrailReader(context, LoadUserNamesByIdsAsync);
+        await foreach (var row in reader.StreamAuditTrailExportAsync(batchId, token))
+            yield return row;
     }
-
-    private Task<IQueryable<AuditLog>> BuildAuditTrailQueryAsync(byte[]? batchId, CancellationToken token) =>
-        new MrxAuditScopeQuery(context).ApplyScopedAsync(context.Auditlogs.AsNoTracking(), batchId, token);
-
-    private Task<IReadOnlyDictionary<string, string>> LoadAuditActorNamesAsync(
-        IReadOnlyCollection<AuditLog> logs,
-        CancellationToken token) =>
-        LoadUserNamesByIdsAsync(logs.Select(log => log.ChangedBy).ToList(), token);
 
     private async Task<IReadOnlyDictionary<string, string>> LoadUserNamesByIdsAsync(
         IReadOnlyCollection<byte[]> userIds,
@@ -587,25 +558,6 @@ public sealed class ReconciliationReportsService(
             user => user.FullName ?? user.Username,
             StringComparer.Ordinal);
     }
-
-    private static IReadOnlyList<MrxAuditTrailRowDto> MapAuditRows(
-        IReadOnlyList<AuditLog> logs, IReadOnlyDictionary<string, string> actorNames) =>
-        logs.Select(audit => MapAuditRow(
-            audit,
-            actorNames.GetValueOrDefault(Convert.ToHexString(audit.ChangedBy)))).ToList();
-
-    private static MrxAuditTrailRowDto MapAuditRow(AuditLog audit, string? actorName) =>
-        new(
-            GuidHelper.ToGuidString(audit.AuditId),
-            audit.ChangedAt,
-            actorName ?? GuidHelper.ToGuidString(audit.ChangedBy),
-            audit.BusinessArea,
-            audit.EntityName,
-            audit.EntityId is null ? "—" : GuidHelper.ToGuidString(audit.EntityId),
-            audit.FieldName,
-            audit.OldValue,
-            audit.NewValue,
-            audit.Reason);
 
     private void EnsureReconciliationMode()
     {

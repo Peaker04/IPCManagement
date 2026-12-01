@@ -24,7 +24,7 @@ export function ReconciliationTransactionsBranch({ report, page, onPageChange, p
     {
       id: 'type',
       header: 'Loại giao dịch',
-      width: '14%',
+      width: '11%',
       minWidth: '130px',
       cell: (row) => (
         <Badge
@@ -38,39 +38,50 @@ export function ReconciliationTransactionsBranch({ report, page, onPageChange, p
     {
       id: 'doc',
       header: 'Mã chứng từ',
-      width: '16%',
-      minWidth: '200px',
-      cell: (row) => (
-        <DocumentCodeCell code={row.documentCode} onOpenDetail={setInspectedIssueId} />
-      ),
+      width: '19%',
+      minWidth: '205px',
+      cell: (row) => {
+        const isReturn = row.transactionType === 'PHYSICAL_RETURN';
+        const issueCode = isReturn ? row.sourceIssueCode : row.documentCode;
+        return <DocumentCodeCell code={row.documentCode}
+          onOpenDetail={issueCode ? () => setInspectedIssueId(issueCode) : undefined}
+          title={isReturn ? 'Xem phiếu xuất gốc' : undefined} />;
+      },
     },
     {
       id: 'date',
       header: 'Ngày',
-      width: '12%',
-      minWidth: '100px',
+      width: '9%',
+      minWidth: '90px',
       cell: (row) => <span className="font-mono text-xs">{toVietnameseDate(row.date)}</span>,
     },
     {
       id: 'ingredient',
       header: 'Nguyên liệu',
-      width: '18%',
-      minWidth: '150px',
+      width: '14%',
+      minWidth: '145px',
       cell: (row) => <span className="text-sm font-medium text-slate-900 truncate">{formatMaterialName(row.ingredientName)}</span>,
+    },
+    {
+      id: 'supplierGroup',
+      header: 'Nhóm NCC hiện hành',
+      width: '16%',
+      minWidth: '180px',
+      cell: (row) => <span className="text-xs text-slate-700">{row.currentMrxSupplierGroupLabel ?? '—'}</span>,
     },
     {
       id: 'quantity',
       header: 'Số lượng',
-      width: '14%',
-      minWidth: '110px',
+      width: '11%',
+      minWidth: '100px',
       align: 'right',
       cell: (row) => <Num value={row.quantity} format="plain" decimals={6} suffix={` ${formatUnitName(row.unitName)}`} className="font-semibold" />,
     },
     {
       id: 'reason',
       header: 'Lý do',
-      width: '16%',
-      minWidth: '140px',
+      width: '10%',
+      minWidth: '125px',
       cell: (row) => <span className="text-xs text-slate-600 truncate block" title={row.reason ?? ''}>{row.reason || '—'}</span>,
     },
     {

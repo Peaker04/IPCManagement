@@ -25,6 +25,7 @@ export type InlineBannerVariant =
 export interface InlineBannerProps extends React.HTMLAttributes<HTMLDivElement> {
   variant?: InlineBannerVariant;
   title?: string;
+  action?: React.ReactNode;
   actionLabel?: string;
   onAction?: () => void;
   onClose?: () => void;
@@ -100,6 +101,7 @@ const variantConfig: Record<
 export function InlineBanner({
   variant = 'info',
   title,
+  action,
   actionLabel,
   onAction,
   onClose,
@@ -141,17 +143,18 @@ export function InlineBanner({
       </div>
 
       <div className="flex items-center gap-2 shrink-0 ml-2">
-        {actionLabel && onAction && (
+        {action ?? (actionLabel && onAction && (
           <Button
             variant="outline"
             size="xs"
             onClick={onAction}
-            disabled={isActionLoading}
-            className="h-6 px-2 text-[11px] font-medium bg-white/80 hover:bg-white text-slate-800 border-slate-300"
+            loading={isActionLoading}
+            loadingText="Đang xử lý..."
+            className="font-medium bg-white/80 hover:bg-white text-slate-800 border-slate-300"
           >
-            {isActionLoading ? 'Đang xử lý...' : actionLabel}
+            {actionLabel}
           </Button>
-        )}
+        ))}
         {onClose && (
           <button
             type="button"

@@ -32,7 +32,6 @@ interface ReconciliationReportTablesProps {
   sourceChanges?: MrxSourceChangeItem[] | null;
   auditSubTab?: 'warehouse' | 'source';
   auditSearch?: string;
-  onAuditSearchChange?: (value: string) => void;
   sourceTotalCount?: number;
 }
 
@@ -56,7 +55,6 @@ export function ReconciliationReportTables({
   sourceChanges,
   auditSubTab = 'warehouse',
   auditSearch,
-  onAuditSearchChange,
   sourceTotalCount,
 }: ReconciliationReportTablesProps) {
   const hasExactTabReport = Boolean(
@@ -83,9 +81,8 @@ export function ReconciliationReportTables({
 
   const columnWidths = activeTab === 'completed' ? ['21%', '21%', '12%', '12%', '10%', '12%', '12%']
     : activeTab === 'variances' ? ['12%', '10%', '24%', '8%', '10%', '10%', '10%', '18%']
-    : activeTab === 'transactions' ? ['14%', '16%', '12%', '18%', '14%', '16%', '10%']
-    : auditSubTab === 'source' ? ['16%', '14%', '14%', '16%', '16%', '24%']
-    : ['16%', '14%', '12%', '18%', '20%', '20%'];
+    : activeTab === 'transactions' ? ['11%', '19%', '9%', '14%', '16%', '11%', '10%', '10%']
+    : ['22%', '29%', '19%', '15%', '15%'];
 
   return (
     <LocalizedBoundary
@@ -110,7 +107,7 @@ export function ReconciliationReportTables({
           pending={isReportLoading}
         />
       )}
-      {activeTab === 'audit' && <ReconciliationAuditBranch batchId={batchId} auditReport={auditReport} sourceChanges={sourceChanges ?? null} auditSubTab={auditSubTab} page={auditPage} onPageChange={onAuditPageChange} pending={isReportLoading} searchTerm={auditSearch} onSearchChange={onAuditSearchChange} sourceTotalCount={sourceTotalCount} />}
+      {activeTab === 'audit' && <ReconciliationAuditBranch batchId={batchId} auditReport={auditReport} sourceChanges={sourceChanges ?? null} auditSubTab={auditSubTab} page={auditPage} onPageChange={onAuditPageChange} pending={isReportLoading} searchTerm={auditSearch} sourceTotalCount={sourceTotalCount} />}
       {activeTab === 'completed' && <ReconciliationCompletedBranch report={completedReport ?? null} page={completedPage} onPageChange={onCompletedPageChange} pending={isReportLoading} />}
       </div>
     </LocalizedBoundary>

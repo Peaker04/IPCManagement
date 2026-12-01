@@ -1,6 +1,6 @@
 import { useId, useRef, type ReactNode } from 'react';
 import { Button } from '../ui/button';
-import { Input } from '../ui/input';
+import { SearchInput } from '../ui/input';
 import { Num } from '../ui/num';
 
 interface LocalFindBarProps {
@@ -13,22 +13,22 @@ interface LocalFindBarProps {
   clearLabel?: string;
   children?: ReactNode;
   leading?: ReactNode;
-  searchTrailing?: ReactNode;
+  placement?: 'toolbar' | 'header';
+  placeholder?: string;
   showSearch?: boolean;
   disabled?: boolean;
 }
 
-export function LocalFindBar({ label, value, onChange, matched, total, scope, clearLabel = 'Xóa tìm kiếm', children, leading, searchTrailing, showSearch = true, disabled = false }: LocalFindBarProps) {
+export function LocalFindBar({ label, value, onChange, matched, total, scope, clearLabel = 'Xóa tìm kiếm', children, leading, placement = 'toolbar', placeholder = 'Mã, tên không dấu...', showSearch = true, disabled = false }: LocalFindBarProps) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   return (
-    <div className="px-4 py-1 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center gap-x-3 gap-y-1 shrink-0">
+    <div className={placement === 'header' ? 'flex min-w-0 max-w-full items-center' : 'px-4 py-1 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center gap-x-3 gap-y-1 shrink-0'}>
       {leading}
-      {showSearch && <><label htmlFor={id} className="text-xs font-medium text-slate-700">{label}</label>
+      {showSearch && <><label htmlFor={id} className={placement === 'header' ? 'sr-only' : 'text-xs font-medium text-slate-700'}>{label}</label>
       <div className="flex items-center gap-2 min-w-0 w-full sm:w-auto">
-        <Input ref={input} id={id} type="search" aria-describedby={`${id}-scope`} placeholder="Mã, tên không dấu..." value={value}
-          disabled={disabled} onChange={event => onChange(event.target.value)} className="h-9 text-xs min-w-0 sm:w-52" />
-        {searchTrailing}
+        <SearchInput ref={input} id={id} type="search" aria-describedby={`${id}-scope`} placeholder={placeholder} value={value}
+          disabled={disabled} onValueChange={onChange} className="h-9 text-xs min-w-0 sm:w-52" />
         <Button variant="outline" className="h-9 text-xs shrink-0" aria-label={clearLabel} disabled={disabled || !value} onClick={() => { onChange(''); input.current?.focus(); }}>Xóa tìm kiếm</Button>
       </div></>}
       {children}

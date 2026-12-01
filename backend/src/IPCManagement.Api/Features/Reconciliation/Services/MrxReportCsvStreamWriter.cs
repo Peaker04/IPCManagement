@@ -12,7 +12,7 @@ internal static class MrxReportCsvStreamWriter
         CancellationToken token = default)
     {
         await using var writer = new StreamWriter(destination, new UTF8Encoding(true), 4096, leaveOpen: true);
-        await writer.WriteAsync("LoaiGiaoDich,MaChungTu,Ngay,MaLo,KhachHang,MaNguyenLieu,TenNguyenLieu,DVT,SoLuong,NguoiThucHien,ThoiGian,LyDo\r\n".AsMemory(), token);
+        await writer.WriteAsync("LoaiGiaoDich,MaChungTu,Ngay,MaLo,KhachHang,MaNguyenLieu,TenNguyenLieu,DVT,SoLuong,NguoiThucHien,ThoiGian,LyDo,NhomNCCHienHanh,MaPhieuXuatGoc\r\n".AsMemory(), token);
         await foreach (var row in rows.WithCancellation(token))
         {
             var line = string.Join(',',
@@ -27,7 +27,9 @@ internal static class MrxReportCsvStreamWriter
                 Number(row.Quantity),
                 Csv(row.ActorName),
                 row.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
-                Csv(row.Reason));
+                Csv(row.Reason),
+                Csv(row.CurrentMrxSupplierGroupLabel),
+                Csv(row.SourceIssueCode));
             await writer.WriteAsync((line + "\r\n").AsMemory(), token);
         }
         await writer.FlushAsync(token);

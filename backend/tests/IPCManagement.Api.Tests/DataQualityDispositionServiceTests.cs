@@ -235,7 +235,7 @@ public sealed class DataQualityDispositionServiceTests
                     passwordHash TEXT NOT NULL, roleId BLOB NOT NULL, isActive INTEGER NOT NULL, createdAt TEXT NOT NULL);
                 CREATE TABLE units (unitId BLOB PRIMARY KEY, unitCode TEXT NOT NULL UNIQUE, unitName TEXT NOT NULL,
                     baseUnitCode TEXT NULL, convertRateToBase NUMERIC NOT NULL);
-                CREATE TABLE ingredients (preparationGroupCode TEXT NOT NULL DEFAULT 'UNCLASSIFIED',ingredientId BLOB PRIMARY KEY, ingredientCode TEXT NOT NULL UNIQUE,
+                CREATE TABLE ingredients (mrxSupplierGroupCode TEXT NULL,preparationGroupCode TEXT NOT NULL DEFAULT 'UNCLASSIFIED',ingredientId BLOB PRIMARY KEY, ingredientCode TEXT NOT NULL UNIQUE,
                     ingredientName TEXT NOT NULL, unitId BLOB NOT NULL, warehouseId BLOB NOT NULL,
                     referencePrice NUMERIC NOT NULL, isFreshDaily INTEGER NOT NULL, isActive INTEGER NOT NULL);
                 CREATE TABLE unitnormalizationreviews (reviewId BLOB PRIMARY KEY, ingredientId BLOB NOT NULL,
@@ -264,7 +264,7 @@ public sealed class DataQualityDispositionServiceTests
                 CREATE TABLE lifecyclecommandreceipts (commandReceiptId BLOB PRIMARY KEY, commandId TEXT NOT NULL,
                     aggregateType TEXT NOT NULL, aggregateId BLOB NOT NULL, responseJson TEXT NOT NULL,
                     createdAt TEXT NOT NULL, UNIQUE(commandId, aggregateType, aggregateId));
-                CREATE TABLE auditlogs (auditId BLOB PRIMARY KEY, changedAt TEXT NOT NULL, changedBy BLOB NOT NULL,
+                CREATE TABLE auditlogs (auditId BLOB PRIMARY KEY, changedAt TEXT NOT NULL, mrxSupplierGroupChangedAt TEXT NULL, changedBy BLOB NOT NULL,
                     businessArea TEXT NOT NULL, entityName TEXT NOT NULL, entityId BLOB NULL, fieldName TEXT NULL,
                     oldValue TEXT NULL, newValue TEXT NULL, reason TEXT NULL, correlationId TEXT NULL);
                 """;

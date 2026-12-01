@@ -153,13 +153,15 @@ public sealed class DishBomTemplateService : IDishBomTemplateService
             }
         }
 
-        var ingredientNames = await _context.Ingredients
+        var ingredients = await _context.Ingredients
             .AsNoTracking()
             .Where(item => item.IsActive ?? true)
-            .Select(item => item.IngredientName)
-            .Distinct()
-            .OrderBy(name => name)
+            .OrderBy(item => item.IngredientName)
+            .ThenBy(item => item.IngredientCode)
+            .Select(item => new { item.IngredientName, item.IngredientCode })
             .ToListAsync(cancellationToken);
+        var ingredientNames = ingredients.Select(item =>
+            BomTemplateWorkbookBuilder.FormatIngredientOption(item.IngredientName, item.IngredientCode)).ToList();
         var units = await _context.Units
             .AsNoTracking()
             .OrderBy(item => item.UnitName)
