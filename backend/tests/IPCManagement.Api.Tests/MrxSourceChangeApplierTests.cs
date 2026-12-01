@@ -74,6 +74,15 @@ public sealed class MrxSourceChangeApplierTests
         var originalMenu = await scenario.Context.Menus.SingleAsync(item => item.MenuId == scenario.OpenMenuId);
         var originalName = new string('Đ', 200);
         originalMenu.MenuName = originalName;
+        var historicalMenuId = GuidHelper.NewId();
+        var reservedLegacyCode = $"{originalMenu.MenuCode}-A02";
+        scenario.Context.Menus.Add(new Menu
+        {
+            MenuId = historicalMenuId,
+            MenuCode = reservedLegacyCode,
+            MenuName = "Phiên bản thực đơn lịch sử",
+            IsActive = false
+        });
         await scenario.Context.SaveChangesAsync();
 
         var result = await scenario.Service().ApplyMrxAsync(scenario.Request(Servings(OpenDay, 150, 0)), scenario.ManagerIdString, ManagerRoles);
@@ -83,6 +92,10 @@ public sealed class MrxSourceChangeApplierTests
         var currentSchedule = await verify.Menuschedules.AsNoTracking().Include(item => item.Menu)
             .SingleAsync(item => item.MenuScheduleId == scenario.OpenPlanLine.MenuScheduleId);
         currentSchedule.MenuId.Should().NotEqual(scenario.OpenMenuId);
+        currentSchedule.Menu.MenuCode.Should().NotBe(reservedLegacyCode);
+        currentSchedule.Menu.MenuCode.Length.Should().BeLessThanOrEqualTo(50);
+        (await verify.Menus.AsNoTracking().SingleAsync(item => item.MenuId == historicalMenuId)).MenuCode
+            .Should().Be(reservedLegacyCode);
         currentSchedule.Menu.MenuName.Should().Be(originalName, "amendments must not grow a valid menu name beyond its persisted limit");
         (await verify.Menus.AsNoTracking().SingleAsync(item => item.MenuId == scenario.OpenMenuId)).MenuName.Should().Be(originalName);
         var openPlan = await verify.Mealquantityplanlines.AsNoTracking().SingleAsync(item => item.QuantityPlanLineId == scenario.OpenPlanLine.QuantityPlanLineId);

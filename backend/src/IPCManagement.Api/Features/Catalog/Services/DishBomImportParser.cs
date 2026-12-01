@@ -44,16 +44,9 @@ internal sealed class DishBomImportParser(IpcManagementContext context)
             .ToListAsync(cancellationToken);
         var ingredients = ingredientList
             .ToDictionary(item => item.IngredientCode.Trim(), StringComparer.OrdinalIgnoreCase);
-        var ingredientNameGroups = ingredientList
+        var ingredientsByNameUnit = ingredientList
             .GroupBy(item => NormalizeIngredientLookupKey(item.IngredientName, item.Unit.UnitCode), StringComparer.OrdinalIgnoreCase)
-            .ToList();
-        var ingredientsByNameUnit = ingredientNameGroups
-            .Where(group => group.Count() == 1)
-            .ToDictionary(group => group.Key, group => group.Single(), StringComparer.OrdinalIgnoreCase);
-        var ambiguousIngredientNameUnits = ingredientNameGroups
-            .Where(group => group.Count() > 1)
-            .Select(group => group.Key)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.OrdinalIgnoreCase);
         var allIngredientCodes = await context.Ingredients
             .AsNoTracking()
             .Select(item => item.IngredientCode)
@@ -163,19 +156,33 @@ internal sealed class DishBomImportParser(IpcManagementContext context)
                 unitCode = matchedUnit.UnitCode;
             }
 
+            var ambiguousIngredientName = false;
             if (ingredient is null && string.IsNullOrWhiteSpace(ingredientCode) &&
                 !string.IsNullOrWhiteSpace(ingredientName) && unit is not null)
             {
                 var nameUnitKey = NormalizeIngredientLookupKey(ingredientName, unit.UnitCode);
-                if (ambiguousIngredientNameUnits.Contains(nameUnitKey))
+                if (ingredientsByNameUnit.TryGetValue(nameUnitKey, out var candidates))
                 {
-                    errors.Add("Tên nguyên liệu và mã đơn vị đang trùng nhiều dòng; hãy nhập mã nguyên liệu để hệ thống ghép đúng.");
-                }
-                else if (ingredientsByNameUnit.TryGetValue(nameUnitKey, out var matchedIngredient))
-                {
-                    ingredient = matchedIngredient;
-                    ingredientCode = matchedIngredient.IngredientCode;
-                    ingredientName = matchedIngredient.IngredientName;
+                    if (request.MrxShared && candidates.Length > 1)
+                    {
+                        var exactMatches = candidates.Where(candidate =>
+                            candidate.UnitId.SequenceEqual(unit.UnitId) &&
+                            string.Equals(candidate.IngredientName.Trim(), ingredientName, StringComparison.OrdinalIgnoreCase))
+                            .Take(2).ToArray();
+                        if (exactMatches.Length == 1)
+                            candidates = exactMatches;
+                    }
+                    if (candidates.Length == 1)
+                    {
+                        ingredient = candidates[0];
+                        ingredientCode = ingredient.IngredientCode;
+                        ingredientName = ingredient.IngredientName;
+                    }
+                    else
+                    {
+                        ambiguousIngredientName = true;
+                        errors.Add("Tên nguyên liệu và mã đơn vị đang trùng nhiều dòng; hãy nhập mã nguyên liệu để hệ thống ghép đúng.");
+                    }
                 }
             }
 
@@ -197,7 +204,7 @@ internal sealed class DishBomImportParser(IpcManagementContext context)
             {
                 errors.Add("Mã đơn vị không tồn tại.");
             }
-            else if (ingredient is null && string.IsNullOrWhiteSpace(ingredientCode))
+            else if (!ambiguousIngredientName && ingredient is null && string.IsNullOrWhiteSpace(ingredientCode))
             {
                 if (!hasWarehouse)
                 {

@@ -31,10 +31,11 @@ internal static class MenuAmendmentVersionMaterializer
         foreach (var sourceSchedule in schedules)
         {
             var sourceMenu = sourceSchedule.Menu;
+            var menuId = GuidHelper.NewId();
             var menu = new Menu
             {
-                MenuId = GuidHelper.NewId(),
-                MenuCode = AmendmentMenuCode(sourceMenu.MenuCode, versionNo),
+                MenuId = menuId,
+                MenuCode = $"MENU-A-{Convert.ToHexString(menuId)}",
                 MenuName = sourceMenu.MenuName,
                 FromDate = sourceMenu.FromDate, ToDate = sourceMenu.ToDate, IsActive = sourceMenu.IsActive
             };
@@ -54,12 +55,6 @@ internal static class MenuAmendmentVersionMaterializer
         }
 
         return version;
-    }
-
-    public static string AmendmentMenuCode(string sourceCode, int versionNo)
-    {
-        var suffix = $"-A{versionNo:00}";
-        return sourceCode.Length + suffix.Length <= 50 ? sourceCode + suffix : sourceCode[..(50 - suffix.Length)] + suffix;
     }
 
     public static MenuItem? ResolveLegacyMenuItem(IEnumerable<MenuItem> items, string dishSlot)
