@@ -4,13 +4,18 @@
 
 IPCManagement giúp bếp ăn công nghiệp lập kế hoạch mua hàng và xuất kho từ thực đơn tuần của từng khách hàng. Nhân viên lập kế hoạch nhập món ăn và số suất. Hệ thống tính nhu cầu nguyên liệu theo định mức từng món. Bộ phận mua hàng dựa vào lượng còn thiếu để lập đơn và trình duyệt.
 
+## Bàn điều hành bếp
+
+![Bàn điều hành bếp với các chỉ số theo ca, việc cần xử lý, bộ phận phụ trách và tiến độ từ lập thực đơn đến bàn giao cho bếp](docs/media/operations-dashboard.png)
+
 ## Demo đối soát nguyên liệu
 
-[![Xem trước quy trình MRX từ thực đơn ngày đến hồ sơ lô đã chốt](docs/media/mrx-preview.gif)](docs/media/mrx-demo.mp4)
+[![Xem trước thực đơn, cách tính lượng bầu và hồ sơ lô đã chốt](docs/media/mrx-preview.gif)](docs/media/mrx-demo.mp4)
 
-[Xem toàn bộ video (3 phút 48 giây, thuyết minh và phụ đề tiếng Việt)](docs/media/mrx-demo.mp4)
+[Xem video (4 phút 03 giây, thuyết minh và phụ đề tiếng Việt)](docs/media/mrx-demo.mp4)
 
-Theo một lô từ thực đơn đến khi điều phối bàn giao cho kho. Khi bầu xuất vượt 67 g, quản lý ghi lý do, chốt lô rồi mở lại hồ sơ. Từ **1:57**, chương hai đối chiếu số liệu với định mức món, phiếu xuất và nhật ký kiểm toán.
+- **0:00 · Vòng đời lô đối soát.** 12 suất mặn và 4 suất chay cần 1.280 g bầu. Theo dõi hai lần xuất kho và cách quản lý xử lý 67 g xuất vượt.
+- **2:22 · Tra cứu và bàn giao.** Đối chiếu định mức món, xem các tệp bàn giao và lần về phiếu xuất bổ sung để biết vì sao bếp cần thêm bầu.
 
 ## Quy trình nghiệp vụ
 
