@@ -153,7 +153,7 @@ public sealed class ReconciliationWarehouseIssueRequestFixtureTests
 
     private static async Task<TrackedRequestFixture> ReadFixtureAsync()
     {
-        var path = FindRepositoryFile("contracts", "phase30", "reconciliation-stale-request.json");
+        var path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "reconciliation-stale-request.json");
         await using var stream = File.OpenRead(path);
         var fixture = await JsonSerializer.DeserializeAsync<TrackedRequestFixture>(stream, WebJson)
             ?? throw new InvalidDataException("Tracked request fixture is empty.");
@@ -166,18 +166,6 @@ public sealed class ReconciliationWarehouseIssueRequestFixtureTests
         if (fixture.SchemaVersion != 1) throw new InvalidDataException($"Unsupported request fixture schema {fixture.SchemaVersion}.");
         if (fixture.Headers.Keys.Any(name => ForbiddenHeaderFragments.Any(fragment => name.Contains(fragment, StringComparison.OrdinalIgnoreCase))))
             throw new InvalidDataException("Tracked request fixture contains a forbidden header.");
-    }
-
-    private static string FindRepositoryFile(params string[] relativeSegments)
-    {
-        var current = new DirectoryInfo(AppContext.BaseDirectory);
-        while (current is not null)
-        {
-            var candidate = Path.Combine([current.FullName, .. relativeSegments]);
-            if (File.Exists(candidate)) return candidate;
-            current = current.Parent;
-        }
-        throw new FileNotFoundException("Could not locate tracked repository request fixture.");
     }
 
     private static CompleteLedger CaptureLedger(IpcManagementContext context)

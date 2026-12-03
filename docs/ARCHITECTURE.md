@@ -4,7 +4,7 @@ Business/grain/lifecycle: [DOMAIN](DOMAIN.md). Setup/config/test methods: [ENGIN
 
 ## Runtime and module boundaries
 
-React/Vite/TypeScript browser → feature API modules and shared apiClient → ASP.NET Core 9 middleware/controller → feature service/repository/Unit of Work → EF Core/Pomelo → MySQL. Workbench reads use useWorkbenchQuery/serverStateCache and feature-specific workspace hooks; the current app is not composed through a Redux/RTK provider.
+React/Vite/TypeScript browser → feature API modules and shared apiClient → ASP.NET Core 10 middleware/controller → feature service/repository/Unit of Work → EF Core/Pomelo → MySQL. Workbench reads use useWorkbenchQuery/serverStateCache and feature-specific workspace hooks; the current app is not composed through a Redux/RTK provider.
 
 | Boundary | Source owner | Contract |
 |---|---|---|
