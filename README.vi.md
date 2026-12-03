@@ -10,9 +10,9 @@ IPCManagement giúp bếp ăn công nghiệp lập kế hoạch mua hàng và xu
 
 ## Demo đối soát nguyên liệu
 
-[![Xem trước thực đơn, cách tính lượng bầu và hồ sơ lô đã chốt](docs/media/mrx-preview.gif)](docs/media/mrx-demo.mp4)
+[![Xem trước thực đơn, cách tính lượng bầu và hồ sơ lô đã chốt](docs/media/mrx-preview.gif)](https://cdn.jsdelivr.net/gh/Peaker04/IPCManagement@db73a12ba4e7d7170448bad18c9e550b5fc8ab25/docs/media/mrx-demo.mp4)
 
-[Xem video (4 phút 03 giây, thuyết minh và phụ đề tiếng Việt)](docs/media/mrx-demo.mp4)
+[Xem video (4 phút 03 giây, thuyết minh và phụ đề tiếng Việt)](https://cdn.jsdelivr.net/gh/Peaker04/IPCManagement@db73a12ba4e7d7170448bad18c9e550b5fc8ab25/docs/media/mrx-demo.mp4)
 
 - **0:00 · Vòng đời lô đối soát.** 12 suất mặn và 4 suất chay cần 1.280 g bầu. Theo dõi hai lần xuất kho và cách quản lý xử lý 67 g xuất vượt.
 - **2:22 · Tra cứu và bàn giao.** Đối chiếu định mức món, xem các tệp bàn giao và lần về phiếu xuất bổ sung để biết vì sao bếp cần thêm bầu.

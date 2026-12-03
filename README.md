@@ -10,9 +10,9 @@ IPCManagement helps industrial kitchens turn a customer's weekly menu into a pur
 
 ## Material reconciliation demo
 
-[![Preview of the daily menu, ingredient calculation and signed-off batch](docs/media/mrx-preview.gif)](docs/media/mrx-demo.mp4)
+[![Preview of the daily menu, ingredient calculation and signed-off batch](docs/media/mrx-preview.gif)](https://cdn.jsdelivr.net/gh/Peaker04/IPCManagement@db73a12ba4e7d7170448bad18c9e550b5fc8ab25/docs/media/mrx-demo.mp4)
 
-[Watch the demo (4 min 03 sec, Vietnamese audio and captions)](docs/media/mrx-demo.mp4)
+[Watch the demo (4 min 03 sec, Vietnamese audio and captions)](https://cdn.jsdelivr.net/gh/Peaker04/IPCManagement@db73a12ba4e7d7170448bad18c9e550b5fc8ab25/docs/media/mrx-demo.mp4)
 
 - **0:00 · Batch lifecycle.** Twelve regular servings and four vegetarian servings require 1,280 g of bottle gourd. Follow the warehouse issues and the manager’s decision on the extra 67 g.
 - **2:22 · Records and handoff.** Trace the quantities back to recipes, see the exported records and check the supplementary issue slip that explains why the kitchen needed more.
