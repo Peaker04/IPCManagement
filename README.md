@@ -1,32 +1,58 @@
 # IPCManagement
 
-Industrial kitchen management: customer weekly menus, servings and BOM, material planning, purchasing, warehouse movements, kitchen handoff and reconciliation.
+**English** · [Tiếng Việt](README.vi.md)
 
-`DEFAULT` and `MATERIAL_RECONCILIATION` share master data/physical stock but have separate workflow records and permissions.
+IPCManagement helps industrial kitchens turn a customer's weekly menu into a purchasing and warehouse plan. Planners enter dishes and serving counts, the system calculates ingredient demand from recipes, and purchasing staff use the resulting shortages to prepare orders for approval.
 
-## MRX hosting limit
+## How it works
 
-Multiple customers may use the same API instance. Do not deploy multiple API replicas yet: Excel import previews still use process-local tickets. See [MRX replica gate](docs/OPERATIONS.md#mrx-replica-gate) before changing instance count or promoting a new backend artifact.
+| Workflow | What the team records |
+| --- | --- |
+| Kitchen operations (`DEFAULT`) | Staff plan meals, approve purchases, receive ingredients and issue stock to the kitchen. Warehouse receipts and issues update physical inventory. |
+| Material reconciliation (`MATERIAL_RECONCILIATION`) | A planner freezes the expected ingredient quantities for a customer and hands the batch to the warehouse. Staff record daily issues against its ingredient lines and review differences before closing the batch. These entries leave physical stock unchanged. |
 
-## Quick start
+Both workflows use the same ingredient catalog. A reconciliation issue belongs to a specific batch and service date, so staff can trace a discrepancy back to the requirement that produced it. [Business workflows](docs/FLOWS.md) · [Reconciliation rules](docs/domain/material-reconciliation.md)
 
-Prerequisites: Node 22.19+, npm, the .NET SDK selected by `global.json`, and authorized MySQL configuration. Follow [ENGINEERING](docs/ENGINEERING.md) to configure local secrets and verify actual listeners/readiness. Setup is not authorization for migration, seeding or business-data creation.
+## Architecture
+
+The React and TypeScript frontend uses Vite and calls an ASP.NET Core API targeting .NET 10. The API groups controllers and services by business feature and persists data in MySQL through Entity Framework Core. The frontend's shared TypeScript contract is generated from the API's OpenAPI specification. [Frontend features](frontend/src/features) · [Backend features](backend/src/IPCManagement.Api/Features) · [API contracts](frontend/src/shared/api/contracts)
+
+Reconciliation issues use a batch version to detect concurrent edits. If another operator has updated the batch since the screen loaded, the API rejects the stale issue. A regression test captures the database state before the attempt and checks it again after the rejection. [Issue service](backend/src/IPCManagement.Api/Features/Inventory/Services/ReconciliationInventoryIssueCreator.cs) · [Warehouse issue tests](backend/tests/IPCManagement.Api.Tests/ReconciliationWarehouseIssueApplicationPathTests.cs)
+
+## Run locally
+
+You need Node.js 22.19+, npm, MySQL 8.0 and the [.NET SDK specified in global.json](global.json).
+
+1. Configure the API with a dedicated local MySQL database. In Development, the API applies pending migrations at startup. Set `ConnectionStrings__DefaultConnection`, `JwtSettings__SecretKey` (at least 32 characters), `JwtSettings__Issuer` and `JwtSettings__Audience` in your local environment. [Configuration example](backend/src/IPCManagement.Api/appsettings.json.example) · [Environment guide](docs/ENGINEERING.md#environment-and-local-run)
+2. From the repository root, install dependencies and start the API.
+
+   ```sh
+   npm ci
+   dotnet restore backend/IPCManagement.slnx
+   npm run be
+   ```
+
+3. In a second terminal at the repository root, start the frontend.
+
+   ```sh
+   npm run fe
+   ```
+
+Open the address printed by Vite (default `http://localhost:5173`). With the default API profile, `http://localhost:5262/health/ready` reports backend readiness.
+
+## Tests
+
+From the repository root, run the backend CI selection (xUnit) and frontend unit suite (Vitest).
 
 ```sh
-npm ci
-npm run be
-# Separate terminal:
-npm run fe
+npm run test:be:ci
+npm run test:fe:unit
 ```
 
-## Read next
+Playwright browser tests have separate environment requirements. [Testing guide](docs/ENGINEERING.md) · [CI workflow](.github/workflows/verify.yml)
 
-- [Documentation router](docs/README.md): choose a canonical owner by task.
-- [DOMAIN](docs/DOMAIN.md): business language, roles and invariants.
-- [ARCHITECTURE](docs/ARCHITECTURE.md): current source/module boundaries.
-- [ENGINEERING](docs/ENGINEERING.md): setup, configuration and focused verification.
-- [DESIGN](docs/DESIGN.md): presentation and accessibility.
-- [OPERATIONS](docs/OPERATIONS.md): deployment, health and recovery safety.
-- [ROADMAP](ROADMAP.md): desired outcomes.
+## Documentation
 
-AI coding agents start at [AGENTS](AGENTS.md).
+- [Architecture and module boundaries](docs/ARCHITECTURE.md)
+- [Deployment and operating limits](docs/OPERATIONS.md)
+- [Documentation index](docs/README.md)
