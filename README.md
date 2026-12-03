@@ -4,9 +4,9 @@
 
 IPCManagement helps industrial kitchens turn a customer's weekly menu into a purchasing and warehouse plan. Planners enter dishes and serving counts, the system calculates ingredient demand from recipes, and purchasing staff use the resulting shortages to prepare orders for approval.
 
-## Kitchen operations dashboard
+## Material reconciliation dashboard
 
-![Kitchen operations dashboard showing shift indicators, priority tasks, responsible teams and progress from menu planning to kitchen handoff](docs/media/operations-dashboard.png)
+![MRX dashboard showing batch counts, discrepancies awaiting review and the four steps from menu planning to reconciliation](docs/media/mrx-dashboard.png)
 
 ## Material reconciliation demo
 

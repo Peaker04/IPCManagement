@@ -4,9 +4,9 @@
 
 IPCManagement giúp bếp ăn công nghiệp lập kế hoạch mua hàng và xuất kho từ thực đơn tuần của từng khách hàng. Nhân viên lập kế hoạch nhập món ăn và số suất. Hệ thống tính nhu cầu nguyên liệu theo định mức từng món. Bộ phận mua hàng dựa vào lượng còn thiếu để lập đơn và trình duyệt.
 
-## Bàn điều hành bếp
+## Bàn điều hành đối soát nguyên liệu
 
-![Bàn điều hành bếp với các chỉ số theo ca, việc cần xử lý, bộ phận phụ trách và tiến độ từ lập thực đơn đến bàn giao cho bếp](docs/media/operations-dashboard.png)
+![Tổng quan MRX với số lô, số dòng chênh lệch cần xử lý và bốn bước từ lập lô đến chốt đối soát](docs/media/mrx-dashboard.png)
 
 ## Demo đối soát nguyên liệu
 
