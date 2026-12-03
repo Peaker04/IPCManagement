@@ -4,6 +4,14 @@
 
 IPCManagement helps industrial kitchens turn a customer's weekly menu into a purchasing and warehouse plan. Planners enter dishes and serving counts, the system calculates ingredient demand from recipes, and purchasing staff use the resulting shortages to prepare orders for approval.
 
+## Material reconciliation demo
+
+[![Preview of the MRX workflow, from the daily menu to the closed batch](docs/media/mrx-preview.gif)](docs/media/mrx-demo.mp4)
+
+[Watch the full demo (3 min 48 sec, Vietnamese audio and captions)](docs/media/mrx-demo.mp4)
+
+Follow one batch from the menu through warehouse handoff and a 67 g overage. The manager records the reason, closes the batch and reopens its record. At **1:57**, the second chapter traces the figures back to recipes, issue slips and the audit log.
+
 ## How it works
 
 | Workflow | What the team records |
