@@ -1,6 +1,4 @@
 import { test, expect } from '@playwright/test';
-import fs from 'node:fs';
-import path from 'node:path';
 
 test.describe('Live Data Display Audit Across Routes (Real Backend & MySQL)', () => {
   let authToken = '';
@@ -33,12 +31,6 @@ test.describe('Live Data Display Audit Across Routes (Real Backend & MySQL)', ()
     if (modeJson.success && modeJson.data?.mode) {
       serverMode = modeJson.data.mode;
     }
-
-    // Ensure output screenshot directory exists
-    const screenshotDir = path.join(process.cwd(), 'test-results', 'live-screens');
-    if (!fs.existsSync(screenshotDir)) {
-      fs.mkdirSync(screenshotDir, { recursive: true });
-    }
   });
 
   test.beforeEach(async ({ page }) => {
@@ -63,7 +55,7 @@ test.describe('Live Data Display Audit Across Routes (Real Backend & MySQL)', ()
   });
 
   // 1. Kiểm tra dữ liệu thật trên Bàn điều hành (Dashboard)
-  test('Dashboard (/): Renders real live metrics and current Vietnamese date', async ({ page }) => {
+  test('Dashboard (/): Renders real live metrics and current Vietnamese date', async ({ page }, testInfo) => {
     await page.goto('/');
     if (serverMode === 'MATERIAL_RECONCILIATION') {
       // In MRX mode, renders ReconciliationDashboardPage
@@ -87,11 +79,11 @@ test.describe('Live Data Display Audit Across Routes (Real Backend & MySQL)', ()
     const tasksOrEmpty = page.getByText('Hôm nay không có nhiệm vụ tồn đọng').or(page.getByRole('columnheader', { name: 'Nhiệm vụ & Quy trình' }));
     await expect(tasksOrEmpty).toBeVisible({ timeout: 15_000 });
 
-    await page.screenshot({ path: 'test-results/live-screens/01-dashboard.png' });
+    await page.screenshot({ path: testInfo.outputPath('01-dashboard.png') });
   });
 
   // 2. Kiểm tra dữ liệu thật trên Danh mục Nguyên liệu (756 items trong DB)
-  test('Admin Data Ingredients (/admin-data?view=ingredients): Renders 756 real ingredients with server pagination', async ({ page }) => {
+  test('Admin Data Ingredients (/admin-data?view=ingredients): Renders 756 real ingredients with server pagination', async ({ page }, testInfo) => {
     await page.goto('/admin-data?view=ingredients');
     await expect(page.getByRole('heading', { name: 'Quản trị dữ liệu & Danh mục' })).toBeVisible({ timeout: 15_000 });
 
@@ -129,11 +121,11 @@ test.describe('Live Data Display Audit Across Routes (Real Backend & MySQL)', ()
     const prevBtn = page.getByRole('button', { name: 'Trang trước' });
     await expect(prevBtn).toBeEnabled();
 
-    await page.screenshot({ path: 'test-results/live-screens/02-admin-ingredients-paged.png' });
+    await page.screenshot({ path: testInfo.outputPath('02-admin-ingredients-paged.png') });
   });
 
   // 3. Kiểm tra dữ liệu thật trên Danh mục Món ăn (195 items trong DB)
-  test('Admin Data Dishes (/admin-data?view=dishes): Renders 195 real dishes with server pagination', async ({ page }) => {
+  test('Admin Data Dishes (/admin-data?view=dishes): Renders 195 real dishes with server pagination', async ({ page }, testInfo) => {
     await page.goto('/admin-data?view=dishes');
     await expect(page.getByRole('heading', { name: 'Quản trị dữ liệu & Danh mục' })).toBeVisible({ timeout: 15_000 });
 
@@ -157,11 +149,11 @@ test.describe('Live Data Display Audit Across Routes (Real Backend & MySQL)', ()
     await page.getByRole('button', { name: 'Trang sau' }).click();
     await expect(page.getByText(/Trang 2\/8 \(195 mục\)/)).toBeVisible({ timeout: 10_000 });
 
-    await page.screenshot({ path: 'test-results/live-screens/03-admin-dishes-paged.png' });
+    await page.screenshot({ path: testInfo.outputPath('03-admin-dishes-paged.png') });
   });
 
   // 4. Kiểm tra dữ liệu thật trên Thu mua (/purchasing - 35 nhà cung cấp, 8 POs)
-  test('Purchasing (/purchasing): Renders real suppliers count and PO list from database', async ({ page }) => {
+  test('Purchasing (/purchasing): Renders real suppliers count and PO list from database', async ({ page }, testInfo) => {
     await page.goto('/purchasing');
     if (serverMode === 'MATERIAL_RECONCILIATION') {
       await page.waitForTimeout(500);
@@ -183,11 +175,11 @@ test.describe('Live Data Display Audit Across Routes (Real Backend & MySQL)', ()
     // Detail panel displays selected PO details
     await expect(page.getByText(/Chi tiết PO:/i)).toBeVisible();
 
-    await page.screenshot({ path: 'test-results/live-screens/04-purchasing.png' });
+    await page.screenshot({ path: testInfo.outputPath('04-purchasing.png') });
   });
 
   // 5. Kiểm tra dữ liệu thật trên Hàng đợi phê duyệt (/approvals - 17 items)
-  test('Approvals (/approvals): Renders 17 live approval items and decision drawer', async ({ page }) => {
+  test('Approvals (/approvals): Renders 17 live approval items and decision drawer', async ({ page }, testInfo) => {
     await page.goto('/approvals');
     if (serverMode === 'MATERIAL_RECONCILIATION') {
       await page.waitForTimeout(500);
@@ -207,11 +199,11 @@ test.describe('Live Data Display Audit Across Routes (Real Backend & MySQL)', ()
     // Detail decision drawer renders
     await expect(page.getByText('Chi tiết hồ sơ phê duyệt')).toBeVisible();
 
-    await page.screenshot({ path: 'test-results/live-screens/05-approvals.png' });
+    await page.screenshot({ path: testInfo.outputPath('05-approvals.png') });
   });
 
   // 6. Kiểm tra dữ liệu thật trên Kho nguyên liệu (/warehouse - 2 kho, receipts, issues)
-  test('Warehouse (/warehouse): Renders real warehouse selector and empty state on issues', async ({ page }) => {
+  test('Warehouse (/warehouse): Renders real warehouse selector and empty state on issues', async ({ page }, testInfo) => {
     if (serverMode === 'MATERIAL_RECONCILIATION') {
       await page.goto('/warehouse?view=receipts');
       await page.waitForTimeout(500);
@@ -237,11 +229,11 @@ test.describe('Live Data Display Audit Across Routes (Real Backend & MySQL)', ()
     await page.goto('/warehouse?view=stock');
     await expect(page.getByText('Chưa có nguồn tồn kho hiện tại')).toBeVisible();
 
-    await page.screenshot({ path: 'test-results/live-screens/06-warehouse.png' });
+    await page.screenshot({ path: testInfo.outputPath('06-warehouse.png') });
   });
 
   // 7. Kiểm tra dữ liệu thật trên Đối soát nguyên liệu (/reconciliation)
-  test('Reconciliation (/reconciliation): Renders customer selector and mode-guarded batch action', async ({ page }) => {
+  test('Reconciliation (/reconciliation): Renders customer selector and mode-guarded batch action', async ({ page }, testInfo) => {
     await page.goto('/reconciliation');
     await page.waitForTimeout(1000);
     // Under DOM-MODE-1 in DEFAULT mode, /reconciliation is isolated to MATERIAL_RECONCILIATION and redirects to /forbidden
@@ -257,6 +249,6 @@ test.describe('Live Data Display Audit Across Routes (Real Backend & MySQL)', ()
       }
     }
 
-    await page.screenshot({ path: 'test-results/live-screens/07-reconciliation.png' });
+    await page.screenshot({ path: testInfo.outputPath('07-reconciliation.png') });
   });
 });

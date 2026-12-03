@@ -1,5 +1,10 @@
 # Metadata, private inputs, local tools and task state
 .git/
+/.worktrees/
+/.superpowers/
+/.pi/
+/.agents/
+/.impeccable/
 .planning/
 .vercel/
 .dotnet-tools/
@@ -32,6 +37,7 @@ project.fragment.lock.json
 /backend/tests/*/backend/
 /backend/tools/*/backend/
 **/node_modules/
+/tools/video-demo/
 **/dist/
 **/TestResults/
 **/test-results/

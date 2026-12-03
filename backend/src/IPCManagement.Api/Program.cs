@@ -36,7 +36,7 @@ var loggerConfiguration = new LoggerConfiguration()
     // Ghi file chạy nền để I/O đĩa không chặn request thread.
     .WriteTo.Async(sink => sink.File(
         formatter: new CompactJsonFormatter(),
-        path: "logs/ipc-.jsonl",
+        path: isDevelopmentEnvironment ? ".artifacts/logs/ipc-.jsonl" : "logs/ipc-.jsonl",
         rollingInterval: RollingInterval.Day,
         retainedFileCountLimit: 30));
 

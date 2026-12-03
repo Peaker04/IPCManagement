@@ -49,7 +49,7 @@ Rollback: stop promotion, retain failed/prior artifacts; redeploy prior frontend
 - Encrypted operational-backup target every <=4 hours, 14-day retention, RPO <=4 hours, RTO <=30 minutes. This short recovery window is separate from the MRX evidence contract: queryable operational MRX history and an encrypted immutable off-host archive must each cover at least five calendar years from archive creation. Quarterly restore drill and after material DB/recovery changes.
 - These are targets, **NEEDS_EVIDENCE** until authorized staging/provider drills prove alert delivery, outage handling, independent retention, business oracle and timed encrypted restore.
 
-Program logging owns console/rolling JSONL (`logs/ipc-.jsonl`); retained-file count does not prove elapsed retention. Repository does not establish current production aggregation/uptime/alert dashboard or Sentry/Datadog/New Relic/OpenTelemetry integration. Confirm operators' actual monitoring rather than infer certification.
+Program logging owns console/rolling JSONL (`.artifacts/logs/ipc-.jsonl` in Development, `logs/ipc-.jsonl` otherwise, relative to the launch directory); retained-file count does not prove elapsed retention. Repository does not establish current production aggregation/uptime/alert dashboard or Sentry/Datadog/New Relic/OpenTelemetry integration. Confirm operators' actual monitoring rather than infer certification.
 
 ### Technical and business signals
 

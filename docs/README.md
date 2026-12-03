@@ -1,10 +1,12 @@
 # Documentation router
 
-Load the owner for the task, then its source/tests. [AGENTS](../AGENTS.md) owns safety/task routing; [ENGINEERING](ENGINEERING.md#delivery-workflow) owns delivery/intake/verification gates; [ROADMAP](../ROADMAP.md) owns future outcomes; [WORK](../.planning/WORK.md) owns the current task only; [CHANGELOG](../CHANGELOG.md) owns released history; Git owns detailed history.
+## Start here
 
-Plans/specs and archived handoffs are historical snapshots, not additional task-state or policy owners. Their old commands may now be retired; use current manifests and [maintained tooling](ENGINEERING.md#maintained-tooling-and-disposable-output). WORK links its hash-verified historical snapshot rather than embedding the full journal. Document age is not proof of completion or permission to delete a still-referenced plan.
+- **Work on this repository:** [AGENTS](../AGENTS.md) owns safety and task routing; [WORK](../.planning/WORK.md) owns active task state; [ENGINEERING](ENGINEERING.md#delivery-workflow) owns delivery, setup and verification.
+- **Operate or recover a running system:** start at [OPERATIONS](OPERATIONS.md), not at a command copied from a plan or handoff.
+- **Find product direction or released changes:** use [ROADMAP](../ROADMAP.md) for outcomes and [CHANGELOG](../CHANGELOG.md) for releases. Git owns detailed history.
 
-The two legacy frontend reference trees have been consolidated into `D:/IPCArchives/frontend-reference-snapshots/2026-11-13-frontend-references.zip`, with per-file hashes in the adjacent manifest. Old FE folder names in historical documents identify those archived trees; they do not designate an active checkout. Current product source stays under this repository's frontend/backend directories.
+## Current documentation owners
 
 | Owner | Read when | Owns | Does not own |
 |---|---|---|---|
@@ -21,3 +23,9 @@ The two legacy frontend reference trees have been consolidated into `D:/IPCArchi
 | [CHANGELOG](../CHANGELOG.md) | Released user/operational/security changes | Human-readable release history under ENGINEERING policy | Audits, documentation cleanup, task logs or guessed releases |
 
 Machine owners remain [table metadata](table-contracts.json), generated API, manifests/CI and immutable migration lineage. Supporting-only exceptions: [diagram guide](diagrams/README.md) for export/font provenance; [performance tools](../tools/perf/RUNBOOK.md) for the executable-reader runbook contract. Private inputs/fixture disposition: [ENGINEERING](ENGINEERING.md#private-inputs-and-fixtures). Extra files are not competing canonical owners.
+
+## Handoffs and historical records
+
+- **Taking over a task:** read the [current handoff](handoff/HANDOFF.md) as a checkpoint, then verify it against Git and [WORK](../.planning/WORK.md). A handoff does not grant execution authority.
+- **Looking up an earlier decision:** see [plans](superpowers/plans/), [specs](superpowers/specs/), [archived plans](superpowers/archive/plans/) and [archived handoffs](handoff/archive/). These are point-in-time records, not current runbooks or task state. Use [maintained tooling](ENGINEERING.md#maintained-tooling-and-disposable-output) for current commands. Before moving records, confirm closure and check inbound and outbound links; age alone is not a retirement criterion.
+- **Looking for old frontend reference trees:** both were consolidated into `D:/IPCArchives/frontend-reference-snapshots/2026-11-13-frontend-references.zip`, with per-file hashes in the adjacent manifest. This local archive is not an active checkout; product source remains in `frontend/` and `backend/`.

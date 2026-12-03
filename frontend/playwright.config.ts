@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 
 export default defineConfig({
   testDir: fileURLToPath(new URL('./tests', import.meta.url)),
+  outputDir: fileURLToPath(new URL('../.artifacts/test-results/browser', import.meta.url)),
   testMatch: '**/*.spec.ts',
   testIgnore: ['**/e2e-mrx/**'],
   workers: 1,

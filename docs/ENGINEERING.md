@@ -34,7 +34,7 @@ The old `test:ui-*`, source-ownership, smoke, performance and screenshot aliases
 
 Historical screenshots, the old seven-column matrix expectation and legacy UI action paths are evidence for their original build. The maintained tests above describe current controls and have their own assertions.
 
-Keep launch stdout/stderr and disposable output under ignored `.artifacts/` rather than at the repository root. Preserve referenced logs before retirement; the housekeeping receipt maps old root log names to the verified archive. Browser profiles are session caches, while retained design content/previews and hash-bound MRX evidence are different retention classes. Backups/receipts require OPERATIONS authority and are never pruned by a general build cleanup.
+Keep launch stdout/stderr and disposable output under ignored `.artifacts/` rather than at the repository root. Run `npm run be` from the repository root: the Development API writes rolling JSON logs to `.artifacts/logs/` relative to the launch directory; non-Development log paths are unchanged. The ordinary Playwright config writes artifacts to `.artifacts/test-results/browser/` relative to the repository root, regardless of the invocation directory. Preserve referenced logs before retirement; the housekeeping receipt maps old root log names to the verified archive. Browser profiles are session caches, while retained design content/previews and hash-bound MRX evidence are different retention classes. Backups/receipts require OPERATIONS authority and are never pruned by a general build cleanup.
 
 ### Feature intake contract
 

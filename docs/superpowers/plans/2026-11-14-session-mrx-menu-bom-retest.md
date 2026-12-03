@@ -8,7 +8,7 @@
 
 **Tech Stack:** .NET 10/C#, EF Core 9/MySQL, React/TypeScript, Vitest, Playwright, PowerShell evidence runner.
 
-**Spec:** [MRX menu lifecycle](../specs/2026-11-14-mrx-menu-import-lifecycle-design.md), [BOM and ingredient recovery](../specs/2026-11-14-mrx-menu-bom-ingredient-recovery-design.md), [identity and scope hardening](2026-11-14-bom-identity-scope-hardening.md), `docs/domain/material-reconciliation.md` BR-MRX-EDIT-1..9, `docs/DOMAIN.md` BR-GLOBAL-01..04 and NFR-PERF-02.
+**Spec:** [MRX menu lifecycle](../specs/2026-11-14-mrx-menu-import-lifecycle-design.md), [BOM and ingredient recovery](../specs/2026-11-14-mrx-menu-bom-ingredient-recovery-design.md), [identity and scope hardening](../archive/plans/2026-11-14-bom-identity-scope-hardening.md), `docs/domain/material-reconciliation.md` BR-MRX-EDIT-1..9, `docs/DOMAIN.md` BR-GLOBAL-01..04 and NFR-PERF-02.
 
 ## Global constraints
 

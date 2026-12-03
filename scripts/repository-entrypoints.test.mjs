@@ -79,9 +79,9 @@ const retired = {
     'run-mrx-live-e2e-mutation-lifecycle',
   ],
   visual: [
-    'capture-mrx-screenshots', 'capture-all-mrx-nooks', 'capture-all-canonical-routes',
+    'capture-all-canonical-routes',
     'audit-mrx-responsive-deep', 'audit-mrx-matrix-responsive-deep', 'expert-fe-deep-audit',
-    'inspect-ui-reality-live', 'f12-dev-tools-audit', 'inspect-ui-reality',
+    'f12-dev-tools-audit',
     'measure-route-5layers', 'audit-route-states', 'verify-batch1-live-browser',
     'verify-mrx-matrix-and-modal-live', 'verify-mrx-operational-recovery-live',
   ],
