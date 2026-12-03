@@ -1,0 +1,34 @@
+name: Publish bilingual project page
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - name: Render both READMEs
+        shell: pwsh
+        run: ./scripts/Build-ReadmePage.ps1 -OutputDirectory "$env:RUNNER_TEMP/readme-page"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/readme-page
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish page
+        id: deployment
+        uses: actions/deploy-pages@v4
