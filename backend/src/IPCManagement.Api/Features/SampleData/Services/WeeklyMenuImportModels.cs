@@ -70,9 +70,11 @@ internal sealed class ParsedWeeklyMenuItem
     public string Slot { get; set; } = string.Empty;
     public string SlotLabel { get; set; } = string.Empty;
     public string DishName { get; set; } = string.Empty;
+    public string RawDishName { get; set; } = string.Empty;
     public int RowSpan { get; set; } = 1;
     public bool IsMergedContinuation { get; set; }
     public string? DishId { get; set; }
     public bool ExistingDish { get; set; }
     public bool DishMatchAmbiguous { get; set; }
+    public List<string> AmbiguousCandidateLabels { get; } = [];
 }

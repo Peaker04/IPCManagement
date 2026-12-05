@@ -992,4 +992,140 @@ describe('MRX direct source edit', () => {
     expect(result.current.lockedHighlight).toEqual(['2026-06-16']);
     expect(result.current.error?.message).toContain('16/06');
   });
+
+  it('separates blocking error issues from non-blocking missing-BOM warnings in import preview', () => {
+    const result = {
+      ...importPreview(),
+      validation: {
+        isValid: false,
+        hasCriticalErrors: true,
+        errorCount: 1,
+        warningCount: 1,
+        issues: [
+          {
+            severity: 'error',
+            code: 'DISH_MATCH_AMBIGUOUS',
+            message: "Món 'CHẢ CÁ RIM TỐP MỠ' có thể khớp với nhiều món.",
+            sheetName: '30k',
+            rowNumber: 10,
+            column: 'G',
+            cell: 'G10',
+            field: 'dishMapping',
+          },
+          {
+            severity: 'warning',
+            code: 'NEW_DISH',
+            message: "Món 'CÁ TỬU CHIÊN XÙ' chưa có trong ngân hàng món ăn và sẽ được tạo mới khi lưu. Cần bổ sung BOM trước khi tạo nhu cầu nguyên liệu.",
+            sheetName: '30k',
+            rowNumber: 9,
+            column: 'D',
+            cell: 'D9',
+            field: 'dishMapping',
+          },
+        ],
+      },
+    };
+
+    render(<WeeklyMenuImportPreview result={result} priceTierAmount={30000} />);
+
+    const errorBanner = screen.getByRole('alert');
+    expect(errorBanner).toHaveTextContent('Lỗi cần sửa trước khi lưu');
+    expect(errorBanner).toHaveTextContent("Món 'CHẢ CÁ RIM TỐP MỠ'");
+    expect(errorBanner).not.toHaveTextContent("Món 'CÁ TỬU CHIÊN XÙ'");
+
+    const warningHeading = screen.getByText(/Cảnh báo không chặn lưu/);
+    const warningBanner = warningHeading.closest('[role="status"]');
+    expect(warningBanner).not.toBeNull();
+    expect(warningBanner!).toHaveTextContent("Món 'CÁ TỬU CHIÊN XÙ'");
+    expect(warningBanner!).not.toHaveTextContent("Món 'CHẢ CÁ RIM TỐP MỠ'");
+  });
+
+  it('allows committing weekly menu when preview only has NEW_DISH missing-BOM warnings and blocks on errors', async () => {
+    const user = userEvent.setup();
+    const warningOnlyPreview = {
+      ...importPreview(),
+      validation: {
+        isValid: true,
+        hasCriticalErrors: false,
+        errorCount: 0,
+        warningCount: 1,
+        issues: [
+          {
+            severity: 'warning',
+            code: 'NEW_DISH',
+            message: "Món 'CÁ TỬU CHIÊN XÙ' chưa có trong ngân hàng món ăn và sẽ được tạo mới khi lưu. Cần bổ sung BOM trước khi tạo nhu cầu nguyên liệu.",
+            sheetName: '30k',
+            rowNumber: 9,
+            column: 'D',
+            cell: 'D9',
+            field: 'dishMapping',
+          },
+        ],
+      },
+    };
+    const errorPreview = {
+      ...importPreview(),
+      previewToken: null,
+      previewExpiresAt: null,
+      validation: {
+        isValid: false,
+        hasCriticalErrors: true,
+        errorCount: 1,
+        warningCount: 1,
+        issues: [
+          {
+            severity: 'error',
+            code: 'DISH_MATCH_AMBIGUOUS',
+            message: "Món 'CHẢ CÁ RIM TỐP MỠ' có thể khớp với nhiều món.",
+            sheetName: '30k',
+            rowNumber: 10,
+            column: 'G',
+            cell: 'G10',
+            field: 'dishMapping',
+          },
+          ...warningOnlyPreview.validation.issues,
+        ],
+      },
+    };
+
+    const previewSpy = vi.spyOn(weeklyMenuApi, 'previewWeeklyMenuImport')
+      .mockResolvedValueOnce(errorPreview)
+      .mockResolvedValueOnce(warningOnlyPreview);
+    const commitSpy = vi.spyOn(weeklyMenuApi, 'commitWeeklyMenuImport')
+      .mockResolvedValue({ ...warningOnlyPreview, committed: true });
+    vi.spyOn(weeklyMenuApi, 'getMenuSchedules').mockResolvedValue([
+      { menuScheduleId: 'schedule-1', serviceDate: '2026-06-15', shiftName: 'MORNING', status: 'DRAFT' },
+    ]);
+    vi.spyOn(weeklyMenuApi, 'publishMenuSchedule').mockResolvedValue({});
+    const onSuccess = vi.fn();
+
+    render(
+      <WeeklyMenuImportModal
+        isOpen
+        onClose={() => {}}
+        customers={[{ customerId: 'customer-1', customerCode: 'WL', customerName: 'WENDLER' }]}
+        initialCustomerId="customer-1"
+        initialWeekStartDate="2026-06-15"
+        onImportSuccess={onSuccess}
+      />,
+    );
+
+    await user.click(await screen.findByRole('radio', { name: /30.000/ }));
+    await user.upload(screen.getByLabelText(/Chọn file Excel thực đơn/i), new File(['menu'], 'wl-error.xlsx'));
+    await user.click(screen.getByRole('button', { name: 'Xem trước' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Lỗi cần sửa trước khi lưu');
+    expect(screen.getByRole('button', { name: 'Xác nhận nhập' })).toBeDisabled();
+
+    await user.upload(screen.getByLabelText(/Thay file đang chọn/i), new File(['menu2'], 'wl 7.12.xlsx'));
+    await user.click(screen.getByRole('button', { name: 'Xem trước' }));
+
+    expect(await screen.findByText(/Cảnh báo không chặn lưu/)).toBeVisible();
+    const confirmButton = screen.getByRole('button', { name: 'Xác nhận nhập' });
+    expect(confirmButton).toBeEnabled();
+    await user.click(confirmButton);
+    await waitFor(() => expect(commitSpy).toHaveBeenCalledTimes(1));
+    expect(onSuccess).toHaveBeenCalledWith({ customerId: 'customer-1', weekStartDate: '2026-06-15' });
+    expect(previewSpy).toHaveBeenCalledTimes(2);
+  });
 });

@@ -46,6 +46,9 @@ internal sealed class WeeklyMenuImportPersistence(
         var existingDishes = await context.Dishes
             .Include(dish => dish.Dishboms)
             .ToListAsync(cancellationToken);
+        var existingDishesById = existingDishes.ToDictionary(
+            dish => GuidHelper.ToGuidString(dish.DishId),
+            StringComparer.OrdinalIgnoreCase);
         var menuCodes = plan.Items.Select(item => BuildMenuCode(customer, item.ServiceDate, item.DbShiftName)).Distinct().ToList();
         var serviceDates = plan.Items.Select(item => item.ServiceDate).Distinct().ToList();
         var existingMenus = await context.Menus.Where(menu => menuCodes.Contains(menu.MenuCode)).ToListAsync(cancellationToken);
@@ -102,9 +105,8 @@ internal sealed class WeeklyMenuImportPersistence(
             foreach (var parsedItem in group.OrderBy(item => item.SourceOrder))
             {
                 var dish = EnsureImportedMenuDish(
-                    parsedItem.DishName,
-                    parsedItem.SectionKey,
-                    parsedItem.SlotLabel,
+                    parsedItem,
+                    existingDishesById,
                     existingDishes,
                     result.Counts,
                     version);
@@ -421,21 +423,33 @@ internal sealed class WeeklyMenuImportPersistence(
     }
 
     private Dish EnsureImportedMenuDish(
-        string dishName,
-        string dishGroup,
-        string dishType,
+        ParsedWeeklyMenuItem parsedItem,
+        Dictionary<string, Dish> existingDishesById,
         List<Dish> dishes,
         SampleDataImportCountsDto counts,
         MenuVersion version)
     {
-        var cleanDishName = WeeklyMenuWorkbookSyntaxPolicy.NormalizeDishCell(dishName);
-        var normalized = WeeklyMenuImportProjection.NormalizeDishMatchKey(dishName);
+        if (!string.IsNullOrWhiteSpace(parsedItem.DishId) &&
+            existingDishesById.TryGetValue(parsedItem.DishId, out var resolvedExisting))
+        {
+            var reactivated = resolvedExisting.IsActive != true;
+            resolvedExisting.IsActive = true;
+            if (reactivated)
+            {
+                counts.DishesUpdated++;
+            }
+            return resolvedExisting;
+        }
+
+        var cleanDishName = WeeklyMenuWorkbookSyntaxPolicy.NormalizeDishCell(parsedItem.DishName);
+        var normalized = WeeklyMenuImportProjection.NormalizeDishMatchKey(parsedItem.DishName);
         var existing = dishes
             .Where(item => string.Equals(
                 WeeklyMenuImportProjection.NormalizeDishMatchKey(item.DishName),
                 normalized,
                 StringComparison.OrdinalIgnoreCase))
-            .OrderByDescending(WeeklyMenuImportProjection.HasPublishedBom)
+            .OrderByDescending(item => item.IsActive != false)
+            .ThenByDescending(WeeklyMenuImportProjection.HasPublishedBom)
             .ThenBy(item => WeeklyMenuImportProjection.HasPortionSuffix(item.DishName))
             .ThenBy(item => item.DishName.Length)
             .FirstOrDefault();
@@ -454,7 +468,9 @@ internal sealed class WeeklyMenuImportPersistence(
 
         // Workbook section/slot belongs to the menu line and is persisted in MenuItem.DishSlot.
         // A newly discovered dish must stay uncategorized until the global catalog is reviewed.
-        return EnsureDish(cleanDishName, null, null, dishes, counts, version);
+        var created = EnsureDish(cleanDishName, null, null, dishes, counts, version);
+        existingDishesById.TryAdd(GuidHelper.ToGuidString(created.DishId), created);
+        return created;
     }
 
     private Dish EnsureDish(

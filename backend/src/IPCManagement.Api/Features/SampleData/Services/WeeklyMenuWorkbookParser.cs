@@ -237,8 +237,9 @@ internal static class WeeklyMenuWorkbookParser
 
             foreach (var dayColumn in dayColumns)
             {
-                var dishName = WeeklyMenuWorkbookSyntaxPolicy.NormalizeDishCell(
-                    WeeklyMenuWorkbookSyntaxPolicy.GetColumnValue(row.Cells, dayColumn.Column));
+                var rawCell = WeeklyMenuWorkbookSyntaxPolicy.GetColumnValue(row.Cells, dayColumn.Column);
+                var rawDishName = WeeklyMenuWorkbookSyntaxPolicy.NormalizeRawDishCell(rawCell);
+                var dishName = WeeklyMenuWorkbookSyntaxPolicy.NormalizeDishCell(rawCell);
                 if (string.IsNullOrWhiteSpace(dishName))
                 {
                     continue;
@@ -267,6 +268,7 @@ internal static class WeeklyMenuWorkbookParser
                     Slot = slot,
                     SlotLabel = label.Trim(),
                     DishName = dishName,
+                    RawDishName = rawDishName,
                     RowSpan = ResolveMergedRowSpan(row, dayColumn.Column),
                     IsMergedContinuation = IsMergedContinuation(row, dayColumn.Column)
                 });

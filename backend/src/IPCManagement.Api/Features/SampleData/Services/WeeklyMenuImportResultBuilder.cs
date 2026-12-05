@@ -55,27 +55,79 @@ internal sealed class WeeklyMenuImportResultBuilder(IpcManagementContext context
         };
         result.PreviewDiff = await BuildDiffAsync(plan, customer, cancellationToken);
 
+        var exactDuplicateDishIds = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        foreach (var parsedItem in plan.Items)
+        {
+            parsedItem.DishId = null;
+            parsedItem.ExistingDish = false;
+            parsedItem.DishMatchAmbiguous = false;
+            parsedItem.AmbiguousCandidateLabels.Clear();
+
+            var key = WeeklyMenuImportProjection.NormalizeDishMatchKey(parsedItem.DishName);
+            if (!existingByName.TryGetValue(key, out var matchingDishes) || matchingDishes.Count <= 1)
+            {
+                continue;
+            }
+
+            var active = matchingDishes.Where(dish => dish.IsActive != false).ToList();
+            var pool = active.Count > 0 ? active : matchingDishes;
+            if (pool.Count <= 1)
+            {
+                continue;
+            }
+
+            var cleanKey = WeeklyMenuImportProjection.NormalizeExactDishName(parsedItem.DishName);
+            var rawKey = WeeklyMenuImportProjection.NormalizeExactDishName(parsedItem.RawDishName);
+            var rawExact = !string.IsNullOrEmpty(rawKey) && !string.Equals(rawKey, cleanKey, StringComparison.OrdinalIgnoreCase)
+                ? pool.Where(dish => string.Equals(WeeklyMenuImportProjection.NormalizeExactDishName(dish.DishName), rawKey, StringComparison.OrdinalIgnoreCase)).ToList()
+                : [];
+            var exact = rawExact.Count > 0
+                ? rawExact
+                : pool.Where(dish => string.Equals(WeeklyMenuImportProjection.NormalizeExactDishName(dish.DishName), cleanKey, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (exact.Count > 1)
+            {
+                foreach (var dish in exact)
+                {
+                    exactDuplicateDishIds.TryAdd(GuidHelper.ToGuidString(dish.DishId), dish.DishId);
+                }
+            }
+        }
+
+        HashSet<string>? publishedBomIds = null;
+        if (exactDuplicateDishIds.Count > 0)
+        {
+            var duplicateIds = exactDuplicateDishIds.Values.ToList();
+            var bomRows = await context.Dishboms
+                .AsNoTracking()
+                .Where(bom => duplicateIds.Contains(bom.DishId))
+                .Select(bom => new { bom.DishId, bom.BomStatus })
+                .ToListAsync(cancellationToken);
+            publishedBomIds = bomRows
+                .Where(bom => string.Equals(bom.BomStatus, "PUBLISHED", StringComparison.OrdinalIgnoreCase))
+                .Select(bom => GuidHelper.ToGuidString(bom.DishId))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
+
         foreach (var parsedItem in plan.Items)
         {
             var key = WeeklyMenuImportProjection.NormalizeDishMatchKey(parsedItem.DishName);
             if (existingByName.TryGetValue(key, out var matchingDishes))
             {
-                var exactMatches = matchingDishes
-                    .Where(dish => string.Equals(dish.DishName.Trim(), parsedItem.DishName.Trim(), StringComparison.OrdinalIgnoreCase))
-                    .ToList();
-                if (exactMatches.Count == 1)
+                var match = WeeklyMenuImportProjection.ResolveCatalogDish(
+                    matchingDishes,
+                    parsedItem.DishName,
+                    parsedItem.RawDishName,
+                    publishedBomIds);
+                if (match.MatchedDish is not null)
                 {
-                    parsedItem.DishId = GuidHelper.ToGuidString(exactMatches[0].DishId);
+                    parsedItem.DishId = GuidHelper.ToGuidString(match.MatchedDish.DishId);
                     parsedItem.ExistingDish = true;
                 }
-                else if (matchingDishes.Count == 1)
-                {
-                    parsedItem.DishId = GuidHelper.ToGuidString(matchingDishes[0].DishId);
-                    parsedItem.ExistingDish = true;
-                }
-                else
+                else if (match.IsAmbiguous)
                 {
                     parsedItem.DishMatchAmbiguous = true;
+                    parsedItem.AmbiguousCandidateLabels.AddRange(
+                        WeeklyMenuImportProjection.FormatAmbiguousDishCandidates(match.ConflictingCandidates));
                 }
             }
 

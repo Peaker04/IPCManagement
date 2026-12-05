@@ -118,20 +118,23 @@ internal static class WeeklyMenuImportValidationPolicy
             .Where(item => item.DishMatchAmbiguous)
             .Select(item => $"{item.SourceColumn}{item.SourceRowNumber}")
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var item in plan.Items.Where(item => item.DishMatchAmbiguous))
+        foreach (var item in plan.Items.Where(item => item.DishMatchAmbiguous && !item.IsMergedContinuation))
         {
+            var message = item.AmbiguousCandidateLabels.Count > 0
+                ? $"Món '{item.DishName}' có thể khớp với nhiều món trong ngân hàng món ăn ({string.Join(", ", item.AmbiguousCandidateLabels)}). Vui lòng dùng đúng tên món đầy đủ hoặc tắt bớt món trùng trong Danh mục món ăn rồi kiểm tra lại."
+                : $"Món '{item.DishName}' có thể khớp với nhiều món trong ngân hàng món ăn. Vui lòng dùng đúng tên món đầy đủ rồi kiểm tra lại.";
             AddIssue(
                 validation,
                 "error",
                 "DISH_MATCH_AMBIGUOUS",
-                $"Món '{item.DishName}' có thể khớp với nhiều món trong ngân hàng món ăn. Vui lòng dùng đúng tên món đầy đủ rồi kiểm tra lại.",
+                message,
                 plan.SheetName,
                 item.SourceRowNumber,
                 item.SourceColumn,
                 "dishMapping");
         }
 
-        foreach (var row in rows.Where(row => !row.ExistingDish && !ambiguousCells.Contains($"{row.SourceColumn}{row.SourceRowNumber}")))
+        foreach (var row in rows.Where(row => !row.ExistingDish && !row.IsMergedContinuation && !ambiguousCells.Contains($"{row.SourceColumn}{row.SourceRowNumber}")))
         {
             AddIssue(
                 validation,
