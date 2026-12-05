@@ -87,9 +87,12 @@ internal static class WeeklyMenuWorkbookSyntaxPolicy
         return string.Equals(normalized, "MON", StringComparison.OrdinalIgnoreCase) ? "main" : null;
     }
 
+    internal static string NormalizeRawDishCell(string value)
+        => Regex.Replace((value ?? string.Empty).Normalize(NormalizationForm.FormC).Trim(), @"\s+", " ");
+
     internal static string NormalizeDishCell(string value)
     {
-        var normalized = Regex.Replace(value.Trim(), @"\s+", " ");
+        var normalized = NormalizeRawDishCell(value);
         normalized = Regex.Replace(normalized, @"\b\d+\s*(g|gram)\b", " ", RegexOptions.IgnoreCase);
         return Regex.Replace(normalized, @"\s+", " ").Trim();
     }

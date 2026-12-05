@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Button } from '../../components/ui/button';
 import { getMrxShiftLabel, MRX_SHIFT_OPTIONS } from '../../constants/mrxConstants';
 import { Badge } from '../../components/ui/badge';
+import { InlineBanner } from '../../components/ui/inline-banner';
 import { Num } from '../../components/ui/num';
 import { DataGrid, type ColumnDef } from '../../components/workbench/DataGrid';
 import { PaginationBar } from '../../components/workbench/PaginationBar';
@@ -79,6 +80,9 @@ export function WeeklyMenuImportPreview({ result, priceTierAmount }: { result: W
   const [page, setPage] = useState(1);
   const [showSource, setShowSource] = useState(false);
   const hasErrors = result.validation.hasCriticalErrors || !result.validation.isValid;
+  const errorIssues = result.validation.issues.filter(issue => issue.severity.toLowerCase() === 'error');
+  const warningIssues = result.validation.issues.filter(issue => issue.severity.toLowerCase() !== 'error');
+  const warningCount = warningIssues.length + result.warnings.length;
   const days = result.mrxDayOutcomes ?? [];
   const rows = [...result.rows].sort((left, right) => left.serviceDate.localeCompare(right.serviceDate)
     || left.dbShiftName.localeCompare(right.dbShiftName) || left.variant.localeCompare(right.variant) || left.sourceRowNumber - right.sourceRowNumber);
@@ -124,10 +128,31 @@ export function WeeklyMenuImportPreview({ result, priceTierAmount }: { result: W
         <tr key={day.serviceDate} className="h-9 border-b border-slate-100"><td className="p-2">{toVietnameseDate(day.serviceDate)}</td><td className="p-2">{day.outcome === 'CHANGED' ? 'Thay đổi' : day.outcome === 'UNCHANGED' ? 'Không đổi' : day.outcome === 'LOCKED_IDENTICAL' ? 'Đã xuất kho – giống, bỏ qua' : day.outcome === 'LOCKED_CONFLICT' ? 'Đã xuất kho – khác, bị chặn' : day.outcome}</td></tr>
       ))}</tbody></table>}
       {days.some(day => day.outcome === 'LOCKED_CONFLICT') && <p role="alert">Không thể lưu vì file thay đổi ngày đã xuất kho.</p>}
-      {(result.validation.issues.length > 0 || result.warnings.length > 0) && <ul className="list-disc pl-4 space-y-1">
-        {result.validation.issues.map((issue, index) => <li key={`issue-${index}`}>{issue.message}{issue.sheetName ? ` · ${issue.sheetName}` : ''}{issue.cell ? ` · ${issue.cell}` : ''}</li>)}
-        {result.warnings.map((warning, index) => <li key={`warning-${index}`}>{warning}</li>)}
-      </ul>}
+      {errorIssues.length > 0 && (
+        <InlineBanner variant="error" title={`Lỗi cần sửa trước khi lưu (${errorIssues.length})`}>
+          <ul className="list-disc pl-4 space-y-1">
+            {errorIssues.map((issue, index) => (
+              <li key={`error-${index}`}>
+                {issue.message}{issue.sheetName ? ` · ${issue.sheetName}` : ''}{issue.cell ? ` · ${issue.cell}` : ''}
+              </li>
+            ))}
+          </ul>
+        </InlineBanner>
+      )}
+      {warningCount > 0 && (
+        <InlineBanner variant="warning" title={`Cảnh báo không chặn lưu (${warningCount}) — vẫn lưu được thực đơn, bổ sung BOM sau`}>
+          <ul className="list-disc pl-4 space-y-1">
+            {warningIssues.map((issue, index) => (
+              <li key={`warning-issue-${index}`}>
+                {issue.message}{issue.sheetName ? ` · ${issue.sheetName}` : ''}{issue.cell ? ` · ${issue.cell}` : ''}
+              </li>
+            ))}
+            {result.warnings.map((warning, index) => (
+              <li key={`warning-${index}`}>{warning}</li>
+            ))}
+          </ul>
+        </InlineBanner>
+      )}
     </section>
   );
 }

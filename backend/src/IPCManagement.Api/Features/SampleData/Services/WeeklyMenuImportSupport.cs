@@ -171,9 +171,103 @@ internal static class WeeklyMenuImportProjection
         return normalized.Trim();
     }
 
+    public static string NormalizeExactDishName(string? value)
+        => Regex.Replace((value ?? string.Empty).Normalize(NormalizationForm.FormC).Trim(), @"\s+", " ");
+
+    public static DishCatalogMatchResult ResolveCatalogDish(
+        IReadOnlyList<Dish> candidates,
+        string dishName,
+        string? rawDishName = null,
+        IReadOnlySet<string>? publishedBomDishIds = null)
+    {
+        if (candidates.Count == 0)
+        {
+            return new(null, false, []);
+        }
+
+        var active = candidates.Where(dish => dish.IsActive != false).ToList();
+        var pool = active.Count > 0 ? active : candidates.ToList();
+        if (pool.Count == 1)
+        {
+            return new(pool[0], false, []);
+        }
+
+        DishCatalogMatchResult? TryResolveExact(List<Dish> exact)
+        {
+            if (exact.Count == 0)
+            {
+                return null;
+            }
+
+            if (exact.Count == 1)
+            {
+                return new(exact[0], false, []);
+            }
+
+            var bomExact = exact
+                .Where(dish => publishedBomDishIds?.Contains(GuidHelper.ToGuidString(dish.DishId)) ?? HasPublishedBom(dish))
+                .ToList();
+            return bomExact.Count == 1
+                ? new(bomExact[0], false, [])
+                : new(null, true, exact);
+        }
+
+        var cleanKey = NormalizeExactDishName(dishName);
+        var rawKey = NormalizeExactDishName(rawDishName);
+        if (!string.IsNullOrEmpty(rawKey) && !string.Equals(rawKey, cleanKey, StringComparison.OrdinalIgnoreCase))
+        {
+            var rawExact = pool
+                .Where(dish => string.Equals(NormalizeExactDishName(dish.DishName), rawKey, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (TryResolveExact(rawExact) is { } rawResolved)
+            {
+                return rawResolved;
+            }
+        }
+
+        var cleanExact = pool
+            .Where(dish => string.Equals(NormalizeExactDishName(dish.DishName), cleanKey, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (TryResolveExact(cleanExact) is { } cleanResolved)
+        {
+            return cleanResolved;
+        }
+
+        return new(null, true, pool);
+    }
+
+    public static IReadOnlyList<string> FormatAmbiguousDishCandidates(IReadOnlyList<Dish> candidates)
+    {
+        if (candidates.Count == 0)
+        {
+            return [];
+        }
+
+        var ordered = candidates
+            .OrderBy(dish => dish.DishName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(dish => dish.DishCode, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var hasCollidingNames = ordered
+            .GroupBy(dish => NormalizeExactDishName(dish.DishName), StringComparer.OrdinalIgnoreCase)
+            .Any(group => group.Count() > 1);
+        var labels = ordered
+            .Take(4)
+            .Select(dish => hasCollidingNames
+                ? $"'{dish.DishName.Trim()}' ({dish.DishCode})"
+                : $"'{dish.DishName.Trim()}'")
+            .ToList();
+        if (ordered.Count > 4)
+        {
+            labels.Add("...");
+        }
+
+        return labels;
+    }
+
     public static Dish SelectPreferredImportedDish(IEnumerable<Dish> dishes)
         => dishes
-            .OrderByDescending(HasPublishedBom)
+            .OrderByDescending(dish => dish.IsActive != false)
+            .ThenByDescending(HasPublishedBom)
             .ThenBy(dish => HasPortionSuffix(dish.DishName))
             .ThenBy(dish => dish.DishName.Length)
             .First();
@@ -251,3 +345,8 @@ internal static class WeeklyMenuImportProjection
         return builder.ToString().Normalize(NormalizationForm.FormC);
     }
 }
+
+internal readonly record struct DishCatalogMatchResult(
+    Dish? MatchedDish,
+    bool IsAmbiguous,
+    IReadOnlyList<Dish> ConflictingCandidates);
