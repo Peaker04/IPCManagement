@@ -62,7 +62,7 @@ export function ReconciliationDispositionModal({
   }, [isOpen, isCompleted, categoryRetry]);
 
   const handleSave = async () => {
-    if (isSubmitting || isCompleted || categoryError || !categories.some((option) => option.value === category) || targetLines.length === 0 || targetLines.some((line) => (line.issuedRequiredDifference ?? 0) <= 0) || !reason.trim()) return;
+    if (isSubmitting || isCompleted || categoryError || !categories.some((option) => option.value === category) || targetLines.length === 0 || targetLines.some((line) => line.dailyLineId ? (line.issuedRequiredDifference ?? 0) <= 0 : (line.issuedRequiredDifference ?? 0) === 0) || !reason.trim()) return;
     setIsSubmitting(true);
     setError(null);
 

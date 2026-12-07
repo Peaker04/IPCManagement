@@ -76,7 +76,7 @@ describe('Gate 4: Synchronous Render #1 Cache-Hit & Anti-Skeleton Verification',
       dates: [
         {
           serviceDate: testDate,
-          status: 'PENDING',
+          status: 'PARTIAL',
           isApplicable: true,
           requiredQuantity: 15,
           issuedQuantity: 10,
@@ -282,7 +282,7 @@ describe('Gate 4: Synchronous Render #1 Cache-Hit & Anti-Skeleton Verification',
 
     // SYNCHRONOUS ASSERTIONS AT RENDER #1:
     expect(screen.queryByRole('status', { name: 'Đang tải nội dung' })).not.toBeInTheDocument();
-    expect(screen.queryByText('Chưa có dữ liệu đối soát cho ngày đã chọn')).not.toBeInTheDocument();
+    expect(screen.queryByText('Chưa có dữ liệu rà soát dòng ngày')).not.toBeInTheDocument();
     expect(screen.getByText('Cá lóc tươi làm sạch')).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Chọn khách hàng đối soát' })).toHaveValue('ANV');
   });
@@ -589,9 +589,9 @@ describe('Gate 4: Synchronous Render #1 Cache-Hit & Anti-Skeleton Verification',
     expect(screen.getAllByText('MR-DAV-20260921-FULLDAY').length).toBeGreaterThanOrEqual(1);
   });
 
-  it('Cold Start Guard: Does NOT flash premature Empty State while parent catalog is bootstrapping', () => {
+  it('Cold Start Guard: Displays loading skeleton and does NOT flash premature Empty State while parent catalog is bootstrapping', () => {
     // Both serverStateCache and workspaceSessionStore are completely empty.
-    // Component is bootstrapping: must stay in loading/fetching state and NOT flash empty state!
+    // Component is bootstrapping: must show loading skeleton and NOT flash empty state!
     vi.spyOn(mrxApi, 'getBatchPage').mockImplementation(() => new Promise(() => {}));
     render(
       <AuthProvider>
@@ -603,22 +603,31 @@ describe('Gate 4: Synchronous Render #1 Cache-Hit & Anti-Skeleton Verification',
       </AuthProvider>
     );
 
-    // MUST NOT prematurely flash the empty state while catalog is bootstrapping!
+    expect(screen.getByRole('status', { name: 'Đang tải nội dung' })).toBeInTheDocument();
     expect(screen.queryByText('Không có định lượng cho ngày đã chọn')).not.toBeInTheDocument();
   });
 
-  it('L2 Cache Persistence: Rehydrates cached items from sessionStorage on initial load across simulated page refreshes', () => {
+  it('L2 Cache Persistence: Rehydrates cached items from sessionStorage on fresh module initialization (evicting L1 memory)', () => {
     const testBatchId = 'batch-l2-test-refresh';
     const mockData = { batchId: testBatchId, status: 'COMPLETED' };
+    const cacheKey = `mrx_recon_${testBatchId}_2026-09-21`;
 
-    // Set item in serverStateCache, which writes to L1 memory and L2 sessionStorage
-    serverStateCache.set(`mrx_recon_${testBatchId}_2026-09-21`, mockData);
+    // Set item in serverStateCache (populates L1 Map + L2 sessionStorage)
+    serverStateCache.set(cacheKey, mockData);
+    expect(sessionStorage.getItem(`ipc_l2_cache:${cacheKey}`)).toBeTruthy();
 
-    expect(sessionStorage.getItem(`ipc_l2_cache:mrx_recon_${testBatchId}_2026-09-21`)).toBeTruthy();
+    // Evict L1 memory and rehydrate strictly from L2 sessionStorage without splitting module singletons
+    const internal = serverStateCache as unknown as {
+      store: Map<string, unknown>;
+      hydrateFromSession(): void;
+    };
+    internal.store.clear();
+    expect(serverStateCache.get(cacheKey)).toBeNull();
+    internal.hydrateFromSession();
 
-    // Verify reading from serverStateCache returns the cached item synchronously
-    const cached = serverStateCache.get<typeof mockData>(`mrx_recon_${testBatchId}_2026-09-21`);
-    expect(cached?.data.batchId).toBe(testBatchId);
+    const cached = serverStateCache.get<typeof mockData>(cacheKey);
+    expect(cached?.data).toEqual(mockData);
+    expect(cached?.isStale).toBe(false);
   });
 
   it('E2: useWorkbenchQuery warm-cache transition synchronizes stateData and resolvedCacheKey so TTL expiry never reverts to previous cacheKey data', async () => {

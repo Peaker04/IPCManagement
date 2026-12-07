@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from 'react';
+import { memo, useMemo, useState, type ReactNode } from 'react';
 import { MrxQuantityInput } from '../MrxQuantityInput';
 import { LocalFindBar } from '../../../components/workbench/LocalFindBar';
 import { DataGrid, type ColumnDef } from '../../../components/workbench/DataGrid';
@@ -45,6 +45,7 @@ export interface MrxDailyLinesBranchProps {
   lastRevisionAt?: string | null;
   lastRevisionByName?: string | null;
   lastRevisionByRole?: string | null;
+  metadata?: ReactNode;
 }
 
 type IssueDraftCellProps = {
@@ -92,6 +93,7 @@ export function MrxDailyLinesBranch({
   lastRevisionAt,
   lastRevisionByName,
   lastRevisionByRole,
+  metadata,
 }: MrxDailyLinesBranchProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const query = searchText(searchTerm);
@@ -115,7 +117,7 @@ export function MrxDailyLinesBranch({
       id: 'ingredient',
       header: 'Nguyên liệu thực phẩm',
       width: 'var(--mrx-warehouse-ingredient-width, 26%)',
-      minWidth: 'var(--mrx-warehouse-ingredient-width, 220px)',
+      minWidth: 'var(--mrx-warehouse-ingredient-width, 185px)',
       cell: (line) => (
         <div className="flex min-w-0 flex-col items-start">
           <span className="max-w-full whitespace-normal wrap-anywhere font-semibold text-slate-900 text-sm">{line.ingredientName}</span>
@@ -123,10 +125,10 @@ export function MrxDailyLinesBranch({
         </div>
       ),
     },
-    { id: 'unit', header: 'ĐVT', width: 'var(--mrx-warehouse-flex-width, 12%)', minWidth: '100px', align: 'center', cell: (line) => <span className="whitespace-normal wrap-anywhere font-mono text-xs text-slate-700">{line.unitName}</span> },
-    { id: 'required', header: 'Tổng nhu cầu tuần', width: '20%', minWidth: '174px', align: 'right', cell: (line) => <Num value={line.requiredQuantity} format="plain" decimals={6} suffix={` ${line.unitName}`} className="font-bold text-slate-900 text-sm" /> },
-    { id: 'issued', header: 'Tổng đã xuất thực tế', width: '20%', minWidth: '174px', align: 'right', cell: (line) => <Num value={line.issuedQuantity} format="plain" decimals={6} suffix={` ${line.unitName}`} className="font-mono text-sm" /> },
-    { id: 'remaining', header: 'Còn lại phải xuất', width: '22%', minWidth: '174px', align: 'right', cell: (line) => line.remainingQuantity == null ? <span className="text-xs text-slate-600">Chưa xác định</span> : <Num value={line.remainingQuantity} format="plain" decimals={6} suffix={` ${line.unitName}`} className={line.remainingQuantity > 0 ? 'text-amber-700 font-bold font-mono text-sm' : 'text-slate-600 font-mono text-sm'} /> },
+    { id: 'unit', header: 'ĐVT', width: 'var(--mrx-warehouse-flex-width, 10%)', minWidth: '80px', align: 'center', cell: (line) => <span className="whitespace-normal wrap-anywhere font-mono text-xs text-slate-700">{line.unitName}</span> },
+    { id: 'required', header: 'Tổng nhu cầu tuần', width: '21%', minWidth: '140px', align: 'right', cell: (line) => <Num value={line.requiredQuantity} format="plain" decimals={6} suffix={` ${line.unitName}`} className="font-bold text-slate-900 text-sm" /> },
+    { id: 'issued', header: 'Tổng đã xuất thực tế', width: '21%', minWidth: '140px', align: 'right', cell: (line) => <Num value={line.issuedQuantity} format="plain" decimals={6} suffix={` ${line.unitName}`} className="font-mono text-sm" /> },
+    { id: 'remaining', header: 'Còn lại phải xuất', width: '22%', minWidth: '140px', align: 'right', cell: (line) => line.remainingQuantity == null ? <span className="text-xs text-slate-600">Chưa xác định</span> : <Num value={line.remainingQuantity} format="plain" decimals={6} suffix={` ${line.unitName}`} className={line.remainingQuantity > 0 ? 'text-amber-700 font-bold font-mono text-sm' : 'text-slate-600 font-mono text-sm'} /> },
   ], []);
 
   const columns = useMemo<ColumnDef<typeof lines[number]>[]>(() => [
@@ -134,7 +136,7 @@ export function MrxDailyLinesBranch({
       id: 'ingredient',
       header: 'Nguyên liệu thực phẩm',
       width: 'var(--mrx-warehouse-ingredient-width, 26%)',
-      minWidth: 'var(--mrx-warehouse-ingredient-width, 220px)',
+      minWidth: 'var(--mrx-warehouse-ingredient-width, 185px)',
       cell: (line) => (
         <div className="flex min-w-0 flex-col items-start">
           <span className="max-w-full whitespace-normal wrap-anywhere font-semibold text-slate-900 text-sm">{line.ingredientName}</span>
@@ -145,16 +147,16 @@ export function MrxDailyLinesBranch({
     {
       id: 'required',
       header: 'Nhu cầu ca',
-      width: 'var(--mrx-warehouse-flex-width, 21%)',
-      minWidth: '174px',
+      width: 'var(--mrx-warehouse-flex-width, 20%)',
+      minWidth: '130px',
       align: 'right',
       cell: (line) => <span className="inline-flex max-w-full flex-wrap items-baseline justify-end gap-x-1"><Num value={line.requiredQuantity} format="plain" decimals={6} />{' '}<span className="whitespace-normal break-words text-xs">{line.canonicalUnitName}</span></span>,
     },
     {
       id: 'issued',
       header: 'Thực xuất cửa kho',
-      width: '17%',
-      minWidth: '140px',
+      width: '18%',
+      minWidth: '125px',
       align: 'right',
       cell: (line) => (
         <IssueQuantityCell
@@ -170,7 +172,7 @@ export function MrxDailyLinesBranch({
       id: 'reason',
       header: 'Lý do chênh lệch (nếu vượt)',
       width: '18%',
-      minWidth: '150px',
+      minWidth: '135px',
       cell: (line) => {
         const issued = normalizeQuantity(Number(quantities[line.dailyLineId]));
         const isOver = issued > line.requiredQuantity;
@@ -190,7 +192,7 @@ export function MrxDailyLinesBranch({
       id: 'status',
       header: 'Trạng thái nghiệp vụ',
       width: '18%',
-      minWidth: '156px',
+      minWidth: '135px',
       align: 'center',
       cell: (line) => {
         if (awaitingIssueProjection) return <Badge variant="neutral" size="sm">Chờ cập nhật</Badge>;
@@ -216,13 +218,18 @@ export function MrxDailyLinesBranch({
       total={isWeeklyAll ? weeklyAggregateLines.length : lines.length}
       clearLabel="Xóa tìm trong phiếu"
       scope={`${isWeeklyAll ? 'Tìm trong tổng hợp tuần' : 'Tìm trong phiếu ngày'}; không đổi phạm vi phiếu.`}>
-      {!isWeeklyAll && lastRevisionAt && (
-        <div role="status" className="ml-auto flex flex-wrap items-center gap-1.5 text-xs text-slate-700 bg-blue-50/70 border border-blue-200 px-2.5 py-1 rounded">
-          <strong className="font-semibold text-slate-900">Định lượng đã được điều chỉnh</strong>
-          <span className="text-slate-300">·</span>
-          <span>
-            Lúc {formatVietnameseDateTime(lastRevisionAt)}{lastRevisionByName ? ` bởi ${lastRevisionByName}${lastRevisionByRole ? ` (${lastRevisionByRole})` : ''}` : ''}.
-          </span>
+      {((!isWeeklyAll && lastRevisionAt) || metadata) && (
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+          {!isWeeklyAll && lastRevisionAt && (
+            <div role="status" className="flex flex-wrap items-center gap-1.5 text-xs text-slate-700 bg-blue-50/70 border border-blue-200 px-2.5 py-1 rounded">
+              <strong className="font-semibold text-slate-900">Định lượng đã được điều chỉnh</strong>
+              <span className="text-slate-300">·</span>
+              <span>
+                Lúc {formatVietnameseDateTime(lastRevisionAt)}{lastRevisionByName ? ` bởi ${lastRevisionByName}${lastRevisionByRole ? ` (${lastRevisionByRole})` : ''}` : ''}.
+              </span>
+            </div>
+          )}
+          {metadata}
         </div>
       )}
     </LocalFindBar>
@@ -236,7 +243,7 @@ export function MrxDailyLinesBranch({
           data={filteredWeeklyLines}
           columns={weeklyColumns}
           className="mrx-warehouse-quantity-grid"
-          minWidth="min-w-[840px]"
+          minWidth="min-w-[740px]"
           scrollLabel="Bảng tổng hợp xuất kho theo tuần"
           keyExtractor={(row) => row.id}
           emptyMessage={searchTerm.trim() ? "Không tìm thấy nguyên liệu nào khớp với từ khóa." : "Tuần đối soát này chưa có nguyên liệu nào được phân bổ."}
@@ -252,7 +259,7 @@ export function MrxDailyLinesBranch({
         data={filteredLines}
         columns={columns}
         className="mrx-warehouse-quantity-grid"
-        minWidth="min-w-[840px]"
+        minWidth="min-w-[740px]"
         scrollLabel="Bảng định lượng xuất kho theo ngày"
         keyExtractor={(line) => line.dailyLineId}
         emptyMessage={searchTerm.trim() ? "Không tìm thấy nguyên liệu nào khớp với từ khóa." : "Không có nguyên liệu nào cần xuất kho cho ngày đã chọn."}

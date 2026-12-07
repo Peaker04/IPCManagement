@@ -41,7 +41,7 @@ public class InventoryIssuesController : ControllerBase
         try
         {
             EnsureSourceFamilyMatchesActiveMode(request.SourceFamily);
-            var scopedRequest = ApplyWarehouseScope(request);
+            var scopedRequest = ApplyWarehouseScope(request, request.SourceFamily);
             var result = await _inventoryIssueService.GetPagedAsync(scopedRequest);
             return Ok(ApiResponse<PagedResponseDto<InventoryIssueDto>>.SuccessResult(result));
         }
@@ -69,7 +69,7 @@ public class InventoryIssuesController : ControllerBase
             if (result is null)
                 return NotFound(ApiResponse.FailResult($"Không tìm thấy phiếu xuất kho với ID: {id}"));
 
-            if (!CanAccessWarehouse(result.WarehouseId))
+            if (!CanAccessWarehouse(result.WarehouseId, sourceFamily))
                 return StatusCode(StatusCodes.Status403Forbidden, ApiResponse.FailResult("Không có quyền xem phiếu xuất kho của kho này."));
 
             return Ok(ApiResponse<InventoryIssueDto>.SuccessResult(result));
@@ -176,9 +176,9 @@ public class InventoryIssuesController : ControllerBase
             throw new ArgumentException("Nguồn phiếu xuất kho không thuộc chế độ vận hành hiện tại.", nameof(sourceFamily));
     }
 
-    private InventoryIssueFilterRequestDto ApplyWarehouseScope(InventoryIssueFilterRequestDto request)
+    private InventoryIssueFilterRequestDto ApplyWarehouseScope(InventoryIssueFilterRequestDto request, string? sourceFamily = null)
     {
-        var scopedWarehouseId = GetScopedWarehouseId();
+        var scopedWarehouseId = GetScopedWarehouseId(sourceFamily);
         if (scopedWarehouseId is null)
         {
             return request;
@@ -194,16 +194,29 @@ public class InventoryIssuesController : ControllerBase
         return request;
     }
 
-    private bool CanAccessWarehouse(string warehouseId)
+    private bool CanAccessWarehouse(string warehouseId, string? sourceFamily = null)
     {
-        var scopedWarehouseId = GetScopedWarehouseId();
+        var scopedWarehouseId = GetScopedWarehouseId(sourceFamily);
         return scopedWarehouseId is null ||
             string.Equals(warehouseId, scopedWarehouseId, StringComparison.OrdinalIgnoreCase);
     }
 
-    private string? GetScopedWarehouseId()
+    private string? GetScopedWarehouseId(string? sourceFamily = null)
     {
         var roles = _currentUserService.GetRoleNames(User);
+        if (_operationContext.Mode == SystemOperationEligibility.MaterialReconciliation
+            || string.Equals(sourceFamily, InventoryIssueSourceFamilies.MaterialReconciliation, StringComparison.OrdinalIgnoreCase))
+        {
+            var allowedMrx = roles.Any(role =>
+                AuthorizationPolicies.ReconciliationWarehouseIssueRoles.Contains(role, StringComparer.OrdinalIgnoreCase)
+                || AuthorizationPolicies.ReconciliationDecisionRoles.Contains(role, StringComparer.OrdinalIgnoreCase));
+            if (!allowedMrx)
+            {
+                throw new UnauthorizedAccessException("Không có quyền xem phiếu xuất kho chế độ đối chiếu nguyên liệu.");
+            }
+            return null;
+        }
+
         var hasInventoryRole = roles.Any(AuthorizationPolicies.IsInventoryRole);
         var hasProductionRole = roles.Any(AuthorizationPolicies.IsProductionRole);
         if (hasInventoryRole)

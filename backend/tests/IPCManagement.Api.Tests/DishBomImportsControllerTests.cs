@@ -45,10 +45,10 @@ public class DishBomImportsControllerTests
     [InlineData(typeof(MrxWeeklyBomCoverageController), "GetAsync")]
     public async Task MrxExcelActions_RequireMrxMode(Type controller, string action)
     {
-        await using var database = new IpcManagementContext(new DbContextOptionsBuilder<IpcManagementContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        await using var database = Infrastructure.SqliteRelationalTestDatabase.CreateSingleContext();
+        var actor = Infrastructure.RelationalTestSeedExtensions.EnsureUser(database);
         var mode = new SystemOperationMode { Id = 1, Mode = SystemOperationEligibility.Default, Version = 1,
-            UpdatedBy = GuidHelper.NewId(), UpdatedAt = DateTime.UtcNow };
+            UpdatedBy = actor.UserId, UpdatedAt = DateTime.UtcNow };
         database.Systemoperationmodes.Add(mode);
         await database.SaveChangesAsync();
         var descriptor = new ControllerActionDescriptor

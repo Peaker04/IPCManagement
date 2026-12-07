@@ -64,20 +64,10 @@ internal static class SupplementalMaterialRequestMapper
         IpcManagementContext context,
         SupplementalMaterialRequest entity)
     {
-        decimal fulfilledQty;
-        if (IsInMemory(context))
-        {
-            fulfilledQty = (await context.Stockmovements.AsNoTracking().ToListAsync())
-                .Where(item => item.RefTable == MovementRefTable && item.RefId is not null && item.RefId.SequenceEqual(entity.RequestId))
-                .Sum(item => item.QuantityOut);
-        }
-        else
-        {
-            fulfilledQty = await context.Stockmovements
-                .AsNoTracking()
-                .Where(item => item.RefTable == MovementRefTable && item.RefId == entity.RequestId)
-                .SumAsync(item => (decimal?)item.QuantityOut) ?? 0;
-        }
+        var fulfilledQty = await context.Stockmovements
+            .AsNoTracking()
+            .Where(item => item.RefTable == MovementRefTable && item.RefId == entity.RequestId)
+            .SumAsync(item => (decimal?)item.QuantityOut) ?? 0;
 
         return DecimalPolicy.RoundQuantity(fulfilledQty);
     }
@@ -88,14 +78,10 @@ internal static class SupplementalMaterialRequestMapper
         byte[] ingredientId,
         Unit targetUnit)
     {
-        var stockQuery = context.Currentstocks
+        var stock = await context.Currentstocks
             .AsNoTracking()
-            .Include(item => item.Unit);
-        var stock = IsInMemory(context)
-            ? context.ChangeTracker.Entries<CurrentStock>()
-                .Select(entry => entry.Entity)
-                .FirstOrDefault()
-            : await stockQuery.FirstOrDefaultAsync(item => item.WarehouseId == warehouseId && item.IngredientId == ingredientId);
+            .Include(item => item.Unit)
+            .FirstOrDefaultAsync(item => item.WarehouseId == warehouseId && item.IngredientId == ingredientId);
         if (stock is null)
         {
             return 0;
@@ -135,12 +121,6 @@ internal static class SupplementalMaterialRequestMapper
             ? (GuidHelper.ToGuidString(purchaseRequestId), null, null)
             : (GuidHelper.ToGuidString(purchaseRequest.PurchaseRequestId), purchaseRequest.PurchaseRequestCode, purchaseRequest.Status);
     }
-
-    private static bool IsInMemory(IpcManagementContext context)
-        => string.Equals(
-            context.Database.ProviderName,
-            "Microsoft.EntityFrameworkCore.InMemory",
-            StringComparison.Ordinal);
 
     private static string NormalizeStatus(string? status)
         => string.Equals(status, "PENDING", StringComparison.OrdinalIgnoreCase)

@@ -442,7 +442,13 @@ public sealed class Phase30InactiveReconciliationOwnerTests
             : Existing("reconciliationbatches", "BatchId", batchId,
                 ("Status", Scalar(newStatus)), ("Version", Scalar(newVersion)));
         var addedAudits = after.Audits.Except(before.Audits).ToArray();
-        if (completed) addedAudits.Should().BeEmpty();
+        if (completed)
+        {
+            var completeAudit = addedAudits.Should().ContainSingle().Subject;
+            completeAudit.Should().Be(new AuditValue(completeAudit.Id, newBatch.CompletedAt!.Value, after.ActorId,
+                "RECONCILIATION", nameof(ReconciliationBatch), batchId, "Status", oldStatus, newStatus,
+                $"Hoàn tất lô đối chiếu v{newVersion}.", null));
+        }
         else
         {
             var handoff = addedAudits.Should().ContainSingle().Subject;
@@ -665,9 +671,15 @@ public sealed class Phase30InactiveReconciliationOwnerTests
         var disposition = after.Dispositions.Except(before.Dispositions).Should().ContainSingle().Subject;
         disposition.Should().Be(new DispositionValue(disposition.Id, fixture.ActualLineId, "FOLLOW_UP_REQUIRED",
             "Investigate exact persisted variance.", 1, fixture.ActorId, disposition.DisposedAt));
+        var audit = after.Audits.Except(before.Audits).Should().ContainSingle().Subject;
+        audit.Should().Be(new AuditValue(audit.Id, audit.ChangedAt, fixture.ActorId, "RECONCILIATION",
+            nameof(ReconciliationDisposition), disposition.Id, "Disposition", null,
+            "FOLLOW_UP_REQUIRED|Investigate exact persisted variance.|v1", "Investigate exact persisted variance.", null));
+        audit.ChangedAt.Should().BeOnOrAfter(window.UtcStart).And.BeOnOrBefore(window.UtcEnd);
         after.Should().BeEquivalentTo(before with
         {
             Dispositions = before.Dispositions.Append(disposition).OrderBy(value => value.Id).ToArray(),
+            Audits = before.Audits.Append(audit).OrderBy(value => value.Id).ToArray(),
             Canonical = ReconstructCanonical(before.Canonical, after.Canonical,
                 New("reconciliationdispositions", "DispositionId", disposition.Id,
                     [GeneratedGuid("DispositionId", disposition.Id), GeneratedUtc("DisposedAt", window),
@@ -675,7 +687,8 @@ public sealed class Phase30InactiveReconciliationOwnerTests
                     ("BatchLineId", GuidValue(fixture.ActualLineId)), ("Category", Scalar("FOLLOW_UP_REQUIRED")),
                     ("Reason", Scalar("Investigate exact persisted variance.")), ("Version", Scalar(1L)),
                     ("DisposedBy", GuidValue(fixture.ActorId)), ("InvalidatedAt", NullValue),
-                    ("InvalidatedBy", NullValue), ("InvalidationReason", NullValue)))
+                    ("InvalidatedBy", NullValue), ("InvalidationReason", NullValue)),
+                AuditChange(audit))
         });
     }
 
@@ -1039,7 +1052,7 @@ public sealed class Phase30InactiveReconciliationOwnerTests
         }
 
         // PreparationGroupCode, ServiceShiftNames and the supplemental/allocation tables participate in full reconstruction; no cells are excluded.
-        private const string ExpectedScalarSchemaHash = "B6253E65CC1CA77F18B83A0B92AB76269088B4A38395FA837E8DDA7F7F70D61D";
+        private const string ExpectedScalarSchemaHash = "0F8E43EE0742DDE2F8DE8F0ACFEBC8CA933BBF8E65F11C337E0797CC3F9B0807";
 
         private sealed record EntityMapping(IEntityType Entity, string Table, StoreObjectIdentifier Store);
 
@@ -1088,7 +1101,7 @@ public sealed class Phase30InactiveReconciliationOwnerTests
 
         private const string AdditionalSchema = """
 CREATE TABLE systemoperationmodes (id INTEGER PRIMARY KEY, mode TEXT NOT NULL, version INTEGER NOT NULL, updatedAt TEXT NOT NULL, updatedBy BLOB NOT NULL, reason TEXT NULL);
-CREATE TABLE reconciliationbatches (batchId BLOB PRIMARY KEY, menuVersionId BLOB NOT NULL, quantityImportBatchId BLOB NOT NULL, status TEXT NOT NULL, version INTEGER NOT NULL, createdBy BLOB NOT NULL, createdAt TEXT NOT NULL, readyBy BLOB NULL, readyAt TEXT NULL, completedBy BLOB NULL, completedAt TEXT NULL);
+CREATE TABLE IF NOT EXISTS reconciliationbatches (batchId BLOB PRIMARY KEY, menuVersionId BLOB NOT NULL, quantityImportBatchId BLOB NOT NULL, status TEXT NOT NULL, version INTEGER NOT NULL, createdBy BLOB NOT NULL, createdAt TEXT NOT NULL, readyBy BLOB NULL, readyAt TEXT NULL, completedBy BLOB NULL, completedAt TEXT NULL);
 CREATE TABLE reconciliationbatchlines (batchLineId BLOB PRIMARY KEY, batchId BLOB NOT NULL, ingredientId BLOB NOT NULL, canonicalUnitId BLOB NOT NULL, requiredQuantity TEXT NOT NULL, frozenTolerance TEXT NOT NULL, toleranceSourceKind TEXT NOT NULL, toleranceSourceVersion TEXT NOT NULL, version INTEGER NOT NULL);
 CREATE TABLE reconciliationbatchdailylines (dailyLineId BLOB PRIMARY KEY, batchLineId BLOB NOT NULL, batchId BLOB NOT NULL, ingredientId BLOB NOT NULL, canonicalUnitId BLOB NOT NULL, serviceDate TEXT NOT NULL, requiredQuantity TEXT NOT NULL, version INTEGER NOT NULL, UNIQUE (dailyLineId, batchId, ingredientId, canonicalUnitId));
 CREATE TABLE reconciliationsourcerevisions (SourceRevisionId BLOB PRIMARY KEY, MenuAmendmentId BLOB NOT NULL, BatchId BLOB NOT NULL, PreviousMenuVersionId BLOB NOT NULL, AppliedMenuVersionId BLOB NOT NULL, RevisionNumber INTEGER NOT NULL, Status TEXT NOT NULL, Reason TEXT NOT NULL, AppliedBy BLOB NOT NULL, AppliedAt TEXT NOT NULL, AppliedByRole TEXT NULL, ApplyMode TEXT NULL);

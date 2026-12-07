@@ -31,7 +31,7 @@ public sealed class ReconciliationReportsController(
             query, User.FindAll(ClaimTypes.Role).Select(claim => claim.Value).ToArray(), token)));
 
     [HttpGet("transactions-history")]
-    [Authorize(Policy = AuthorizationPolicies.ReconciliationReadAccess)]
+    [Authorize(Policy = AuthorizationPolicies.ReconciliationTransactionHistoryAccess)]
     [ProducesResponseType(typeof(ApiResponse<PagedResponseDto<MrxTransactionHistoryRowDto>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetTransactionsHistory(
         [FromQuery] string? batchId,
@@ -43,7 +43,7 @@ public sealed class ReconciliationReportsController(
             await reportsService.GetTransactionsHistoryAsync(batchId, fromDate, toDate, page, token)));
 
     [HttpGet("transactions-history/csv")]
-    [Authorize(Policy = AuthorizationPolicies.ReconciliationReadAccess)]
+    [Authorize(Policy = AuthorizationPolicies.ReconciliationTransactionHistoryAccess)]
     [Produces("text/csv")]
     public async Task<IActionResult> ExportTransactionsHistory([FromQuery] string? batchId, [FromQuery] DateOnly? fromDate, [FromQuery] DateOnly? toDate, CancellationToken token)
     {
@@ -57,13 +57,13 @@ public sealed class ReconciliationReportsController(
     }
 
     [HttpGet("variance-register")]
-    [Authorize(Policy = AuthorizationPolicies.ReconciliationReadAccess)]
+    [Authorize(Policy = AuthorizationPolicies.ReconciliationRegisterReadAccess)]
     [ProducesResponseType(typeof(ApiResponse<MrxVarianceRegisterReportDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetVarianceRegister([FromQuery] string? batchId, [FromQuery] DateOnly? weekStartDate, CancellationToken token)
         => Ok(ApiResponse<MrxVarianceRegisterReportDto>.SuccessResult(await reportsService.GetVarianceRegisterAsync(batchId, weekStartDate, token)));
 
     [HttpGet("variance-register/csv")]
-    [Authorize(Policy = AuthorizationPolicies.ReconciliationReadAccess)]
+    [Authorize(Policy = AuthorizationPolicies.ReconciliationRegisterReadAccess)]
     [Produces("text/csv")]
     public async Task<IActionResult> ExportVarianceRegister([FromQuery] string? batchId, [FromQuery] DateOnly? weekStartDate, CancellationToken token)
     {
@@ -72,16 +72,16 @@ public sealed class ReconciliationReportsController(
     }
 
     [HttpGet("completed-register")]
-    [Authorize(Policy = AuthorizationPolicies.ReconciliationReadAccess)]
+    [Authorize(Policy = AuthorizationPolicies.ReconciliationRegisterReadAccess)]
     [ProducesResponseType(typeof(ApiResponse<MrxCompletedRegisterReportDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetCompletedRegister([FromQuery] int pageNumber = 1, [FromQuery] int pageSize = 50, CancellationToken token = default, [FromQuery] MrxHistoricalScopeQuery? scope = null)
         => Ok(ApiResponse<MrxCompletedRegisterReportDto>.SuccessResult(await reportsService.GetCompletedRegisterAsync(
             new PagedRequestDto { PageNumber = pageNumber, PageSize = pageSize }, scope ?? new(), token)));
 
     [HttpGet("completed-register/csv")]
-    [Authorize(Policy = AuthorizationPolicies.ReconciliationReadAccess)]
+    [Authorize(Policy = AuthorizationPolicies.ReconciliationRegisterReadAccess)]
     [Produces("text/csv")]
-    public async Task<IActionResult> ExportCompletedRegister([FromQuery] int pageNumber = 1, [FromQuery] int pageSize = 50, CancellationToken token = default, [FromQuery] MrxHistoricalScopeQuery? scope = null)
+    public async Task<IActionResult> ExportCompletedRegister(CancellationToken token = default, [FromQuery] MrxHistoricalScopeQuery? scope = null)
     {
         var rows = new List<MrxCompletedRegisterRowDto>();
         await foreach (var row in reportsService.StreamCompletedRegisterExportAsync(scope ?? new(), token)) rows.Add(row);
@@ -89,22 +89,22 @@ public sealed class ReconciliationReportsController(
     }
 
     [HttpGet("audit-trail")]
-    [Authorize(Policy = AuthorizationPolicies.ReconciliationReadAccess)]
+    [Authorize(Policy = AuthorizationPolicies.ReconciliationRegisterReadAccess)]
     [ProducesResponseType(typeof(ApiResponse<MrxAuditTrailReportDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetAuditTrail([FromQuery] string? batchId, [FromQuery] int pageNumber = 1, [FromQuery] int pageSize = 50, CancellationToken token = default, [FromQuery] string? search = null)
         => Ok(ApiResponse<MrxAuditTrailReportDto>.SuccessResult(await reportsService.GetAuditTrailAsync(
             batchId, new PagedRequestDto { PageNumber = pageNumber, PageSize = pageSize, SearchKeyword = search }, token)));
 
     [HttpGet("audit-trail/csv")]
-    [Authorize(Policy = AuthorizationPolicies.ReconciliationReadAccess)]
+    [Authorize(Policy = AuthorizationPolicies.ReconciliationRegisterReadAccess)]
     [Produces("text/csv")]
-    public async Task<IActionResult> ExportAuditTrail([FromQuery] string? batchId, CancellationToken token = default)
+    public async Task<IActionResult> ExportAuditTrail([FromQuery] string? batchId, [FromQuery] string? search = null, CancellationToken token = default)
     {
         Response.ContentType = "text/csv; charset=utf-8";
         Response.Headers.ContentDisposition = "attachment; filename=\"nhat-ky-kiem-toan-doi-soat.csv\"";
         await MrxReportCsvStreamWriter.WriteAuditAsync(
             Response.Body,
-            reportsService.StreamAuditTrailExportAsync(batchId, token),
+            reportsService.StreamAuditTrailExportAsync(batchId, search, token),
             token);
         return new EmptyResult();
     }

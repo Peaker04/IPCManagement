@@ -171,15 +171,10 @@ public sealed class OperationalKpiReportService : IOperationalKpiReportService
             return 0;
         }
 
-        var inMemory = string.Equals(_context.Database.ProviderName, "Microsoft.EntityFrameworkCore.InMemory", StringComparison.Ordinal);
         var demandIngredientIds = demandRows.Select(item => item.IngredientId).DistinctBy(Convert.ToHexString).ToList();
-        var stockQuery = _context.Currentstocks.AsNoTracking();
-        if (!inMemory)
-        {
-            stockQuery = stockQuery.Where(stock => demandIngredientIds.Contains(stock.IngredientId));
-        }
-
-        var stockRows = await stockQuery
+        var stockRows = await _context.Currentstocks
+            .AsNoTracking()
+            .Where(stock => demandIngredientIds.Contains(stock.IngredientId))
             .Select(stock => new KpiUnitQuantityProjection
             {
                 IngredientId = stock.IngredientId,

@@ -168,6 +168,68 @@ public sealed class ReconciliationVariantServingsTests
         Assert.NotEqual(first.ContentFingerprint, second.ContentFingerprint);
     }
 
+    [Fact]
+    public async Task Preview_deduplicates_missing_bom_diagnostic_groups_while_preserving_diagnostics()
+    {
+        await using var fixture = await WorkflowGenerationTests.WorkflowFixture.CreateAsync();
+        await fixture.SeedMenuWithDemandAsync(includeMissingDish: true);
+        await using var context = fixture.CreateContext();
+        var schedule = await context.Menuschedules.Include(item => item.Menu).ThenInclude(menu => menu.Menuitems).FirstAsync();
+        var missingItem = schedule.Menu.Menuitems.First(item => !item.DishId.SequenceEqual(fixture.DishWithBomId));
+        var menuVersionId = GuidHelper.NewId();
+        context.Menuversions.Add(new MenuVersion
+        {
+            MenuVersionId = menuVersionId, CustomerId = schedule.CustomerId, WeekStartDate = schedule.WeekStartDate,
+            VersionNo = 1, Status = "PUBLISHED", CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow
+        });
+        schedule.MenuVersionId = menuVersionId;
+
+        var morningLine = await context.Mealquantityplanlines.SingleAsync();
+        morningLine.SavoryServings = 100;
+        morningLine.VegetarianServings = 0;
+        morningLine.FinalServings = 100;
+
+        var afternoonMenu = new Menu { MenuId = GuidHelper.NewId(), MenuCode = "MENU-CHIEU", MenuName = "Thực đơn chiều", IsActive = true };
+        context.Menus.Add(afternoonMenu);
+        context.Menuitems.Add(new MenuItem
+        {
+            MenuItemId = GuidHelper.NewId(), MenuId = afternoonMenu.MenuId, DishId = missingItem.DishId,
+            DishSlot = "savory-main", DisplayOrder = 1
+        });
+        var afternoonSchedule = new MenuSchedule
+        {
+            MenuScheduleId = GuidHelper.NewId(), MenuVersionId = menuVersionId, CustomerId = schedule.CustomerId,
+            WeekStartDate = schedule.WeekStartDate, ServiceDate = schedule.ServiceDate, ShiftName = "AFTERNOON",
+            MenuId = afternoonMenu.MenuId, MenuPrice = schedule.MenuPrice, BomRatePercent = 100, Status = "ACTIVE"
+        };
+        context.Menuschedules.Add(afternoonSchedule);
+        context.Mealquantityplanlines.Add(new MealQuantityPlanLine
+        {
+            QuantityPlanLineId = GuidHelper.NewId(), QuantityPlanId = morningLine.QuantityPlanId,
+            CustomerId = morningLine.CustomerId, MenuScheduleId = afternoonSchedule.MenuScheduleId,
+            MenuId = afternoonMenu.MenuId, ShiftName = "AFTERNOON",
+            SavoryServings = 80, VegetarianServings = 0, ForecastServings = 80, ConfirmedServings = 80, FinalServings = 80
+        });
+        await context.SaveChangesAsync();
+
+        await PublishSourceAsync(context, fixture);
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var service = CreateImportService(context, cache);
+
+        var preview = await service.PreviewAsync(new(GuidHelper.ToGuidString(menuVersionId), "Đa ca thiếu BOM"));
+        var inspection = await service.GetMaterialInspectionAsync(GuidHelper.ToGuidString(menuVersionId), new());
+
+        Assert.Equal(2, preview.Diagnostics.Count);
+        var group = Assert.Single(preview.DiagnosticGroups!);
+        Assert.Equal("MISSING_BOM", group.Code);
+        Assert.Equal(2, group.OccurrenceCount);
+        Assert.Equal(["MORNING", "AFTERNOON"], group.Occurrences.Select(o => o.Shift).ToArray());
+        var inspectionGroup = Assert.Single(inspection.DiagnosticGroups!);
+        Assert.Equal((group.Code, group.DishId, group.DishName, group.OccurrenceCount, group.Summary),
+            (inspectionGroup.Code, inspectionGroup.DishId, inspectionGroup.DishName, inspectionGroup.OccurrenceCount, inspectionGroup.Summary));
+        Assert.Equal(group.Occurrences, inspectionGroup.Occurrences);
+    }
+
     private sealed record VariantSeed(byte[] VegetarianDishId, byte[] MenuVersionId);
 
     private static async Task<VariantSeed> SeedVariantSourceAsync(

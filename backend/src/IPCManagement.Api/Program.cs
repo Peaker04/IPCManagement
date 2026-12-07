@@ -168,6 +168,10 @@ builder.Services.AddAuthorization(options =>
         policy.RequireAuthenticatedUser().RequireRole(AuthorizationPolicies.ReportRoles));
     options.AddPolicy(AuthorizationPolicies.ReconciliationReadAccess, policy =>
         policy.RequireAuthenticatedUser().RequireRole(AuthorizationPolicies.ReconciliationReadRoles));
+    options.AddPolicy(AuthorizationPolicies.ReconciliationTransactionHistoryAccess, policy =>
+        policy.RequireAuthenticatedUser().RequireRole(AuthorizationPolicies.ReconciliationTransactionHistoryRoles));
+    options.AddPolicy(AuthorizationPolicies.ReconciliationRegisterReadAccess, policy =>
+        policy.RequireAuthenticatedUser().RequireRole(AuthorizationPolicies.ReconciliationRegisterReadRoles));
     options.AddPolicy(AuthorizationPolicies.ReconciliationSourceReadAccess, policy =>
         policy.RequireAuthenticatedUser().RequireRole(AuthorizationPolicies.ReconciliationSourceReadRoles));
     options.AddPolicy(AuthorizationPolicies.ReconciliationSourceEditAccess, policy =>

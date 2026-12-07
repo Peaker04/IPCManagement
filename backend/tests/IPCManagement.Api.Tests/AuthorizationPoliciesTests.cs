@@ -162,8 +162,14 @@ public class AuthorizationPoliciesTests
 
         Policy(typeof(ReconciliationReportWorkbooksController), nameof(ReconciliationReportWorkbooksController.ExportXlsx))
             .Should().Be(AuthorizationPolicies.ReconciliationDispositionAccess);
-        foreach (var action in new[] { nameof(ReconciliationReportWorkbooksController.ExportTransactionsHistoryXlsx), nameof(ReconciliationReportWorkbooksController.ExportAuditTrailXlsx), nameof(ReconciliationReportWorkbooksController.ExportVarianceRegisterXlsx), nameof(ReconciliationReportWorkbooksController.ExportCompletedRegisterXlsx) })
-            Policy(typeof(ReconciliationReportWorkbooksController), action).Should().Be(AuthorizationPolicies.ReconciliationReadAccess);
+        Policy(typeof(ReconciliationReportWorkbooksController), nameof(ReconciliationReportWorkbooksController.ExportTransactionsHistoryXlsx))
+            .Should().Be(AuthorizationPolicies.ReconciliationTransactionHistoryAccess);
+        foreach (var action in new[] { nameof(ReconciliationReportWorkbooksController.ExportAuditTrailXlsx), nameof(ReconciliationReportWorkbooksController.ExportVarianceRegisterXlsx), nameof(ReconciliationReportWorkbooksController.ExportCompletedRegisterXlsx) })
+            Policy(typeof(ReconciliationReportWorkbooksController), action).Should().Be(AuthorizationPolicies.ReconciliationRegisterReadAccess);
+
+        AuthorizationPolicies.ReconciliationTransactionHistoryRoles.Should().NotContain(["Chef", "Purchasing"]);
+        AuthorizationPolicies.ReconciliationRegisterReadRoles.Should().NotContain(["Chef", "WarehouseStaff", "Purchasing"]);
+        AuthorizationPolicies.AdminRoles.Should().Contain("Quản trị");
 
         var operation = typeof(ReconciliationActualsController)
             .GetMethod(nameof(ReconciliationActualsController.DispositionCategories))!

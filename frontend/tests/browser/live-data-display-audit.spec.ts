@@ -29,10 +29,10 @@ test.describe('Live Data Display Audit Across Routes (Real Backend & MySQL)', ()
     const modeRes = await request.get('http://127.0.0.1:5262/api/system-operation-mode', {
       headers: { Authorization: `Bearer ${authToken}` },
     });
+    expect(modeRes.ok(), `Mode probe failed with HTTP ${modeRes.status()}`).toBe(true);
     const modeJson = await modeRes.json();
-    if (modeJson.success && modeJson.data?.mode) {
-      serverMode = modeJson.data.mode;
-    }
+    expect(modeJson.success && modeJson.data?.mode, 'Missing operational mode payload').toBeTruthy();
+    serverMode = modeJson.data.mode;
 
     // Ensure output screenshot directory exists
     const screenshotDir = path.join(process.cwd(), 'test-results', 'live-screens');
@@ -251,7 +251,7 @@ test.describe('Live Data Display Audit Across Routes (Real Backend & MySQL)', ()
     } else {
       await expect(page.getByRole('heading', { name: 'Đối soát nguyên liệu', exact: true })).toBeVisible({ timeout: 15_000 });
       await expect(page.getByRole('combobox', { name: 'Chọn khách hàng đối soát' })).toBeVisible();
-      const completeBtn = page.getByRole('button', { name: 'Chốt đối soát ca' });
+      const completeBtn = page.getByRole('button', { name: 'Chốt đối soát tuần' });
       if (await completeBtn.isVisible()) {
         await expect(completeBtn).toBeDisabled();
       }

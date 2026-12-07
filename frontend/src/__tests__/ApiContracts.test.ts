@@ -58,7 +58,7 @@ describe('Frontend API contracts against backend DTOs', () => {
     expect(fetchMock.mock.calls[0][1]?.method ?? 'GET').toBe('GET');
   });
 
-  it('keeps durable MRX provision metadata on create and detail contracts', () => {
+  it('deserializes durable MRX provision metadata across createIssue and getIssueById HTTP calls', async () => {
     const provision: components['schemas']['MrxStockProvisionDto'] = {
       stockMovementId: '11111111-1111-1111-1111-111111111111',
       ingredientId: '22222222-2222-2222-2222-222222222222',
@@ -66,18 +66,34 @@ describe('Frontend API contracts against backend DTOs', () => {
       unitName: 'kg',
       provisionedQuantity: 1.5,
     };
-    const created: components['schemas']['InventoryIssueCreatedDto'] = {
+    const createdDto: components['schemas']['InventoryIssueCreatedDto'] = {
       issueId: '44444444-4444-4444-4444-444444444444', issueCode: 'ISS-1', concurrencyVersion: 1,
       provisions: [provision],
     };
-    const detail: components['schemas']['InventoryIssueDto'] = {
-      issueId: created.issueId, sourceFamily: 'MATERIAL_RECONCILIATION', issueCode: created.issueCode,
+    const detailDto: components['schemas']['InventoryIssueDto'] = {
+      issueId: createdDto.issueId, sourceFamily: 'MATERIAL_RECONCILIATION', issueCode: createdDto.issueCode,
       issueDate: '2026-11-01', warehouseId: '55555555-5555-5555-5555-555555555555',
       issuedBy: '66666666-6666-6666-6666-666666666666', createdAt: '2026-11-01T00:00:00Z',
       lines: [], provisions: [provision],
     };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(createdDto))
+      .mockResolvedValueOnce(jsonResponse(detailDto));
+    vi.stubGlobal('fetch', fetchMock);
 
+    const created = await mrxApi.createIssue({
+      reconciliationBatchId: '77777777-7777-4777-8777-777777777777',
+      issueDate: '2026-11-01',
+      commandId: 'cmd-provision-1',
+      expectedVersion: 1,
+      isSupplemental: false,
+      lines: [],
+    });
+    const detail = await mrxApi.getIssueById(created.issueId);
+
+    expect(created.provisions).toEqual([provision]);
     expect(detail.provisions).toEqual(created.provisions);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('propagates logout transport failure instead of fabricating success', async () => {
@@ -393,7 +409,7 @@ describe('Frontend API contracts against backend DTOs', () => {
         customerCode: 'OTHER',
         customerName: 'Khách hàng khác',
         weekStartDate: '2026-09-21',
-        weekEndDate: '2026-09-27',
+        weekEndDate: '2026-09-26',
         dailyReview: { weeklyStatus: 'IN_PROGRESS', lines: [] },
         lines: [],
       };
@@ -583,7 +599,7 @@ describe('Frontend API contracts against backend DTOs', () => {
   it('preserves unavailable completed-register totals as null', async () => {
     const payload = {
       rows: [{
-        batchId: 'legacy-batch', customerName: 'Customer', weekStartDate: '2026-09-21', weekEndDate: '2026-09-27',
+        batchId: 'legacy-batch', customerName: 'Customer', weekStartDate: '2026-09-21', weekEndDate: '2026-09-26',
         completedBy: 'User', completedAt: '2026-09-28T00:00:00Z', version: 1, totalIngredientsCount: 2,
         totalRequired: 10, totalIssued: null, totalVariance: null,
       }],
@@ -695,5 +711,26 @@ describe('Frontend API contracts against backend DTOs', () => {
     const r3 = await apiClient<{ round: number }>('/reconciliation/dedup-test');
     expect(r3).toEqual({ round: 2 });
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('translates non-JSON 502/503 gateway statusText into Vietnamese while preserving server JSON messages', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response('<html>502</html>', { status: 502, statusText: 'Bad Gateway' }))
+      .mockResolvedValueOnce(new Response('', { status: 503, statusText: 'Service Unavailable' }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ success: false, message: 'Hệ thống đang bảo trì theo lịch.' }), { status: 503 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(apiClient('/system-operation-mode')).rejects.toMatchObject({
+      status: 502,
+      message: expect.stringContaining('HTTP 502'),
+    });
+    await expect(apiClient('/system-operation-mode')).rejects.toMatchObject({
+      status: 503,
+      message: expect.not.stringMatching(/Service Unavailable/i),
+    });
+    await expect(apiClient('/system-operation-mode')).rejects.toMatchObject({
+      status: 503,
+      message: 'Hệ thống đang bảo trì theo lịch.',
+    });
   });
 });

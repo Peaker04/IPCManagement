@@ -61,6 +61,9 @@ export function MrxSupplementalIssueModal({
       onClose={() => { if (!isSubmittingSupp && !isOutcomeUnknown && !proposalLocked) onClose(); }}
       closeDisabled={isSubmittingSupp || isOutcomeUnknown || proposalLocked}
       isDirty={formDirty}
+      maxWidth="max-w-2xl"
+      className="h-[min(42rem,85dvh)]"
+      bodyClassName="min-h-0 flex flex-col"
       title="Xuất kho bổ sung trong ca"
       description={`Lô: ${activeBatchId.slice(0, 8)} · Ngày phục vụ: ${toVietnameseDate(activeDate)}`}
       footer={(requestClose) => (
@@ -72,7 +75,7 @@ export function MrxSupplementalIssueModal({
         </>
       )}
     >
-      <div className="space-y-3 text-sm text-slate-700">
+      <div className="flex-1 min-h-0 flex flex-col space-y-3 text-sm text-slate-700">
         {!scopeReady && <InlineBanner variant="warning" title="Đang đối chiếu dữ liệu Kho"
           actionLabel={onRefreshScope ? 'Tải lại dữ liệu Kho' : undefined}
           onAction={() => { void onRefreshScope?.(); }}>Chờ tải dữ liệu mới nhất trước khi xác nhận lượng thực xuất.</InlineBanner>}
@@ -88,7 +91,7 @@ export function MrxSupplementalIssueModal({
           </InlineBanner>
         )}
 
-        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded text-xs">
+        <div className="flex shrink-0 items-center gap-1 p-1 bg-slate-100 rounded text-xs">
           <button
             type="button"
             disabled={isSubmittingSupp || isOutcomeUnknown || proposalLocked}

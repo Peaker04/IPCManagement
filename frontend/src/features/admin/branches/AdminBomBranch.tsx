@@ -27,6 +27,7 @@ import { invalidateMrxCaches } from '../../../api/mrxCacheInvalidation';
 import { downloadAuthenticatedFile } from '../../../utils/fileDownload';
 import { VietnameseDateInput } from '../../../components/ui/vietnamese-date-input';
 import { isIsoDate, todayInBusinessTimezone } from '../../../utils/dates';
+import { useDeferredSkeleton } from '../../../hooks/useDeferredSkeleton';
 
 const CATALOG_WRITE_ROLES = ['Admin', 'ADMIN', 'Manager', 'MANAGER', 'Quản lý'];
 
@@ -57,6 +58,7 @@ export function AdminBomBranch() {
     ? null
     : coverageQuery.data;
   const isPreviousReport = Boolean(report && !error && (coverageQuery.stateProps.isPreviousData || (report.priceTier ?? undefined) !== selectedTier));
+  const showPreviousNotice = useDeferredSkeleton(isPreviousReport);
   const isBomBusy = mrxShared && (queryLoading || isFetching || isPreviousReport);
   const isLoading = !report && (queryLoading || isFetching || (Boolean(selectedTier) && tiersLoading));
   const statusFilter = filters.bomStatus === 'MISSING' || filters.bomStatus === 'COMPLETE' ? filters.bomStatus : 'ALL';
@@ -199,8 +201,8 @@ export function AdminBomBranch() {
           options={[{ value: '', label: 'Tất cả mốc giá' }, ...tiers.map(tier => ({ value: String(tier), label: `${tier.toLocaleString('vi-VN')} ₫` }))]} />
       </div>
       {mrxShared && <div className="flex flex-wrap items-center gap-2 text-xs">
-        <label htmlFor="bom-inspection-date">Ngày xét BOM</label>
-        <VietnameseDateInput id="bom-inspection-date" value={inspectionDate} onChange={setInspectionDate}
+        <label htmlFor="bom-inspection-date" className="sr-only">Ngày xét BOM</label>
+        <VietnameseDateInput id="bom-inspection-date" aria-label="Ngày xét BOM" value={inspectionDate} onChange={setInspectionDate}
           onValidationChange={setInspectionDateError} error={!inspectionDateReady} disabled={exportPending} required />
       </div>}
     </div>
@@ -308,7 +310,7 @@ export function AdminBomBranch() {
         </div>
 
           <div className="text-xs text-slate-500 font-mono">
-            {isPreviousReport && 'Kết quả trước · '}<strong>{report ? totalBomLines : '—'}</strong>
+            {showPreviousNotice && 'Kết quả trước · '}<strong>{report ? totalBomLines : '—'}</strong>
             {mrxShared ? ' dòng BOM dùng chung có hiệu lực' : ' dòng định mức đang áp dụng'}
           </div>
       </div>

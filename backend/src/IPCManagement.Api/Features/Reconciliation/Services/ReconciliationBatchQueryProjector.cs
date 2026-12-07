@@ -78,18 +78,17 @@ internal static class ReconciliationBatchQueryProjector
         CancellationToken token = default)
     {
         var batchId = requiredId(id);
-        var linesQuery = context.Reconciliationbatchlines.AsNoTracking()
+        var lines = await context.Reconciliationbatchlines.AsNoTracking()
             .Include(line => line.Ingredient)
             .Include(line => line.CanonicalUnit)
-            .Include(line => line.Contributors.Where(contributor => contributor.InvalidatedAt == null));
-        var lines = context.Database.ProviderName == "Microsoft.EntityFrameworkCore.InMemory"
-            ? context.ChangeTracker.Entries<ReconciliationBatchLine>().Select(entry => entry.Entity).Where(line => line.BatchId.AsSpan().SequenceEqual(batchId) && line.RequiredQuantity > 0).ToList()
-            : await linesQuery.Where(line => line.BatchId == batchId && line.RequiredQuantity > 0).ToListAsync(token);
+            .Include(line => line.Contributors.Where(contributor => contributor.InvalidatedAt == null))
+            .Where(line => line.BatchId == batchId && line.RequiredQuantity > 0)
+            .ToListAsync(token);
         if (lines.Count == 0) throw new KeyNotFoundException("Không tìm thấy lô đối chiếu.");
 
-        var dailyLines = context.Database.ProviderName == "Microsoft.EntityFrameworkCore.InMemory"
-            ? context.ChangeTracker.Entries<ReconciliationBatchDailyLine>().Select(entry => entry.Entity).Where(line => line.BatchId.AsSpan().SequenceEqual(batchId) && line.RequiredQuantity > 0).ToList()
-            : await context.Reconciliationbatchdailylines.AsNoTracking().Where(line => line.BatchId == batchId && line.RequiredQuantity > 0).ToListAsync(token);
+        var dailyLines = await context.Reconciliationbatchdailylines.AsNoTracking()
+            .Where(line => line.BatchId == batchId && line.RequiredQuantity > 0)
+            .ToListAsync(token);
         var dailyLinesById = dailyLines.ToDictionary(line => Convert.ToHexString(line.DailyLineId), StringComparer.Ordinal);
         var contributors = lines.SelectMany(line => line.Contributors
             .Where(contributor => contributor.InvalidatedAt == null)
@@ -108,7 +107,12 @@ internal static class ReconciliationBatchQueryProjector
             .GroupBy(item => Convert.ToHexString(item.Contributor.DishId!))
             .Select(dishGroup =>
             {
-                var first = dishGroup.First().Contributor;
+                var first = dishGroup
+                    .OrderBy(item => dailyLinesById[Convert.ToHexString(item.Contributor.DailyLineId!)].ServiceDate)
+                    .ThenBy(item => item.Contributor.FrozenShiftName, StringComparer.Ordinal)
+                    .ThenBy(item => item.Contributor.FrozenDishCode, StringComparer.Ordinal)
+                    .ThenBy(item => item.Contributor.FrozenDishName, StringComparer.Ordinal)
+                    .First().Contributor;
                 var materials = dishGroup
                     .GroupBy(item => new { Daily = Convert.ToHexString(item.Contributor.DailyLineId!), Line = Convert.ToHexString(item.Line.BatchLineId) })
                     .Select(group =>

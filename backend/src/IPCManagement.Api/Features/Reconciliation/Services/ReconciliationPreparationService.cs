@@ -97,8 +97,9 @@ public sealed class ReconciliationPreparationService(
             menuVersions.TryGetValue(mvHex, out var menuVersion);
 
             var batchDailyLines = dailyLines.Where(d => d.BatchId.SequenceEqual(batch.BatchId)).ToList();
-            var batchRequired = batchDailyLines.Sum(d => d.RequiredQuantity + extraByDaily.GetValueOrDefault(Convert.ToHexString(d.DailyLineId)));
-            var batchIssued = batchDailyLines.Sum(d => issueLinesByDailyLineId.GetValueOrDefault(Convert.ToHexString(d.DailyLineId)));
+            var singleBatchUnit = batchDailyLines.Select(x => Convert.ToHexString(x.CanonicalUnitId)).Distinct().Count() <= 1;
+            var batchRequired = DecimalPolicy.RoundQuantity(batchDailyLines.Sum(d => d.RequiredQuantity + extraByDaily.GetValueOrDefault(Convert.ToHexString(d.DailyLineId))));
+            var batchIssued = DecimalPolicy.RoundQuantity(batchDailyLines.Sum(d => issueLinesByDailyLineId.GetValueOrDefault(Convert.ToHexString(d.DailyLineId))));
             var batchRemaining = batchDailyLines.Select(d => Remaining(d)).ToList();
 
             batchSummaries.Add(new ReconciliationPreparationBatchSummaryDto(
@@ -112,8 +113,9 @@ public sealed class ReconciliationPreparationService(
                 existingIssueBatchIds.Contains(bHex),
                 batchRequired,
                 batchIssued,
-                batchDailyLines.Select(x => Convert.ToHexString(x.CanonicalUnitId)).Distinct().Count() <= 1
-                    && batchRemaining.All(x => x.HasValue) ? batchRemaining.Sum() : null));
+                singleBatchUnit && batchRemaining.All(x => x.HasValue)
+                    ? DecimalPolicy.RoundQuantity(batchRemaining.Sum(x => x!.Value))
+                    : null));
 
             foreach (var daily in batchDailyLines)
             {

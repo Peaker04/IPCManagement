@@ -1,5 +1,304 @@
 # Current task — IDLE
 
+### Rà soát toàn nhánh (`origin/main..HEAD`), sửa 3 lỗ hổng `DOM-MODE-1` `OriginMode` còn sót, squash commit & merge `main`
+
+- **IDLE (CLOSED) · Worktree `.worktrees/mrx-full-audit-remediation-20261205` (`codex/mrx-full-audit-remediation-20261205`).**
+  - **Phát hiện & vá trước merge (`DOM-MODE-1`)**:
+    - [WeeklyMenuImportService.cs](backend/src/IPCManagement.Api/Features/SampleData/Services/WeeklyMenuImportService.cs): Nhánh Admin/Quản lý import lại thực đơn trong MRX trước đó tạo `new MenuAmendment` không gán `OriginMode` (rơi về mặc định `"DEFAULT"`) — đã gán tường minh `SystemOperationEligibility.MaterialReconciliation`.
+    - [MrxSourceChangeApplier.cs](backend/src/IPCManagement.Api/Features/Reconciliation/Services/MrxSourceChangeApplier.cs): `AttachAmendmentAsync` trước đó chỉ kiểm tra `string.IsNullOrWhiteSpace(amendment.OriginMode)` (bỏ lọt `"DEFAULT"`) và chưa chặn `existing` không thuộc `MATERIAL_RECONCILIATION` — đã chuẩn hóa ép `MaterialReconciliation` khi tạo draft MRX và ném `UnauthorizedAccessException` nếu bản ghi sẵn có không thuộc MRX.
+    - [OperationalApprovalService.cs](backend/src/IPCManagement.Api/Workflows/OperationalApprovals/OperationalApprovalService.cs): `ReadMrxTargetAsync` và nhánh `PROCESSED` của `ReadMrxItemsAsync` trước đó chỉ kiểm tra `BaseMenuVersionId` mà thiếu lọc `OriginMode == MaterialReconciliation` — đã bổ sung bộ lọc đầy đủ để chặn rò rỉ hồ sơ `DEFAULT`.
+    - Test hồi quy mới: `Reimport_apply_enforces_mrx_origin_mode_and_rejects_existing_default_amendment` ([MrxSourceChangeApplierTests.cs](backend/tests/IPCManagement.Api.Tests/MrxSourceChangeApplierTests.cs)) và `Mrx_processed_history_and_target_reads_reject_default_amendments_even_with_base_menu_version` ([OperationalApprovalServiceTests.cs](backend/tests/IPCManagement.Api.Tests/OperationalApprovalServiceTests.cs)).
+
+### Gom cảnh báo BOM thiếu theo món & Kiểm thử toàn vòng đời MRX 3 khách hàng (Worst-case No-BOM · 12 chặng / 41 mốc) · FR-MENU / FR-WH / FR-CHEF / FR-APPR / FR-RECON
+
+- **IDLE (CLOSED) · Worktree `.worktrees/mrx-full-audit-remediation-20261205` (`codex/mrx-full-audit-remediation-20261205`).** Không push, không chạm root checkout, không stage `.artifacts/`.
+
+#### Scoped Pre-Code UI Gate Block
+- **Routes**: `/weekly-menu` (`mrx-batch`, `mrx-materials`, `mrx-plans`), `/approvals`, `/warehouse` (`mrx-preparation`, `mrx-daily`, `mrx-issues`), `/chef` (`mrx-cooking`), `/reconciliation` (tất cả sub-views), `/forbidden`
+- **Single Primary Work Object**: `OperationalFrame` / `WorkspaceFrame` / `SplitView` / `DataGrid` tại các màn hình vận hành MRX hiện hữu
+- **Server Mode**: `MATERIAL_RECONCILIATION` (`DOM-MODE-1`, tách bạch hoàn toàn tồn kho vật lý và luồng `DEFAULT`)
+- **RBAC Guards**: Giữ nguyên `ProtectedRoute`, `RoleGuard`, `ActionGuard`, và chính sách fail-closed trên backend (`403` trái vai trò, `400` lệnh `DEFAULT` khi đang ở MRX, `409` sửa ngày đã xuất / chốt lô còn chênh lệch chưa giải trình)
+- **6 UI States**: `loading`, `empty` (`prerequisite-blocked` khi toàn bộ định lượng nguyên liệu trống do thiếu BOM), `error`, `permission-denied`, `partial` (tóm tắt số món/ca thiếu BOM trên `mrx-materials` & `mrx-plans`), `write-reconciliation`
+- **Primitives & Composites**: `InlineBanner` (`items-start` top alignment), `Badge`, `DataGrid`, `<MrxMissingBomBanner>`, `normalizeMrxDiagnostics` ([mrxDiagnostics.ts](frontend/src/utils/mrxDiagnostics.ts)), semantic tokens trong `index.css`
+- **Compliance Pledges**: `D6` (`>=12px`), `D7` (`1 primary`), `T7` (frozen header/col), `T8` (compact density `36-40px`), `M1.2` (`1 blocking modal`), `N6` (`nested sidebar v2`)
+
+- **Đã sửa & xác minh sau chỉnh sửa cuối cùng**:
+  - **Phần 1 — Gom cảnh báo thiếu BOM & xử lý UI/UX**:
+    - *Backend* ([ReconciliationContracts.cs](backend/src/IPCManagement.Api/Features/Reconciliation/Contracts/ReconciliationContracts.cs), [QuantityInspectionDto.cs](backend/src/IPCManagement.Api/Features/Reconciliation/Contracts/QuantityInspectionDto.cs), [ReconciliationMaterialProjection.cs](backend/src/IPCManagement.Api/Features/Reconciliation/Services/ReconciliationMaterialProjection.cs), [ReconciliationQuantityImportService.cs](backend/src/IPCManagement.Api/Features/Reconciliation/Services/ReconciliationQuantityImportService.cs)): Bổ sung `QuantityDiagnosticOccurrenceDto` và `QuantityDiagnosticGroupDto` (`DiagnosticGroups`) gộp `MISSING_BOM`/`PRECISION_UNDERFLOW` theo `(Code, DishIdHex)` mà không đổi `Fingerprint(snapshot)`.
+    - *Frontend & Contracts* ([openapi.json](frontend/src/shared/api/contracts/openapi.json), [schema.ts](frontend/src/shared/api/contracts/schema.ts), [mrxApi.ts](frontend/src/api/mrxApi.ts), [mrxDiagnostics.ts](frontend/src/utils/mrxDiagnostics.ts), [MrxMissingBomBanner.tsx](frontend/src/features/weekly-menu/MrxMissingBomBanner.tsx), [MrxBatchWorkbench.tsx](frontend/src/features/weekly-menu/MrxBatchWorkbench.tsx), [useMrxQuantityInspection.ts](frontend/src/features/weekly-menu/hooks/useMrxQuantityInspection.ts), [inline-banner.tsx](frontend/src/components/ui/inline-banner.tsx), [ReconciliationVariancesBranch.tsx](frontend/src/features/reconciliation/branches/ReconciliationVariancesBranch.tsx), [DishBomBatchImportModal.tsx](frontend/src/components/workbench/DishBomBatchImportModal.tsx)): Gộp 36 dòng cảnh báo Cartesian thành 1 banner duy nhất có progressive disclosure (`<details>` cuộn giới hạn), nút `Bổ sung BOM` ngay trên banner đầu, căn icon đầu dòng trên `InlineBanner`, bọc chữ cột `Hướng xử lý` tránh tràn lề phải (`minWidth: 220px`), và hiển thị `Chưa có định lượng nguyên liệu do thiếu BOM` kèm tóm tắt trên `mrx-materials` khi 100% món thiếu BOM.
+    - *Unit tests*: [ReconciliationVariantServingsTests.cs](backend/tests/IPCManagement.Api.Tests/ReconciliationVariantServingsTests.cs) và [WeeklyMenuMrxScope.test.tsx](frontend/src/__tests__/WeeklyMenuMrxScope.test.tsx).
+  - **Sửa lỗi thật backend phát hiện qua E2E Chặng 08b (`DOM-MODE-1` `OriginMode`)**:
+    - [MrxSourceChangeApplier.cs](backend/src/IPCManagement.Api/Features/Reconciliation/Services/MrxSourceChangeApplier.cs): `AttachAmendmentAsync` gán `OriginMode = string.IsNullOrWhiteSpace(amendment.OriginMode) ? SystemOperationEligibility.MaterialReconciliation : amendment.OriginMode`, giúp các lần sửa nguồn áp dụng trực tiếp từ Quản lý (`mrx-apply`) hiển thị đầy đủ ở Lịch sử thay đổi nguồn Kho (`reconciliationsourcedeltas=2`) và Nguồn & BOM kiểm toán.
+    - [MrxSourceChangeApplierTests.cs](backend/tests/IPCManagement.Api.Tests/MrxSourceChangeApplierTests.cs): Bổ sung test `Direct_apply_sets_mrx_origin_mode_and_appears_in_source_history`.
+  - **Phần 2 — Bộ kiểm thử E2E & gói bằng chứng toàn vòng đời 3 khách hàng (12 chặng / 41 mốc)**:
+    - [mrxEvidenceRecorder.ts](frontend/tests/e2e-mrx/fixtures/mrxEvidenceRecorder.ts), [mrxNoBomWorstCaseHelpers.ts](frontend/tests/e2e-mrx/fixtures/mrxNoBomWorstCaseHelpers.ts), [mrxThreeCustomerStages.ts](frontend/tests/e2e-mrx/fixtures/mrxThreeCustomerStages.ts), [mrx-three-customer-nobom-worstcase.spec.ts](frontend/tests/e2e-mrx/specs/mrx-three-customer-nobom-worstcase.spec.ts): Chạy 3 khách hàng mới (`WCAD98E519A` 25k, `WCAD98E519B` 30k, `WCAD98E519C` 34k) với món chung `CÁ ĐÙ KHO RIM` thiếu BOM ban đầu, >=3 nguyên liệu đa nhóm/đơn vị (`Cá basa`, `Sữa tươi ko đường`, `Trứng`), xuất thiếu/đủ/vượt, sửa nguồn ngày mở vs khóa ngày đã xuất (`409`), 3 luồng xuất bổ sung (`BASELINE_SHORTAGE`, `+4` đã duyệt trừ `+2` bị từ chối, `UNPLANNED_EXTRA`), phiếu nấu Bếp trưởng 3 lô, 2 lần giải trình chênh lệch & hoàn tất cả 3 lô, chốt kiểm tra RBAC 403/400, kiểm tra cấu trúc XML của 12 tệp `.xlsx`, và đối chiếu Oracle DB (`RunId: 20261206t165612z_ad98e5`).
+
+- **PASS (sau chỉnh sửa cuối cùng)**:
+  - `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/mrx-evidence/Invoke-MrxDisposableEvidence.ps1 -Mode Execute -Profile Qualification -Diagnostic ThreeCustomerNoBomWorstCase -Headless`: **exit 0** (`runId=20261206t165612z_ad98e5`, `status=DIAGNOSTIC_PASS`, `cleanupCompleted=True`; Playwright E2E `1 passed (6.1m)` với 41/41 ảnh chụp sạch & 12 tệp `.xlsx` hợp lệ).
+  - `npm run verify` (trong pipeline trên): `check:architecture-growth --strict` exit 0 (`0` test debt), `IPCManagement.Application.Tests` **49 passed**, `IPCManagement.Api.Tests` **1794 passed / 2 skipped / 1796 total** (`PurchaseHistoryReconciliationTests.Migration_*`), `MrxDisposableEvidenceContractTests` **56 passed**, `lint:fe` exit 0, `depcruise:fe` exit 0, `build:fe` exit 0 (`2076 modules`), `test:fe:unit` **73 files / 831 passed**.
+  - Kiểm tra ảnh chụp trực quan (`20261206t165612z_ad98e5/runtime/`): Đã xác minh trực tiếp `05b-plans-inspection-modal.png`, `07b-daily-issued-exact-A.png`, `10a-chef-cooking-workbench.png` sau lần sửa cuối cùng cùng toàn bộ chặng `03a`–`12a` sạch, không còn skeleton/cache cũ/`Đang ghi...`.
+  - `git diff --check`: **exit 0**.
+
+| Skill | Task type | Baseline missed | Skill added | Was it correct | Noise | Decision impact |
+|---|---|---|---|---|---|---|
+| `/using-superpowers` + `/impeccable` + `ipc-ui-review` | Deduplicating missing-BOM blocker & inspection empty states | 36 dòng tường chữ Cartesian, 2 banner trùng lặp, `mrx-materials` trống không báo nguyên nhân thiếu BOM, cột `Hướng xử lý` gãy sát lề phải | Nhóm dữ liệu `DiagnosticGroups`, gộp 1 banner `<MrxMissingBomBanner>` có progressive disclosure, chỉnh `InlineBanner` top-aligned và `prerequisite-blocked` empty state | Có | Không | Giảm chiều cao banner xuống `114px` (<220px), giữ nguyên `Fingerprint`, loại bỏ 100% chữ cắt/trùng |
+| `ipc-code-review` | Reviewing backend `OriginMode` & MRX lineage invariants | `MrxSourceChangeApplier.AttachAmendmentAsync` làm rớt `OriginMode` mặc định về `DEFAULT`, ẩn lịch sử sửa nguồn trực tiếp ở Kho | Gán tường minh `SystemOperationEligibility.MaterialReconciliation` khi `OriginMode` rỗng + test hồi quy `Direct_apply_sets_mrx_origin_mode_and_appears_in_source_history` | Có | Không | Đảm bảo tính truy vết xuyên suốt `DOM-MODE-1` giữa Điều phối, Quản lý và Thủ kho |
+| `ipc-test-audit` | Authoring 12-stage 3-customer MRX E2E & evidence pack | Bộ E2E cũ thiếu xuất thiếu/bù thiếu/`UNPLANNED_EXTRA`, thiếu sửa nguồn ngày mở, thiếu giải trình lại & khóa sổ 3 lô, thiếu kiểm tra XML 12 file Excel | Hoàn thiện kịch bản 41 chặng đa vai trò + DB oracle + XML sheet verification + đối soát từng ảnh chụp (`05b`, `07b`, `10a` readiness gates) | Có | Không | Tạo bộ bằng chứng thực tế khép kín 100% nghiệp vụ MRX mà không giả lập dữ liệu |
+
+### Chuyển màn hình loading khởi động sang thanh ngang sát mép trên & chống nháy khi reload (`200 ms` threshold) · FR-AUTH / Pre-shell Bootstrap
+
+- **IDLE (CLOSED) · Worktree `.worktrees/mrx-full-audit-remediation-20261205` (`codex/mrx-full-audit-remediation-20261205`, tiếp nối `42e0dd18`).** Không push, không chạm root checkout.
+
+#### Scoped Pre-Code UI Gate Block
+- **Route**: Pre-JS `frontend/index.html` + outer React Suspense (`App.tsx`) + `ProtectedRoute` (`isLoading` auth & `!isOperationalModeReady` pre-shell bootstrap guard)
+- **Single Primary Work Object**: Top-edge linear progress bar `3 px` sát mép trên viewport (`position: fixed; inset-block-start: 0; z-index: 60`) trên nền `--bg-canvas` (`#f8fafc`), bỏ hoàn toàn chữ/splash giữa màn hình; hiển thị gợi ý phụ kín đáo `"Đang kết nối máy chủ…"` sau `2500 ms` nếu mạng chậm
+- **Server Mode**: Pre-mode bootstrap (`DEFAULT` / `MATERIAL_RECONCILIATION`, giữ nguyên cổng đóng fail-closed `DOM-MODE-1`)
+- **RBAC Guards**: Giữ nguyên cổng `ProtectedRoute` (`isAuthenticated` + `isOperationalModeReady` + thẻ khôi phục lỗi khi API thất bại)
+- **6 UI States**: `loading` (`200 ms` threshold delay đồng bộ `performance.now()` từ `index.html` sang React qua `bootstrapTiming.ts` + thanh hoàn tất `220 ms` `aria-hidden` khi thoát pha chờ chậm), giữ nguyên `error` recovery card và các trạng thái `StateBoundary`
+- **Primitives & Composites**: `BootstrapLoadingView`, `BootstrapCompletionBar` ([BootstrapLoadingView.tsx](frontend/src/components/workbench/BootstrapLoadingView.tsx)), [bootstrapTiming.ts](frontend/src/components/workbench/bootstrapTiming.ts), `useDeferredSkeleton`, semantic CSS tokens từ [index.css](frontend/src/styles/index.css)
+- **Compliance Pledges**: `D1` (100% token từ `index.css`), `NFR-UI-05` (`prefers-reduced-motion: reduce`), NN/g & Material 3 (`< 200 ms` = 0 flash, không chớp chữ/logo khi reload nhanh)
+
+- **Đã sửa & xác minh sau chỉnh sửa cuối cùng**:
+  - **Top-edge linear progress bar CSS** ([index.css](frontend/src/styles/index.css)): Thay thế bộ `.app-bootstrap-shell/.app-bootstrap-mark/.app-bootstrap-brand` bằng `.app-bootstrap-top-track` (`3 px`, `--border-subtle`), `--delayed` (`animation-delay: 200ms` ở HTML tĩnh), `--enter`, `.app-bootstrap-top-bar` (`--primary-navy`), `--completing` (`220 ms`), `.app-bootstrap-slow-hint` và fallback tĩnh cho `prefers-reduced-motion: reduce`.
+  - **Pre-JS shell gọn nhẹ** ([index.html](frontend/index.html)): Gắn `data-app-bootstrap-initial=""`, giữ `role="status"` + `.sr-only` cho khả năng tiếp cận và ẩn thanh trong `200 ms` đầu tiên.
+  - **Đồng bộ thời gian đơn điệu & pha hoàn tất** ([bootstrapTiming.ts](frontend/src/components/workbench/bootstrapTiming.ts), [BootstrapLoadingView.tsx](frontend/src/components/workbench/BootstrapLoadingView.tsx), [App.tsx](frontend/src/App.tsx), [ProtectedRoute.tsx](frontend/src/routes/ProtectedRoute.tsx)): Không reset đồng hồ `200 ms` khi React mount nhờ `performance.now()`, phát `<BootstrapCompletionBar />` khi `isOperationalModeReady` trả về sau khi thanh đã kịp hiện (`>= 200 ms`).
+  - **Unit regression tests** ([Auth.test.tsx](frontend/src/__tests__/Auth.test.tsx)): Kiểm chứng load nhanh `< 200 ms` không hiện thanh & không chạy completion sweep; load chậm `>= 200 ms` bật thanh, hiện `"Đang kết nối máy chủ…"` ở `2500 ms` và chạy completion bar `220 ms`; giữ nguyên mốc đơn điệu qua `elapsedMs`.
+
+- **PASS (sau chỉnh sửa cuối cùng)**:
+  - `node scripts/check-architecture-growth.mjs --strict`: **exit 0** (0 FE/test debt).
+  - `npm run lint:fe`: **exit 0** (0 errors/warnings).
+  - `npm run depcruise:fe`: **exit 0** (`191 modules, 1151 dependencies cruised, 0 violations`).
+  - `npm run build:fe`: **exit 0** (`tsc -b && vite build`).
+  - `impeccable.cmd detect --json`: **exit 0** (`[]`, 0 findings).
+  - `npm run test:fe:unit`: **exit 0** (`73` test files, `829` tests passed).
+  - `npx playwright test tests/browser/reload-presentation.spec.ts` (với `video: 'off'` do máy thiếu `ffmpeg-win64.exe`): **exit 0** (`3 passed`).
+  - Browser verification ([capture-bootstrap-topbar.mjs](C:/Users/Administrator/.gemini/antigravity/brain/5a9398e2-c120-41e4-a66a-0e198048a996/scratch/capture-bootstrap-topbar.mjs)): `preJsImmediate.trackOpacity = 0`, `preJsSlow` & `hydrated1440` có `trackRect = { x: 0, y: 0, width: 1440, height: 3 }`, `slowHint1440 = "Đang kết nối máy chủ…"`, mobile `390×844` `overflowX = false`, và `fastReload.visibleBarFrames = 0` (`elapsedToShellMs = 292 ms`).
+
+| Skill | Task type | Baseline missed | Skill added | Was it correct | Noise | Decision impact |
+|---|---|---|---|---|---|---|
+| `/using-superpowers` + `brainstorming` + `/impeccable` + `AGENTS.md` UI gate | Top-edge Bootstrap Loading Bar & Anti-Flash | Splash chữ giữa màn hình bị nháy nhanh dưới `200 ms` mỗi lần F5 và reset đồng hồ khi React hydrate | Thanh ngang `3 px` sát mép trên trễ `200 ms` đồng bộ `performance.now()`, tách `bootstrapTiming.ts` đạt Fast Refresh, thêm completion sweep & hint `2.5 s` | Có | Không | Loại bỏ hoàn toàn hiện tượng lóe flash khi reload nhanh (`visibleBarFrames = 0`) mà vẫn giữ phản hồi rõ khi mạng chậm |
+
+### Thiết kế lại màn hình loading khởi động ứng dụng (`Đang tải không gian làm việc`) theo `/impeccable` · FR-AUTH / Pre-shell Bootstrap
+
+- **IDLE (CLOSED) · Worktree `.worktrees/mrx-full-audit-remediation-20261205` (`codex/mrx-full-audit-remediation-20261205`, tiếp nối `ee8d9c88`).** Không push, không chạm root checkout.
+
+#### Scoped Pre-Code UI Gate Block
+- **Route**: Pre-JS `frontend/index.html` + outer React Suspense (`App.tsx`) + `ProtectedRoute` (`isLoading` auth & `!isOperationalModeReady` pre-shell bootstrap guard)
+- **Single Primary Work Object**: Unboxed centered brand lockup (`.app-bootstrap-shell` trên nền `--bg-canvas` `#f8fafc`, gồm mark `#0f172a` `40×40px` + `ChefHat`, brand `IPC Management`, label trạng thái, thanh tiến trình 3px mảnh; không bọc card, không kicker/eyebrow)
+- **Server Mode**: Pre-mode bootstrap (`DEFAULT` / `MATERIAL_RECONCILIATION`, giữ nguyên fail-closed `DOM-MODE-1`)
+- **RBAC Guards**: Giữ nguyên cổng `ProtectedRoute` (`isAuthenticated` + `isOperationalModeReady`)
+- **6 UI States**: `loading` (`defer={false}` cho `index.html` & mode bootstrap để không nháy trắng sau first paint; `defer={true}` qua `useDeferredSkeleton` `150ms` cho auth/outer Suspense), giữ nguyên `error` recovery card và các trạng thái `StateBoundary`
+- **Primitives & Composites**: `BootstrapLoadingView` ([BootstrapLoadingView.tsx](frontend/src/components/workbench/BootstrapLoadingView.tsx)), `useDeferredSkeleton`, Lucide `ChefHat`, semantic CSS tokens từ [index.css](frontend/src/styles/index.css) (`--bg-canvas`, `--bg-surface`, `--text-main`, `--text-body`, `--border-subtle`, `--primary-navy`)
+- **Compliance Pledges**: `D1` (100% token từ `index.css`), `D6` (`>= 13px` trên text trạng thái), `NFR-UI-05` (`prefers-reduced-motion: reduce`), `craft-floor.md` (unboxed centered lockup, không kicker/eyebrow, khớp `0px` trước/sau hydration)
+
+- **Đã sửa & xác minh sau chỉnh sửa cuối cùng**:
+  - **Semantic CSS tokens & Reduced Motion** ([index.css](frontend/src/styles/index.css)): Bổ sung `.app-bootstrap-shell`, `.app-bootstrap-mark`, `.app-bootstrap-copy`, `.app-bootstrap-brand`, `.app-bootstrap-label`, `.app-bootstrap-track`, `.app-bootstrap-bar`, `@keyframes app-bootstrap-progress`, và fallback tĩnh trong `@media (prefers-reduced-motion: reduce)`.
+  - **Shared React lockup** ([BootstrapLoadingView.tsx](frontend/src/components/workbench/BootstrapLoadingView.tsx)): Tách component dùng chung hỗ trợ `label`, `ariaLabel`, `defer`, dùng `useDeferredSkeleton`, `[data-loading-phase]`, `[data-skeleton-mark]` và `.sr-only` khi đang ở pha `reserved`.
+  - **Đồng bộ Pre-JS -> Hydrated React** ([index.html](frontend/index.html), [App.tsx](frontend/src/App.tsx), [ProtectedRoute.tsx](frontend/src/routes/ProtectedRoute.tsx)): Đồng bộ SVG `ChefHat` & class `.app-bootstrap-*` ngay từ HTML tĩnh; `ProtectedRoute` thay spinner text thô (`Đang xác thực thông tin...`) bằng `<BootstrapLoadingView defer />` và giữ mode bootstrap `defer={false}` để không bị chớp trắng `150ms` khi React vừa hydrate.
+  - **Unit tests** ([Auth.test.tsx](frontend/src/__tests__/Auth.test.tsx)): Bổ sung 2 test kiểm chứng mode bootstrap lockup tức thì (`data-loading-phase="visible"`) và pha `reserved -> visible` khi `defer` tại `150ms`.
+
+- **PASS (sau chỉnh sửa cuối cùng)**:
+  - `node scripts/check-architecture-growth.mjs --strict`: **exit 0** (0 FE/test debt).
+  - `npm run lint:fe`: **exit 0** (0 errors).
+  - `npm run depcruise:fe`: **exit 0** (`190 modules, 1149 dependencies cruised, 0 violations`).
+  - `npm run build:fe`: **exit 0** (`tsc -b && vite build`).
+  - `impeccable.cmd detect --json`: **exit 0** (`[]`, 0 findings).
+  - `npm run test:fe:unit`: **exit 0** (`73` test files, `828` tests passed).
+  - `npx playwright test tests/browser/reload-presentation.spec.ts` (với `video: 'off'` do máy thiếu binary `ffmpeg-win64.exe`): **exit 0** (`3 passed`).
+  - Browser hydration capture (`capture-bootstrap.mjs`, Chrome headless): **exit 0** (`0px` shift giữa `index.html` pre-JS và `ProtectedRoute` hydrated trên `1440×900`, không tràn ngang trên `1440×900` và `390×844`).
+
+| Skill | Task type | Baseline missed | Skill added | Was it correct | Noise | Decision impact |
+|---|---|---|---|---|---|---|
+| `/impeccable` (`operate` + `craft-floor`) + `AGENTS.md` UI gate | Pre-shell Bootstrap Loading UI | Màn hình đầu chỉ có chữ trần giữa nền xám, lệch pha SVG/layout giữa `index.html`, `App.tsx`, `ProtectedRoute.tsx` | Lockup thương hiệu không đóng khung (`ChefHat` badge + brand + label + 3px track), đồng bộ CSS token và `0px` hydration continuity | Có | Không | Giảm cảm giác trống/rời rạc khi tải trang và tránh nháy trắng `150ms` lúc React mount |
+
+### Khắc phục thẻ lỗi bootstrap (dải trắng ngang + "Bad Gateway") theo `/impeccable` · FR-AUTH / Cross-route Shell Bootstrap
+
+- **IDLE (CLOSED) · Worktree `.worktrees/mrx-full-audit-remediation-20261205` (`codex/mrx-full-audit-remediation-20261205`, tiếp nối `649ea08e`).** Không push, không chạm root checkout.
+
+#### Scoped Pre-Code UI Gate Block
+- **Route**: `ProtectedRoute` pre-shell bootstrap guard (áp dụng trên toàn bộ route được bảo vệ trước khi `AppShell` mount) + `StateBoundary` error states
+- **Single Primary Work Object**: Standalone centered recovery card đồng bộ `LoginPage` (`max-w-md rounded-xl border border-slate-200 bg-white p-7 shadow-sm` trong `.app-bootstrap`)
+- **Server Mode**: Pre-mode bootstrap (`DEFAULT` / `MATERIAL_RECONCILIATION`, giữ nguyên cổng đóng fail-closed `DOM-MODE-1`)
+- **RBAC Guards**: Giữ nguyên `ProtectedRoute` fail-closed mode gate; bổ sung lối thoát `Đăng xuất` an toàn về `/login`
+- **6 UI States**: `loading` (`useDeferredSkeleton`), `error` (thẻ khôi phục bootstrap + chuẩn hóa HTTP/mạng tiếng Việt + loading `Thử lại` tại chỗ không chớp nền xám); giữ nguyên `empty`, `permission-denied`, `partial`, `write-reconciliation` ở `StateBoundary`
+- **Primitives & Composites**: `Button`, `StateBoundary`, `formatDisplayErrorMessage`, `resolveHttpErrorMessage`, Lucide `ChefHat` / `AlertCircle`, token từ `frontend/src/styles/index.css`
+- **Compliance Pledges**: `D6` (>=12px), `D7` (1 nút chính `Thử lại` + `Đăng xuất` outline), `D8` (card cool-slate hairline), `UXR-04` (100% thông báo lỗi tiếng Việt), `craft-floor.md` (không kicker/eyebrow, không border dày bên cạnh)
+
+- **Đã sửa & xác minh sau chỉnh sửa cuối cùng**:
+  - **Việt hóa HTTP proxy/network errors** ([errorMessages.ts](frontend/src/utils/errorMessages.ts), [client.ts](frontend/src/api/client.ts)): Khi proxy trả HTTP không có JSON (502/503/504/500/429/404/403/401/400), thay `response.statusText` thô (`"Bad Gateway"`) bằng `resolveHttpErrorMessage(response.status)` tiếng Việt rõ nguyên nhân & cách xử lý; thêm `formatDisplayErrorMessage` chuẩn hóa mọi `TypeError` mạng / `"Bad Gateway"` ở lớp hiển thị mà vẫn giữ `cause instanceof TypeError` ở lớp transport.
+  - **Chống nháy trắng khi retry** ([authContext.tsx](frontend/src/store/authContext.tsx)): Bỏ `setOperationalModeError(null)` trước khi fetch trong `reloadOperationalMode` để card không biến mất thành nền xám trống trong lúc bấm `Thử lại`.
+  - **Sửa bố cục dải trắng ngang ở [ProtectedRoute.tsx](frontend/src/routes/ProtectedRoute.tsx) & polish [StateBoundary.tsx](frontend/src/components/workbench/StateBoundary.tsx)**: Thay `<StateBoundary><></></StateBoundary>` (vốn có `w-full bg-white` nằm trong CSS grid `.app-bootstrap` `place-items: center`) bằng `<main className="app-bootstrap p-4 sm:p-6">` bọc `<section role="alert" className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-7 shadow-sm text-left">` đồng bộ với `LoginPage.tsx`, có `Thử lại` (kèm `loading` / `loadingText`) và `Đăng xuất`. Bổ sung `formatDisplayErrorMessage`, tăng độ tương phản (`text-slate-600`, `text-rose-600`) và `leading-relaxed` trong `StateBoundary.tsx`.
+  - **Unit regression tests** ([Auth.test.tsx](frontend/src/__tests__/Auth.test.tsx), [ApiContracts.test.ts](frontend/src/__tests__/ApiContracts.test.ts)): Kiểm chứng card giới hạn `max-w-md`, Việt hóa `"Bad Gateway"` / `"Failed to fetch"` / HTTP 502 / 503, giữ card ổn định trong lúc retry và khôi phục/đăng xuất sạch.
+
+- **PASS (sau chỉnh sửa cuối cùng)**:
+  - `node scripts/check-architecture-growth.mjs --strict`: **exit 0** (0 FE/test debt).
+  - `npm run lint:fe`: **exit 0** (0 errors).
+  - `npm run depcruise:fe`: **exit 0** (`189 modules, 1148 dependencies cruised, 0 violations`).
+  - `npm run build:fe`: **exit 0** (`tsc -b && vite build`).
+  - `impeccable.cmd detect --json frontend/src/routes/ProtectedRoute.tsx frontend/src/components/workbench/StateBoundary.tsx`: **exit 0** (`[]`).
+  - `npm run test:fe:unit`: **exit 0** (`Test Files 73 passed (73)`, `Tests 826 passed (826)`).
+  - Kiểm chứng trình duyệt sống `/browser` với HTTP `502` thật từ Vite (tắt BE 5262 tạm thời, không mock): card `section[role="alert"]` rộng `448px` căn giữa trên nền `#f8fafc` ở `1440×900` / `1280×720` / `834×1194` và `358.4px` (lề `16px`) ở `390×844`; hiển thị `"Không thể tải không gian làm việc"` + `"Máy chủ xử lý tạm thời không phản hồi (HTTP 502)..."`; giữ ổn định không nháy khi bấm `Thử lại` lúc offline; và khi bật lại BE 5262, bấm `Thử lại` khôi phục ngay về `"Bàn điều hành đối soát"` (`7` dòng, `Admin User · ADMIN`, `Đối soát MRX`).
+
+| Skill | Task type | Baseline missed | Skill added | Was it correct | Noise | Decision impact |
+| --- | --- | --- | --- | --- | --- | --- |
+| Using Superpowers, Impeccable (`harden`, `clarify`, `polish`) | Khắc phục màn lỗi bootstrap dải trắng ngang & `"Bad Gateway"` | `/browser` (`webview_browser`) không hỗ trợ `page.route()`/`page.evaluate()` | IPC UI Review, IPC Code Review, IPC Test Audit, Verification Before Completion | Có — dừng BE 5262 tạm thời để kiểm chứng HTTP 502 thật qua Vite ở 4 viewport rồi test `Thử lại` khôi phục trực tiếp | `impeccable` cần gọi đường dẫn đầy đủ tới `.cmd` thay vì `impeccable.cmd` trên PATH | Tạo `utils/errorMessages.ts` dùng chung ở `client.ts`/`ProtectedRoute.tsx`/`StateBoundary.tsx`, bọc card `max-w-md` chuẩn `LoginPage` và bỏ `setOperationalModeError(null)` sớm |
+
+---
+
+### Tối ưu subbar 1 hàng, Option 1 màn Kho ngày MRX, sửa lỗi chọn lại mục đích xuất bổ sung & E2E worst-case 3 khách hàng chưa có BOM · FR-MENU / FR-WH / FR-CHEF / FR-APPR / FR-RECON / FR-ADMIN
+
+- **IDLE (CLOSED) · Worktree `.worktrees/mrx-full-audit-remediation-20261205` (`codex/mrx-full-audit-remediation-20261205`, tiếp nối `e15168e5`).** Không push, không chạm root checkout.
+
+#### Scoped Pre-Code UI Gate Block
+- **Route**: `/reconciliation` (`variances`, `transactions`, `completed`), `/warehouse?view=mrx-daily` (ngày / `Cả tuần (Tổng hợp)` / `Lịch sử phiếu`), modal `Xuất kho bổ sung trong ca`, và kiểm thử liên thông `/admin-data`, `/weekly-menu`, `/warehouse?view=mrx-preparation`, `/approvals`, `/chef?view=mrx-cooking`
+- **Single Primary Work Object**: `WorkspaceFrame` / `TelemetrySubbar` / `LocalFindBar` / `DataGrid` / `Modal`
+- **Server Mode**: `MATERIAL_RECONCILIATION` (`DOM-MODE-1`)
+- **RBAC Guards**: Giữ nguyên `ProtectedRoute`, `RoleGuard`, `ActionGuard`, không hạ quyền
+- **6 UI States**: `loading` (`useDeferredSkeleton`), `empty`, `error`, `permission-denied`, `partial`, `write-reconciliation`
+- **Primitives & Composites**: `TelemetrySubbar`, `LocalFindBar`, `Button`, `Select`, `DataGrid`, `Modal`, `MrxSupplementalFulfillmentForm`
+- **Compliance Pledges**: `D6` (>=12px), `D7` (1 primary), `T7` (header/col cố định), `T8` (mật độ compact), `M1.2` (1 modal đơn), `N6` (bỏ grid 2 hàng `.mrx-tools-subbar` khi subbar chỉ có tiêu đề + 1 nút hoặc không có pill thống kê)
+
+- **Đã sửa & xác minh sau chỉnh sửa cuối cùng**:
+  - **Đưa nút tải Excel sang phải 1 hàng trên `/reconciliation`** (`TelemetrySubbar.tsx`, `ReconciliationPage.tsx`): Bổ sung `ml-auto` cho khối hành động bên phải ở `TelemetrySubbar`, chỉ render `border-l pl-3` khi `Boolean(telemetryPills)` khác rỗng (loại bỏ vạch dọc mồ côi trên tab `transactions` và `completed`), và chỉ gắn class `mrx-tools-subbar` ở tab `lines` để 3 tab `variances`, `transactions`, `completed` luôn giữ 1 hàng thẳng phải từ `1280px` trở lên.
+  - **Phương án Đề xuất 1 cho `/warehouse?view=mrx-daily`** (`MrxDailyIssueWorkbench.tsx`, `MrxDailyLinesBranch.tsx`): Gộp `TelemetrySubbar` thành 1 hàng duy nhất (`Định lượng xuất ca | Lịch sử phiếu` + `Lịch xuất ca` bên trái, `Chuẩn bị phối hợp` sát phải, bỏ `.mrx-tools-subbar` và `border-l` thừa); chuyển cụm `Phiên bản: vX · Mặt hàng ca: N` (theo ngày) / `Mã lô: ... · Tổng nguyên liệu: N` (Cả tuần) và metadata sang phải trong `LocalFindBar` cả ở tab định lượng và tab lịch sử phiếu, giữ nguyên đơn vị chuẩn `Kilogram`.
+  - **Sửa lỗi React trên `MrxSupplementalFulfillmentForm.tsx`** (phát hiện khi chạy Stage 6B E2E): Khi chọn đúng lại `nextPurpose === purpose` trong `<Select aria-label="Mục đích xuất bổ sung">`, trước đây callback `onChange` vẫn xóa `demand` về `null` làm input kẹt `disabled` vô hạn dưới trạng thái đang kiểm tra nhu cầu; đã chặn early-return khi `nextPurpose === purpose` và bổ sung test hồi quy trong `MrxSupplementalFulfillmentForm.test.tsx`.
+  - **Kiểm thử lifecycle E2E worst-case 3 khách hàng chưa có BOM** (`mrx-three-customer-nobom-worstcase.spec.ts`, `mrxNoBomWorstCaseHelpers.ts`, `Invoke-MrxDisposableEvidence.ps1`, `MrxEvidenceSafety.ps1`): Kiểm chứng đầu-cuối 3 khách hàng mới (mặc định Sáng/Chiều) ở 3 mức giá `25.000 ₫`, `30.000 ₫`, `34.000 ₫`, template Excel 1 sheet đúng mức giá, món sẵn chưa có BOM + `NEW_DISH`, blocker không cho tạo lô khi thiếu BOM, khắc phục BOM cả bằng inline `"Bổ sung BOM"` tại `/weekly-menu` (KH A) và `/admin-data?view=bom` (KH B, KH C), chuẩn bị 3 khách hàng (`243 Kilogram`), 3 nhánh xuất kho ngày (`A` xuất đủ; `B` xuất thiếu -> đề nghị tăng 4 suất -> Quản lý duyệt -> xuất bù cả `BASELINE_SHORTAGE` và `draftB.demandId`; `C` xuất vượt `+0,5` kèm xác minh chặn `confirm-receipt` bếp & legacy `inventory-returns` trả HTTP 400 trong MRX), kiểm tra phiếu nấu bếp (kể cả 4 suất tăng của KH B), xử lý chênh lệch `+0,5`, xuất Excel 1 hàng, chốt 3 lô về `COMPLETED` (giữ nguyên `+0,5` sau chốt) và bất biến tồn vật lý/BOM cũ.
+
+- **PASS (sau chỉnh sửa cuối cùng)**:
+  - `Invoke-MrxDisposableEvidence.ps1 -Mode Execute -Profile Qualification -Diagnostic ThreeCustomerNoBomWorstCase -Headless`: **exit 0**, `runId=20261206t124538z_b2f892`, `status=DIAGNOSTIC_PASS`, `cleanupCompleted=True` (gồm E2E `1 passed (5.8m)`, `verify:quick`, `check:architecture-growth --strict` 0 FE/test debt, `build:be`, `test:be:ci` `1792 passed / 2 migration gated skipped / 0 failed` + `49 passed` Application tests, `lint:fe` exit 0, `depcruise:fe` exit 0, `build:fe` exit 0, `test:fe:unit` `73 files / 823 tests passed`, và `56/56` evidence/recovery contract tests).
+  - `impeccable.cmd detect --json frontend/src/features`: **exit 0** (`[]`).
+  - Rà soát ảnh runtime `.artifacts/mrx-evidence/20261206t124538z_b2f892/runtime/*.png` + kiểm chứng trình duyệt sống `/browser` (`1280×720`, `1440×900`, `1536×864`, read-only trên `http://localhost:5173`): `/reconciliation` `subbar` cao `44px` (`|headingY - btnY| = 6px`, sát lề phải `20px`, không có `border-l` ở `transactions`/`completed`), `/warehouse?view=mrx-daily` `subbar` cao `46.39px` (`|tabY - prepY| = 2.01px`, không có `border-l`, metadata sát phải trong `LocalFindBar`), `overflow = 0px`.
+
+| Skill | Task type | Baseline missed | Skill added | Was it correct | Noise | Decision impact |
+| --- | --- | --- | --- | --- | --- | --- |
+| Using Superpowers | Đề xuất 1, nút tải 1 hàng & E2E 3 KH no-BOM | Stage 6B gặp lỗi thật trên `MrxSupplementalFulfillmentForm` (chọn lại `purpose` làm `demand` về `null`); Stage 6C gọi sai `confirm-receipt`/return vốn bị đóng trong MRX; `09-chef-cooking.png` chụp lúc bảng chưa render xong | IPC UI Review, IPC Code Review, IPC Test Audit, Verification Before Completion | Có — E2E thật phát hiện bug React và đọc hợp đồng `material-reconciliation.md:159` + kiểm tra ảnh trực tiếp sửa timing chụp `09-chef-cooking.png` | `admin`/`thukho` trong `authHelpers.ts` không khớp mật khẩu DB dev cục bộ; `/browser` dùng lại phiên `Admin User` đang hoạt động | Chặn `nextPurpose === purpose` + thêm unit test; kiểm chứng ranh giới MRX trả HTTP 400 ở Stage 6C và xác minh hình học sống trên cả 3 viewport |
+
+---
+
+### Template thực đơn 1 sheet theo mức giá, tinh chỉnh UI & chống flash đồng bộ · FR-DASH / FR-MENU / FR-ADMIN / FR-WH / FR-CHEF / FR-RECON / FR-APPR
+
+- **IDLE (CLOSED) · Worktree `.worktrees/mrx-full-audit-remediation-20261205` (`codex/mrx-full-audit-remediation-20261205`, tiếp nối `8c04228c`).** Không push, không chạm root checkout.
+
+#### Scoped Pre-Code UI Gate Block
+- **Route**: `/`, `/weekly-menu` (`mrx-batch`, `mrx-materials`, `mrx-plans`), `/warehouse` (`mrx-daily`, `mrx-preparation`), `/chef` (`mrx-cooking`), `/reconciliation` (`lines`, `audit`), `/approvals`, `/admin-data` (`ingredients`, `dishes`, `bom`, `customers`)
+- **Single Primary Work Object**: `WorkspaceFrame` / `SplitView` / `DataGrid` / `Modal` (giữ nguyên kiến trúc frame & primitives hiện có)
+- **Server Mode**: `MATERIAL_RECONCILIATION` (`DOM-MODE-1`)
+- **RBAC Guards**: Giữ nguyên `ProtectedRoute`, `RoleGuard`, `ActionGuard`, không hạ quyền
+- **6 UI States**: `loading` (defer ≥150ms cho spinner `RefreshButton`, skeleton/empty picker `ReconciliationBatchPicker`, giữ nguyên chữ `sr-only`), `empty` (chặn false-empty khi chuyển phạm vi/đang tải), `error`, `permission-denied`, `partial`, `write-reconciliation`
+- **Primitives & Composites**: `Button`, `RefreshButton`, `Modal`, `DataGrid`, `PaginationBar`, `StateBoundary`, `ReconciliationBatchPicker`, `VietnameseDateInput`, `useWorkbenchQuery`, `useOperationalRecovery`
+- **Compliance Pledges**: `D6` (>=12px), `D7` (1 primary), `T7` (cột/header cố định), `T8` (mật độ compact), `M1.2` (modal đơn), `N6` (nhãn loading khớp `<h1>` thực tế ở `RouteWorkbenchLoadingFallback`)
+
+- **Đã sửa & xác minh sau chỉnh sửa cuối cùng**:
+  - **Template thực đơn tuần 1 sheet theo mức giá** (`TemplateFileNames.cs`, `WeeklyMenuTemplateWorkbookBuilder.cs`, `WeeklyMenuServiceContracts.cs`, `WeeklyMenuTemplateService.cs`, `WeeklyMenuImportsController.Queries.cs`, `weeklyMenuApi.ts`, `schema.ts`, `WeeklyMenuImportModal.tsx`): Hỗ trợ `priceTierAmount` (`25000`, `30000`, `34000`), sinh file `.xlsx` 1 sheet (`sheet1.xml` duy nhất với `Print_Area`/`Print_Titles` khớp mức giá và tên file `IPC_MauThucDon_<Code>_<tier>k_<yyyy-MM-dd>.xlsx`), giữ nguyên `Build(DateOnly, string?)` 2 tham số cho reflection tests hiện có; trên UI khóa nút `"Tải file mẫu Excel"` đến khi chọn mức giá suất ăn và truyền `priceTierAmount`.
+  - **Ẩn nhãn `"Ngày xét BOM"`** (`AdminBomBranch.tsx`): Đặt `className="sr-only"` cho `<label htmlFor="bom-inspection-date">` và bổ sung `aria-label="Ngày xét BOM"` trực tiếp lên `VietnameseDateInput#bom-inspection-date`.
+  - **Mặc định ca phục vụ khách hàng mới `Sáng` + `Chiều`** (`CreateCustomerModal.tsx`): Khởi tạo `['MORNING', 'AFTERNOON']` trong state & `reset()`, so sánh `shiftsChanged` với mặc định để đóng modal chưa sửa không bật hộp thoại `"Hủy thay đổi chưa lưu?"`.
+  - **Tinh chỉnh cột `"Phạm vi"` ở `"Công việc theo vai trò"`** (`ReconciliationDashboardPage.tsx`): Tách `renderQueueScope` giữ nguyên contract BE `Subtitle`, hiển thị 2 tầng (`ANV` + chip mã lô `ba552535` dòng 1; `Còn 4 ngày chưa xuất · Từ 18/11/2026` chữ phụ dòng 2 `>= 12px`).
+  - **Chống flash / mất bảng / race đồng bộ**: Khớp tiêu đề `<h1>` trên `RouteWorkbenchLoadingFallback.tsx`; theo dõi `dataSignature` trong `useOperationalRecovery.ts` & chặn `isEmpty` trong `ApprovalPage.tsx`; giữ `retainedResult` đồng bộ ở `useMrxQuantityInspection.ts`; bỏ debounce khi xóa tìm kiếm ở `useReconciliationReports.ts`; giữ `historyCount` khi chuyển lô ở `useMrxDailyWorkspace.ts` và fallback ngày/chặn `isEmpty` trong `MrxDailyIssueWorkbench.tsx`; giữ nhãn nút nhập ở `MrxBatchHeaderBranch.tsx` và bộ đếm ở `MrxCookingWorkbench.tsx`; trì hoãn `animate-spin` ở `RefreshButton` và chữ tải ở `ReconciliationBatchPicker.tsx`; sửa đồng bộ `explicitBatchIdRef = effectiveLinkedBatchId || null`, `setSearchParams(..., { replace: true })` khi đổi tháng và `isScopePending`/`displayData` trong `ReconciliationPage.tsx` / `useReconciliationWorkspace.ts` / `reconciliationScopeActions.ts`.
+- **PASS (sau chỉnh sửa cuối cùng)**:
+  - `dotnet test backend/tests/IPCManagement.Api.Tests/IPCManagement.Api.Tests.csproj --filter "FullyQualifiedName~WeeklyMenuImportParserTests|FullyQualifiedName~ReconciliationQuantityImportReachabilityTests|FullyQualifiedName~WeeklyMenuImportsControllerContractTests|FullyQualifiedName~WorkflowGenerationTests|FullyQualifiedName~ReconciliationDashboardAndReportsTests" --no-restore`: **exit 0** (`287 passed, 0 failed, 0 skipped` — kèm `WeeklyMenuImportParserTests.SingleTierTemplate.cs`).
+  - `node scripts/check-architecture-growth.mjs --strict`: **exit 0** (`0` FE/test debt; `useReconciliationWorkspace.ts` ≤ 600 dòng).
+  - `npm run lint:fe`: **exit 0** (0 errors, 0 warnings).
+  - `npm run depcruise:fe`: **exit 0** (`188 modules, 1145 dependencies cruised, 0 violations`).
+  - `npm run build:fe`: **exit 0** (`tsc -b && vite build`).
+  - `impeccable.cmd detect --json frontend/src/features`: **exit 0** (`[]`).
+  - `npm run test:fe:unit`: **exit 0** (`Test Files 73 passed (73)`, `Tests 819 passed (819)` — kèm cập nhật/bổ sung ở `WeeklyMenu.test.tsx`, `AdminCustomersBranch.test.tsx`, `MrxDashboard.test.tsx`, `ReconciliationMonthScope.test.tsx`).
+  - Kiểm chứng trình duyệt `/browser` trực tiếp trên `http://localhost:5173` (BE 5262 + FE 5173, read-only): xác nhận cột `"Phạm vi"` 2 tầng trên `/`, template `?priceTierAmount=25000` trả HTTP 200 với tên `IPC_MauThucDon_ANV_25k_2026-11-23.xlsx` (`4507 bytes`, đóng băng cấu trúc 1 sheet được kiểm bởi BE unit test do giới hạn đọc binary trong sandbox), ẩn `"Ngày xét BOM"` mà `getByRole('textbox', { name: 'Ngày xét BOM', exact: true })` vẫn phân giải sạch, mặc định `Sáng` + `Chiều` trên `CreateCustomerModal`, `/warehouse` đổi lô `ANV 23/11 <-> 16/11` giữ nguyên `Lịch sử phiếu (3) <-> (2)` không nháy `(—)` và không flash empty-state, và `/reconciliation` đổi tháng `Tháng 11 -> Tháng 9 -> Tháng 11` phục hồi sạch `ANV · 23/11/2026` với 29 dòng, 0 request `ERR_ABORTED`.
+
+| Skill | Task type | Baseline missed | Skill added | Was it correct | Noise | Decision impact |
+| --- | --- | --- | --- | --- | --- | --- |
+| Using Superpowers, Brainstorming | Template 1 sheet, UI polish & chống flash | `explicitBatchIdRef` ghi đè lại `batchId` cũ trước khi đổi tháng `Tháng 11 -> Tháng 9 -> Tháng 11` hoàn tất; `webview_browser` bỏ qua `.sr-only` khi thiếu `aria-label` trực tiếp trên input; `WeeklyMenu.test.tsx:674` thiếu mock tier | IPC UI Review, IPC Code Review, IPC Test Audit, Verification Before Completion | Có — Live `/browser` verification 2 lượt bắt trúng race đổi tháng và thiếu `aria-label` trực tiếp trên `VietnameseDateInput` | Sandbox `webview_browser` ẩn `.sr-only`/`inert` và không đọc trực tiếp byte ZIP tải về | Đặt `explicitBatchIdRef = effectiveLinkedBatchId \|\| null`, giữ `hasHydratedData` + `isLoading` theo owner sẵn có, thêm `aria-label` trực tiếp và test hồi quy `11 -> 9 -> 11` |
+
+---
+
+### Khắc phục UI/UX modal lồng nhau, mục đích xuất bổ sung, loading flash, đơn vị `kg` & bộ lọc khách hàng MRX · FR-DASH / FR-MENU / FR-WH / FR-CHEF / FR-RECON / FR-APPR
+
+- **IDLE (CLOSED) · Worktree `.worktrees/mrx-full-audit-remediation-20261205` (`codex/mrx-full-audit-remediation-20261205`, tiếp nối `a290d5e1`).** Không push, không chạm root checkout.
+
+#### Scoped Pre-Code UI Gate Block
+- **Route**: `/`, `/weekly-menu?view=mrx-materials`, `/weekly-menu?view=mrx-plans`, `/warehouse?view=mrx-daily`, `/reconciliation`, `/approvals`, `/chef?view=mrx-cooking`
+- **Single Primary Work Object**: `WorkspaceFrame` / `SplitView` / `Modal`
+- **Server Mode**: `MATERIAL_RECONCILIATION` (`DOM-MODE-1`)
+- **RBAC Guards**: Giữ nguyên `ProtectedRoute`, `RoleGuard`, `ActionGuard`, không hạ quyền
+- **6 UI States**: `loading` (trì hoãn hiển thị text ≥150ms qua `useDeferredSkeleton`, giữ `sr-only` tức thì), `empty` (xóa header/pagination cũ khi nguồn 404), `error`, `permission-denied`, `partial`, `write-reconciliation`
+- **Primitives & Composites**: `Modal`, `IdentifierText`, `useWorkbenchQuery`, `useDeferredSkeleton`, `formatUnitName`
+- **Compliance Pledges**: `D6` (>=12px), `D7` (1 primary), `T7` (cột/header cố định không đè modal), `T8` (mật độ compact), `M1.2` (modal đơn + alertdialog hủy nháp `z-[60]` ngoài khung viền trắng modal 1), `N6` (zero jitter / zero height jump)
+
+- **Đã sửa & xác minh sau chỉnh sửa cuối cùng**:
+  - `Modal` (`frontend/src/components/ui/modal.tsx`): Đưa `alertdialog` `"Hủy thay đổi chưa lưu?"` ra ngoài khung viền `modalRef` thành overlay `fixed inset-0 z-[60]` đồng cấp, loại bỏ hoàn toàn viền sáng quanh modal 1 và lỗi `<thead>` bảng dính đè lên 2 nút xác nhận.
+  - `Xuất kho bổ sung trong ca` (`MrxSupplementalIssueModal.tsx`, `MrxSupplementalFulfillmentForm.tsx`, `MrxSupplementalDemandForm.tsx`): Lọc bỏ mục đích đã xuất đủ (`remainingQuantity <= 0`), tự chọn mục đích còn tác dụng đầu tiên (hoặc `UNPLANNED_EXTRA`), cố định kích thước modal `h-[min(42rem,85dvh)]`, chuẩn hóa đơn vị `formatUnitName` (`kg`), trì hoãn chữ loading ≥150ms.
+  - Loading flash (`ProtectedRoute.tsx`, `App.tsx`, `ApprovalPage.tsx`, `ReconciliationDashboardPage.tsx`, `MrxDailyIssueWorkbench.tsx`, `MrxDailyHeaderBranch.tsx`, `MrxCookingExportModal.tsx`, `ReconciliationCompletionModal.tsx`, `ReconciliationHeaderBranch.tsx`): Áp dụng `useDeferredSkeleton(..., 150, 0)` giữ text `sr-only` trong 150ms đầu để không chớp trên thao tác nhanh.
+  - Hình 1 & Hình 2 (`MrxQuantityInspectionPage.tsx`, `identifier-text.tsx`, `ApprovalPage.tsx`): Chuẩn hóa `Kilogram` → `kg` ở bảng chi tiết định lượng, hiển thị biểu tượng copy cân đối (`opacity-55`) và đặt mã chip `[ ANV ]` thẳng hàng tiêu đề trang Duyệt vận hành.
+  - Bộ lọc & chống đơ/snap-back (`useWorkbenchQuery.ts`, `useMrxQuantityInspection.ts`, `useReconciliationWorkspace.ts`, `ReconciliationReportsService.cs`): Chặn `effectiveIsFetching` treo khi `enabled=false`; xóa sạch header `v4`/pagination `70 kết quả` khi khách hàng tuần chưa có nguồn (404); thêm `dismissedLinkedBatchId` đồng bộ tránh snap-back về `DAV` khi đổi sang khách hàng không có lô (`WL`) trên `/reconciliation`; lọc `CustomerOptions` trên dashboard `/` chỉ giữ khách hàng có lô đối soát (hoặc đề nghị đổi nguồn) trong kỳ.
+- **PASS (sau chỉnh sửa cuối cùng)**:
+  - `dotnet test backend/tests/IPCManagement.Api.Tests/IPCManagement.Api.Tests.csproj --filter "FullyQualifiedName~ReconciliationDashboardAndReportsTests" --no-restore`: **exit 0** (`12 passed, 0 failed`).
+  - `node scripts/check-architecture-growth.mjs --strict`: **exit 0** (0 FE/test debt).
+  - `npm run lint:fe`: **exit 0** (0 errors, 0 warnings).
+  - `npm run depcruise:fe`: **exit 0** (`188 modules, 1142 dependencies cruised, 0 violations`).
+  - `npm run build:fe`: **exit 0** (`tsc -b && vite build`).
+  - `impeccable.cmd detect --json frontend/src/features`: **exit 0** (`[]`).
+  - `npm run test:fe:unit`: **exit 0** (`Test Files 73 passed (73)`, `Tests 817 passed (817)` — gồm các test hồi quy mới trong `Primitives.test.tsx`, `MrxSupplementalFulfillmentForm.test.tsx`, `ReconciliationMonthScope.test.tsx`, `FullMrxModernizationSmoke.test.tsx`).
+  - Kiểm chứng trình duyệt trực tiếp trên `http://localhost:5173` (BE port 5262 + FE port 5173, read-only): xác nhận cả 6 lỗi đã hết hoàn toàn (`[ANV, DAV]` trên `/`, `0,015 kg`/`0,18 kg` và chuyển sang `WL` xóa sạch `v4`/`70 kết quả`, `/reconciliation` chuyển sang `WL`/`ANV` không snap-back, modal `Xuất bổ sung ca` cố định `672×672px` không chứa mục đích hết phần thiếu, modal xác nhận `"Hủy thay đổi chưa lưu?"` không còn viền trắng và nút bấm không bị che).
+
+| Skill | Task type | Baseline missed | Skill added | Was it correct | Noise | Decision impact |
+| --- | --- | --- | --- | --- | --- | --- |
+| Using Superpowers, Impeccable (`polish`, `clarify`, `harden`) | Sửa lỗi UI/UX modal, loading flash & bộ lọc khách hàng MRX | Thêm `<Badge>` thứ 2 trong header `ApprovalPage` gây trùng đếm ở `OperationalApprovals.test.tsx:292`; `d.remainingQuantity` nullable gây lỗi `tsc -b`; ESLint `react-hooks/immutability` ở `setBatchId` | IPC Debugging, IPC UI Review, IPC Test Audit, IPC Code Review, Verification Before Completion | Có — live browser repro + React Router transition trace bắt đúng nguyên nhân gốc (`linkedBatchId` transition + `useWorkbenchQuery` `enabled=false` `effectiveIsFetching` + `modalRef` stacking/border) | Máy thiếu `ffmpeg` không liên quan lần chạy Vitest + `/browser`; 1 `useEffect` ESLint rule chặn đọc `ref` trong `useCallback` | Chốt sửa đúng root owner ở `modal.tsx`, `useWorkbenchQuery.ts`, `useReconciliationWorkspace.ts`, `ReconciliationReportsService.cs`, kiểm lại toàn bộ 12/12 BE + 817/817 FE + live Chrome |
+
+---
+
+### Khắc phục giao diện & trải nghiệm MRX theo `/impeccable critique` (`adapt` → `clarify` → `distill` → `polish`) · FR-DASH / FR-CHEF / FR-WH / FR-RECON
+
+- **IDLE (CLOSED) · Worktree `.worktrees/mrx-full-audit-remediation-20261205` (`codex/mrx-full-audit-remediation-20261205`, tiếp nối Phase 4 `c6a32139`).** Không push, không chạm root checkout.
+
+#### Scoped Pre-Code UI Gate Block
+- **Route**: `/`, `/chef?view=mrx-cooking`, `/warehouse?view=mrx-daily`, `/reconciliation` (các tab dòng ngày, danh bạ hoàn tất, giao dịch kho, nhật ký kiểm toán)
+- **Single Primary Work Object**: `OperationalFrame` / `SplitWorkbench` (giữ nguyên kiến trúc frame & bảng hiện có, không thêm chrome mới)
+- **Server Mode**: `MATERIAL_RECONCILIATION` (`DOM-MODE-1`)
+- **RBAC Guards**: `ProtectedRoute`, `RoleGuard`, `ActionGuard`, `routeRegistry.ts` giữ nguyên quyền hiện hành
+- **6 UI States**: `loading`, `empty`, `error`, `permission-denied`, `partial`, `write-reconciliation` (`StateBoundary` / `WorkbenchSkeleton`)
+- **Primitives & Composites**: `Select`, `Button`, `DataGrid`, `PaginationBar`, `WorkspaceFrame`, `MrxBatchDishesModal`, `StateBoundary`
+- **Compliance Pledges**: `D6` (`>= 12px` ở mọi vùng MRX đã sửa & `StateBoundary`), `D7` (1 primary `"Chốt đối soát tuần"` trên `/reconciliation`, nút dòng `"Xử lý chênh lệch"` chuyển sang `outline`), `T7` (cột 0 gộp cố định + cuộn ngang mượt), `T8` (mật độ compact `40–46.4px`), `M1.2` (modal đơn cuộn nội bộ `"Món & BOM đã đóng băng"`), `N6` (nested sidebar v2 + đồng bộ breadcrumb)
+
+- **Chốt cải thiện (`/impeccable critique` snapshot trend)**:
+  - Baseline: [2026-12-06T03-29-31Z__frontend-src-features.md](../.impeccable/critique/2026-12-06T03-29-31Z__frontend-src-features.md) — **23 / 40** (`p0_count: 1`, `p1_count: 3`, `closed: true`).
+  - Post-Remediation: [2026-12-06T05-46-37Z__frontend-src-features.md](../.impeccable/critique/2026-12-06T05-46-37Z__frontend-src-features.md) — **33 / 40 (+10 điểm)** (`p0_count: 0`, `p1_count: 0`, Assessment A live browser `33.0/40`, Assessment B static `33/40`).
+- **PASS (sau chỉnh sửa mã nguồn cuối cùng)**:
+  - `node scripts/check-architecture-growth.mjs --strict`: **exit 0** (0 test debt; production baseline không phát sinh nợ mới).
+  - `npm run lint:fe`: **exit 0**.
+  - `npm run depcruise:fe`: **exit 0** (`188 modules, 1128 dependencies cruised, 0 violations`).
+  - `npm run build:fe`: **exit 0**.
+  - `npm run test:fe:unit`: **exit 0** (`Test Files 73 passed (73)`, `Tests 813 passed (813)`).
+  - Playwright 4 spec trình duyệt (`mrx-history-presentation.spec.ts`, `mrx-audit-journal.spec.ts`, `mrx-phase4-gaps.spec.ts`, `mrx-interactions-responsive.spec.ts`) chạy trên Chrome với cấu hình tạm `video: 'off'` (do máy chưa cài binary `ffmpeg-win64.exe`): **exit 0** (`31 passed (1.0m)`).
+  - `impeccable detect --json frontend/src/features`: **exit 0** (`[]`, 0 findings). *(Quét rộng `frontend/src` trả exit 2 với 7 cảnh báo `overused-font` `'Inter Variable'` trong `index.css` — false positive do `DESIGN.md` `D6` bắt buộc dùng `Inter Variable` hỗ trợ tiếng Việt).*
+  - `git diff --check`: **exit 0**.
+- **Ghi chú trung thực / Backlog P2**:
+  - Máy thiếu `ffmpeg-win64.exe` nên chạy Playwright `frontend/playwright.config.ts` mặc định (`video: 'retain-on-failure'`) bị lỗi context teardown; đã xác minh đầy đủ 31/31 ca trên Chrome với cấu hình tạm `video: 'off'` mà không sửa `playwright.config.ts` gốc.
+  - Truy cập trực tiếp `/reconciliation?view=lines` trả 403 do `routeRegistry.ts:79` đăng ký đường dẫn chuẩn là `/reconciliation` (không có `?view=lines`).
+  - Kiểm tra thực tế bằng `webview_browser` đọc `textContent` của `#mrx-daily-submit-reason` (`class="sr-only"`) ra `""` do hành vi phần tử ẩn trong sandbox, dù mã nguồn `MrxDailyHeaderBranch.tsx` render `{submitReason}` và thuộc tính `title` hiển thị đủ khi hover.
+  - Các mục P2 (focus-ring/shortcut trên toàn bộ nút thô ngoài phạm vi chính, tooltip phím/touch thay `title`, `text-slate-400` ở 1 số nhánh ngoài MRX lõi, thống nhất nhãn `Kilogram`/`kg` theo `T4`) giữ trong backlog theo phạm vi P0+P1 đã duyệt.
+
+| Skill | Task type | Baseline missed | Skill added | Was it correct | Noise | Decision impact |
+| --- | --- | --- | --- | --- | --- | --- |
+| Using Superpowers, Impeccable (`critique`, `adapt`, `clarify`, `distill`, `polish`) | Khắc phục & nghiệm thu UI/UX MRX | `::-ms-expand, ::picker-icon` gộp chung làm Chromium bỏ qua rule ẩn mũi tên `<Select>`; `ReconciliationCompletedBranch` `min-w-[760px]` ép cột nút ở 600px; nút `"Tìm lô cũ"` bị ô ngày che khi đặt `min-width: 16rem` | IPC UI Review, IPC Test Audit, IPC Code Review, Verification Before Completion | Có — Dual-agent live browser critique & Playwright bắt đúng cả 3 hồi quy layout trước khi chốt | Sandbox `webview_browser` không chạy `page.evaluate` overlay và trả `""` cho `sr-only`; Playwright `ffmpeg-win64.exe` thiếu trên máy | Tách rule CSS `::-ms-expand` / `::picker-icon`, tinh chỉnh `minWidth` bảng và `flex-wrap` header Kho, xác minh 31/31 Playwright + 813/813 Vitest trước khi đóng baseline |
+
+---
+
+### Kiểm toán, dọn test fake, sửa xung đột logic và chạy bộ kiểm thử MRX 6 tầng trên local · FR-DASH / FR-MENU / FR-WH / FR-CHEF / FR-RECON / FR-CAT / FR-ADMIN / FR-SYS
+
+- **IDLE (CLOSED) · Worktree `.worktrees/mrx-full-audit-remediation-20261205` (`codex/mrx-full-audit-remediation-20261205` từ `origin/main` @ `7a5a2b723`).** Commit chuỗi Phase 1–3: `4c9107e8`, `91ee369d`, `47b6ab98`, `8ca6d1e7`; Phase 4 chốt tại commit tiếp theo trên nhánh này (không push, không chạm root checkout).
+- **Phạm vi**: (1) Loại bỏ test fake/tautology/TA-1..TA-5 và khóa cổng zero-fail (`g7`, `g8`, `mrx-divider`, `EXPLAIN`); (2) Sửa xung đột P0/P1 backend & frontend (`DOM-MODE-1`, `MenuAmendment.OriginMode`, return-no-physical-stock, Admin Audit fail-closed, RBAC §9.1, tổng hợp kho tuần, 409 reload/cache, legacy batch, mode switch cache purge, race hủy `getBatchPage` trong `useReconciliationWorkspace.ts`, `ListDishesAsync` determinism, CSV/XLSX `ResolveWeekEnd`, JSON `GetCompletedRegisterAsync`); (3) Chuyển test đồng thời/persistence sang MySQL disposable và dọn nhánh TA-5 `InMemory`/`Sqlite` trong `backend/src/`; (4) Bổ sung ca thiếu (`PURCHASING` role, 17 nhóm NCC, post-return disposition, `410 Gone`, supplemental demand FE/E2E) và kiểm chứng trên MySQL dùng một lần. [Plan](../docs/superpowers/plans/2026-12-05-mrx-full-audit-and-test-plan.md)
+- **PASS (sau chỉnh sửa cuối BE & FE)**:
+  - `node scripts/check-architecture-growth.mjs --strict` (exit 0, 0 test debt) & `npm run check:api-contract` (exit 0) & `git diff --check` (exit 0).
+  - `RemainingFE` Qualification trên MySQL dùng một lần (`runId=20261205t224128z_bd892c`, `DIAGNOSTIC_PASS`, `cleanupCompleted=True`, `query-plans.json`: 7/7 plans `impossibleWhere=[]`, `indexDecision=NOT_NEEDED`): `@G3-Submitted`, `@G5-Coordinated`, `@G6-Merged-Customer` (`3/3` in 9.9m); `@G7-Memory` 30 chu kỳ hậu GC (`nodes 676->676`, `jsEventListeners 198->198`, `detachedNames {}->{}`, `heap.usedSize 7,555,800->8,506,960` = `+951 KB`, `failedRequestDetails=[]`, `httpErrorResponses=[]`, `abortedRequests` chu kỳ 0..30 `2->2` delta `0`); `@G8-Five-User` endurance 120s (5 vai trò, 136 browser actions, 463 API calls, 0 lỗi); `Invoke-RepositoryGates` (`lint:fe` 0, `depcruise:fe` 188 modules/0 violations, `build:fe` 0, `test:fe:unit` 73 files/812 tests, `Application.Tests` 49/49, `Api.Tests` CI filter 1786/1788 với 2 skipped `MySqlMigrationFact`, `RecoveryScriptContractTests|MrxDisposableEvidenceContractTests` 56/56).
+  - `PurchaseHistoryReconciliationTests` với `IPC_REQUIRE_MYSQL_TESTS=1`, `IPC_RUN_MYSQL_MIGRATION_TESTS=1` (làn `ipc_lane8`, `ipc_lane9`): `121 passed, 0 failed, 0 skipped` (48 s). `SHOW DATABASES LIKE 'ipc_%'` xác nhận 0 clone `ipc_mrx_evidence_20261205*` sót lại và `ipcmanagement` nguyên vẹn.
+- **PASS (cụm Qualification trọng tâm chạy trước các chỉnh sửa FE `useReconciliationWorkspace.ts`/`g7-desktop-memory.spec.ts`)**: `SourceAtomicity` (`20261205t205608z_3954ca`, chạy sau mọi chỉnh sửa BE), `Golden` (`20261205t192228z_978e6f`, chạy trước 3 sửa BE `ListDishesAsync`/`BuildWorksheet`/`GetCompletedRegisterAsync`), `ExportConsistency` (`20261205t195840z_5cf3c4`), `Admission` (`20261205t201536z_db966c`), `Race` (`20261205t202651z_13b3d6`) — tất cả `DIAGNOSTIC_PASS`, `cleanupCompleted=True`, `impossibleWhere=[]`.
+- **NEEDS_EVIDENCE**: (1–2) 2 ca zoom Win32 desktop Chrome (`@G7-Desktop` trong `g7-desktop-memory.spec.ts` và `mrx-menu-remediation.spec.ts:505` qua `Set-MrxChromeZoom.ps1`) bị chặn foreground focus trong phiên không tương tác desktop (`Dedicated browser lost foreground; no keys were sent.`), cần chạy trực tiếp trên cửa sổ Chrome active. Bộ Playwright `tests/browser/` 43 ca chạy ở Layer 4A trước chỉnh sửa `useReconciliationWorkspace.ts` đạt `42 passed, 1 failed` (tại zoom L505); đường dẫn `useReconciliationWorkspace.ts` đã được kiểm lại sau sửa bằng `MrxPhase4CoverageGaps.test.tsx` (`812/812`) và `RemainingFE`.
+
+| Skill | Task type | Baseline missed | Skill added | Was it correct | Noise | Decision impact |
+| --- | --- | --- | --- | --- | --- | --- |
+| Using Superpowers, Systematic Debugging, TDD | Kiểm toán & khắc phục MRX 6 tầng | Test giả lập che phủ, race hủy `getBatchPage` trong `useReconciliationWorkspace`, `ListDishesAsync` thiếu thứ tự, lệch CSV/XLSX `Tuần kết thúc` và `GetCompletedRegisterAsync` | IPC Debugging, IPC Test Audit, IPC UI Review, IPC Code Review, Verification Before Completion | Có, tìm ra race hủy request thật qua `ERR_ABORTED` và vá bằng test hồi quy | Hai ca Win32 zoom mất foreground ngoài tầm headless; 2 test migration cần env `IPC_TEST_CONNECTION_STRING` chạy tách | Giữ nguyên ngưỡng strict `@G7-Memory`, vá nguyên nhân gốc ở hook thay vì nới lỏng assertion, đóng bằng chứng trung thực với 2 mục `NEEDS_EVIDENCE` |
+
+---
+
 ### Thiết kế kiểm thử hiệu năng và phục hồi MRX · FR-DASH / FR-MENU / FR-WH / FR-CHEF / FR-RECON / FR-CAT / FR-ADMIN
 
 - **PROPOSED · Spec và plan chờ duyệt thực thi.** Baseline Release trên MySQL clone, 5 vai trò độc lập, ANV/DAV/FU, toàn bộ route MRX ở vòng kiểm nhanh và đo sâu theo thao tác. Ghép đo FE/API/SQL/mạng với đối chiếu dữ liệu, UniKey Windows, phục hồi sau mất phản hồi, tranh ghi và Excel. Plan T0–T6 chốt baseline. T7 ghi sẵn điều kiện duyệt để kiểm spike, stress, soak dài và giám sát. Bộ chạy hiện có cần lane HTTP 5 vai trò/10 phút tách riêng nếu muốn tránh endurance một giờ của Quantitative. Chưa thực thi. [Spec](../docs/superpowers/specs/2026-11-27-mrx-performance-qualification-design.md) · [Plan](../docs/superpowers/plans/2026-11-27-mrx-performance-qualification.md)

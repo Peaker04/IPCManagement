@@ -3,6 +3,8 @@ using System.Reflection;
 using FluentAssertions;
 using IPCManagement.Api.Data;
 using IPCManagement.Api.Exceptions;
+using IPCManagement.Api.Features.Reconciliation.Contracts;
+using IPCManagement.Api.Features.Reconciliation.Services;
 using IPCManagement.Api.Features.SampleData.Contracts;
 using IPCManagement.Api.Features.SampleData.Controllers;
 using IPCManagement.Api.Features.SampleData.Services;
@@ -25,6 +27,109 @@ namespace IPCManagement.Api.Tests;
 /// </summary>
 public sealed class MrxSourceChangeApplierTests
 {
+    [Fact]
+    public async Task Direct_apply_sets_mrx_origin_mode_and_appears_in_source_history()
+    {
+        await using var scenario = await Scenario.CreateAsync();
+
+        var result = await scenario.Service().ApplyMrxAsync(
+            scenario.Request(Servings(OpenDay, 150, 0)),
+            scenario.ManagerIdString,
+            ManagerRoles);
+
+        result.Status.Should().Be("EXECUTED");
+        await using var verify = scenario.Fixture.CreateContext();
+        var persisted = await verify.Menuamendments.AsNoTracking().SingleAsync();
+        persisted.OriginMode.Should().Be("MATERIAL_RECONCILIATION");
+
+        var history = new ReconciliationSourceHistoryService(verify);
+        var page = await history.GetPageAsync(new ReconciliationSourceHistoryPageQuery
+        {
+            BatchId = GuidHelper.ToGuidString(scenario.Batch.BatchId),
+        });
+        page.TotalCount.Should().Be(1);
+        var entry = Assert.Single(page.Items);
+        entry.ChangeRoute.Should().Be("DIRECT");
+        entry.Status.Should().Be("APPLIED");
+
+        var detail = await history.GetDetailAsync(entry.EventId);
+        detail.Should().NotBeNull();
+        detail!.Materials.TotalCount.Should().Be(1);
+        var material = Assert.Single(detail.Materials.Items);
+        material.PreviousQuantity.Should().Be(200m);
+        material.NewQuantity.Should().Be(300m);
+        material.IsApplied.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Reimport_apply_enforces_mrx_origin_mode_and_rejects_existing_default_amendment()
+    {
+        await using var scenario = await Scenario.CreateAsync(batchStatus: "DRAFT", initialIssue: false);
+        var applier = new MrxSourceChangeApplier(scenario.Context);
+        var preview = await applier.PreviewAsync(scenario.Request(Servings(OpenDay, 150, 0)));
+
+        var defaultInitializedAmendment = new MenuAmendment
+        {
+            MenuAmendmentId = GuidHelper.NewId(),
+            CustomerId = scenario.OpenPlanLine.CustomerId,
+            WeekStartDate = LockedDay,
+            BaseMenuVersionId = scenario.BaseVersion.MenuVersionId,
+            // Caller omits OriginMode so entity property defaults to "DEFAULT".
+            Status = "PENDING_REVIEW",
+            Reason = "Import lại thực đơn trong MRX",
+            ImpactSnapshotJson = System.Text.Json.JsonSerializer.Serialize(preview),
+            CreatedBy = scenario.ManagerId,
+            CreatedAt = DateTime.UtcNow,
+        };
+
+        var applied = await applier.ApplyAsync(
+            defaultInitializedAmendment,
+            scenario.ManagerId,
+            "MANAGER",
+            MrxSourceChangeApplier.ReimportMode,
+            scenario.Batch.Version,
+            CancellationToken.None);
+
+        applied.Status.Should().Be("EXECUTED");
+        await using (var verify = scenario.Fixture.CreateContext())
+        {
+            var persisted = await verify.Menuamendments.AsNoTracking()
+                .SingleAsync(item => item.MenuAmendmentId == defaultInitializedAmendment.MenuAmendmentId);
+            persisted.OriginMode.Should().Be("MATERIAL_RECONCILIATION");
+
+            var history = new ReconciliationSourceHistoryService(verify);
+            var page = await history.GetPageAsync(new ReconciliationSourceHistoryPageQuery
+            {
+                BatchId = GuidHelper.ToGuidString(scenario.Batch.BatchId),
+            });
+            page.Items.Should().ContainSingle(item => item.EventId == $"amendment:{GuidHelper.ToGuidString(defaultInitializedAmendment.MenuAmendmentId)}");
+        }
+
+        var existingDefaultAmendment = new MenuAmendment
+        {
+            MenuAmendmentId = GuidHelper.NewId(),
+            CustomerId = scenario.OpenPlanLine.CustomerId,
+            WeekStartDate = LockedDay,
+            BaseMenuVersionId = scenario.BaseVersion.MenuVersionId,
+            OriginMode = "DEFAULT",
+            Status = "PENDING_REVIEW",
+            Reason = "Yêu cầu thuộc chế độ DEFAULT",
+            ImpactSnapshotJson = System.Text.Json.JsonSerializer.Serialize(preview),
+            CreatedBy = scenario.CoordinatorId,
+            CreatedAt = DateTime.UtcNow,
+        };
+        scenario.Context.Menuamendments.Add(existingDefaultAmendment);
+        await scenario.Context.SaveChangesAsync();
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => applier.ApplyAsync(
+            existingDefaultAmendment,
+            scenario.ManagerId,
+            "MANAGER",
+            MrxSourceChangeApplier.ApprovedRequestMode,
+            scenario.Batch.Version + 1,
+            CancellationToken.None));
+    }
+
     [Fact]
     public async Task Direct_apply_retries_with_fresh_input_after_rolled_back_save()
     {

@@ -1,4 +1,5 @@
 import { clearSessionState } from '../store/clearSessionState';
+import { resolveHttpErrorMessage } from '../utils/errorMessages';
 import type { ApiResponse, LoginResponse } from '../types';
 
 export class ApiError extends Error {
@@ -161,7 +162,7 @@ export async function apiClient<T>(endpoint: string, options: RequestInit = {}):
       if (response.status === 409 && apiResp?.code === 'MODE_UNAVAILABLE' && typeof window !== 'undefined') {
         window.dispatchEvent(new Event('ipc:mode-unavailable'));
       }
-      throw new ApiError(response.status, apiResp?.message || response.statusText || 'Yêu cầu không thành công', apiResp?.errors, apiResp?.code, apiResp?.lockedDates);
+      throw new ApiError(response.status, apiResp?.message?.trim() || resolveHttpErrorMessage(response.status), apiResp?.errors, apiResp?.code, apiResp?.lockedDates);
     }
     if (data && typeof data === 'object' && 'success' in data && 'data' in data) return (data as ApiResponse<T>).data;
     return data as T;

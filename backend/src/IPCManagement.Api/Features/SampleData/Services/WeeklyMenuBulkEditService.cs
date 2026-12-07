@@ -66,13 +66,19 @@ internal sealed class WeeklyMenuBulkEditService(
                             }
                         }
 
-                        var dbShiftName = string.Equals(
-                                slot.ShiftName,
-                                "Ca Sáng",
-                                StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(slot.ShiftName, "Ca sáng", StringComparison.OrdinalIgnoreCase)
-                                ? "MORNING"
-                                : "AFTERNOON";
+                        var dbShiftName = MenuSchedulePolicy.NormalizeShiftName(slot.ShiftName)
+                            ?? (string.Equals(slot.ShiftName, "Ca Sáng", StringComparison.OrdinalIgnoreCase)
+                                || string.Equals(slot.ShiftName, "Ca sáng", StringComparison.OrdinalIgnoreCase)
+                                || string.Equals(slot.ShiftName, "MORNING", StringComparison.OrdinalIgnoreCase)
+                                    ? "MORNING"
+                                    : "AFTERNOON");
+                        if (string.Equals(
+                                requestContext?.Mode,
+                                SystemOperationEligibility.MaterialReconciliation,
+                                StringComparison.Ordinal))
+                        {
+                            ServiceCalendar.EnsureServiceDay(slot.ServiceDate);
+                        }
                         var schedule = await context.Menuschedules
                             .Include(item => item.Menu)
                                 .ThenInclude(menu => menu.Menuitems)
@@ -130,14 +136,25 @@ internal sealed class WeeklyMenuBulkEditService(
                         }
                         else
                         {
-                            await context.Menuitems.AddAsync(new MenuItem
+                            var insertedItem = new MenuItem
                             {
                                 MenuItemId = GuidHelper.NewId(),
                                 MenuId = schedule.Menu.MenuId,
                                 DishId = dishBytes,
                                 DishSlot = dishSlot,
                                 DisplayOrder = schedule.Menu.Menuitems.Count + 1
-                            }, token);
+                            };
+                            await context.Menuitems.AddAsync(insertedItem, token);
+                            if (actorBytes is not null)
+                            {
+                                context.Auditlogs.Add(new AuditLog
+                                {
+                                    AuditId = GuidHelper.NewId(), ChangedAt = DateTime.UtcNow, ChangedBy = actorBytes,
+                                    BusinessArea = "MenuVersion", EntityName = nameof(MenuItem), EntityId = schedule.MenuScheduleId,
+                                    FieldName = nameof(MenuItem.DishId), OldValue = null,
+                                    NewValue = GuidHelper.ToGuidString(dishBytes), Reason = "Thêm món vào kế hoạch tuần"
+                                });
+                            }
                         }
                     }
 
@@ -154,10 +171,12 @@ internal sealed class WeeklyMenuBulkEditService(
                             return false;
                         }
 
-                        var shiftName = slot.ShiftName.Equals("Ca Sáng", StringComparison.OrdinalIgnoreCase) ||
-                                        slot.ShiftName.Equals("Ca sáng", StringComparison.OrdinalIgnoreCase)
-                            ? "MORNING"
-                            : "AFTERNOON";
+                        var shiftName = MenuSchedulePolicy.NormalizeShiftName(slot.ShiftName)
+                            ?? (slot.ShiftName.Equals("Ca Sáng", StringComparison.OrdinalIgnoreCase)
+                                || slot.ShiftName.Equals("Ca sáng", StringComparison.OrdinalIgnoreCase)
+                                || slot.ShiftName.Equals("MORNING", StringComparison.OrdinalIgnoreCase)
+                                ? "MORNING"
+                                : "AFTERNOON");
                         var dishSlot = slot.SlotType.Contains('-')
                             ? slot.SlotType
                             : (slot.SlotType.Contains("Vegetarian", StringComparison.OrdinalIgnoreCase)
@@ -182,6 +201,14 @@ internal sealed class WeeklyMenuBulkEditService(
                     return true;
                 },
                 cancellationToken: cancellationToken);
+        }
+        catch (SystemOperationConflictException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is ArgumentException or Exceptions.BusinessRuleException)
+        {
+            return (false, ex.Message, []);
         }
         catch (Exception ex)
         {

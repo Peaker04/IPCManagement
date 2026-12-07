@@ -87,7 +87,6 @@ export function isRouteEligible(
   return route.leaves.some((leaf) => {
     const leafParams = new URLSearchParams(leaf.to.split('?')[1] || '');
     const leafView = leafParams.get('view');
-    if (leafView) return leafView === currentView;
-    return leaf.to === pathname;
+    return leafView === currentView;
   });
 }

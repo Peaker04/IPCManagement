@@ -35,9 +35,9 @@ function WorkspaceFrameHeader({ children, className }: WorkspaceFrameHeaderProps
 
 function WorkspaceFrameBody({ children, className }: WorkspaceFrameBodyProps) {
   return (
-    <main className={twMerge(clsx('flex-1 min-h-0 w-full flex flex-col overflow-hidden relative', className))}>
+    <div data-slot="workspace-body" className={twMerge(clsx('flex-1 min-h-0 w-full flex flex-col overflow-hidden relative', className))}>
       {children}
-    </main>
+    </div>
   );
 }
 

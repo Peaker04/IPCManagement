@@ -11,8 +11,16 @@
   </head>
   <body>
     <div id="root">
-      <div class="app-bootstrap" role="status" aria-label="Đang tải không gian làm việc">
-        <p>Đang tải không gian làm việc…</p>
+      <div
+        class="app-bootstrap"
+        data-app-bootstrap-initial=""
+        role="status"
+        aria-label="Đang tải không gian làm việc"
+      >
+        <div class="app-bootstrap-top-track app-bootstrap-top-track--delayed" aria-hidden="true">
+          <div class="app-bootstrap-top-bar"></div>
+        </div>
+        <span class="sr-only">Đang tải không gian làm việc…</span>
       </div>
     </div>
     <script type="module" src="/src/main.tsx"></script>

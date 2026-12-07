@@ -9,6 +9,13 @@ public sealed class SystemOperationEligibilityTests
     [Theory]
     [InlineData("Approvals", false)]
     [InlineData("Coordination", false)]
+    [InlineData("CoordinationOrders", false)]
+    [InlineData("InventoryReceipts", false)]
+    [InlineData("LegacyLineageDispositions", false)]
+    [InlineData("MaterialDemand", false)]
+    [InlineData("ProductionPlans", false)]
+    [InlineData("ServiceRunVarianceDeclarations", false)]
+    [InlineData("Stocktakes", false)]
     [InlineData("CustomerContracts", true)]
     [InlineData("ReconciliationBatches", true)]
     [InlineData("Reports", true)]
@@ -17,6 +24,30 @@ public sealed class SystemOperationEligibilityTests
         var disposition = SystemOperationEligibility.Classify(controller, "Get");
         Assert.Equal(allowed, SystemOperationEligibility.IsAllowed(SystemOperationEligibility.MaterialReconciliation, disposition));
         Assert.True(SystemOperationEligibility.IsAllowed(SystemOperationEligibility.Default, disposition));
+    }
+
+    [Fact]
+    public void ReconciliationConfiguration_and_default_amendments_have_explicit_dispositions()
+    {
+        var configAttr = Assert.Single(typeof(ReconciliationConfigurationController)
+            .GetCustomAttributes(typeof(SystemOperationAttribute), inherit: true)
+            .Cast<SystemOperationAttribute>());
+        Assert.Equal(OperationDisposition.ReconciliationOnly, configAttr.Disposition);
+
+        var amendmentsController = typeof(IPCManagement.Api.Features.SampleData.Controllers.WeeklyMenuImportsController);
+        var defaultActions = new[]
+        {
+            "CreateMenuAmendmentAsync", "ReviewMenuAmendmentAsync", "ExecuteMenuAmendmentAsync",
+            "BreakGlassExecuteMenuAmendmentAsync", "GetMenuAmendmentsAsync", "ExecuteMenuAmendmentDecisionAsync",
+            "RemediateMenuAmendmentDecisionFanAsync", "GetMenuAmendmentDecisionPageAsync"
+        };
+        foreach (var actionName in defaultActions)
+        {
+            var method = amendmentsController.GetMethod(actionName);
+            Assert.NotNull(method);
+            var attr = Assert.Single(method!.GetCustomAttributes(typeof(SystemOperationAttribute), inherit: false).Cast<SystemOperationAttribute>());
+            Assert.Equal(OperationDisposition.ExcludedInMaterialReconciliation, attr.Disposition);
+        }
     }
 
     [Theory]

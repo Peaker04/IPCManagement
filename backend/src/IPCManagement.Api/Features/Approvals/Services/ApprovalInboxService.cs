@@ -271,52 +271,27 @@ public sealed class ApprovalInboxService : IApprovalInboxService
                     .ThenInclude(line => line.Unit)
             .AsQueryable();
         exceptionQuery = ApprovalInboxSourceFilter.ByIdentity(exceptionQuery, item => item.PurchasePriceExceptionId, query);
-        var isInMemoryProvider = string.Equals(
-            _context.Database.ProviderName,
-            "Microsoft.EntityFrameworkCore.InMemory",
-            StringComparison.Ordinal);
-        if (!isInMemoryProvider)
+        exceptionQuery = exceptionQuery.Where(item =>
+            item.Status == "PENDING" &&
+            item.PurchaseLineSupplierDecision.Status == "CURRENT" &&
+            item.ProposalFingerprint == item.PurchaseLineSupplierDecision.DecisionFingerprint &&
+            item.ProposalVersion == item.PurchaseLineSupplierDecision.Version);
+        if (cursor is not null)
         {
             exceptionQuery = exceptionQuery.Where(item =>
-                item.Status == "PENDING" &&
-                item.PurchaseLineSupplierDecision.Status == "CURRENT" &&
-                item.ProposalFingerprint == item.PurchaseLineSupplierDecision.DecisionFingerprint &&
-                item.ProposalVersion == item.PurchaseLineSupplierDecision.Version);
-            if (cursor is not null)
-            {
-                exceptionQuery = exceptionQuery.Where(item =>
-                    item.PurchaseLineSupplierDecision.PurchaseRequestLine.PurchaseRequest.PurchaseForDate >= cursor.DueDate);
-            }
+                item.PurchaseLineSupplierDecision.PurchaseRequestLine.PurchaseRequest.PurchaseForDate >= cursor.DueDate);
         }
 
-        var queriedExceptions = isInMemoryProvider
-            ? await exceptionQuery.ToListAsync(cancellationToken)
-            : await exceptionQuery
-                .OrderBy(item => item.PurchaseLineSupplierDecision.PurchaseRequestLine.PurchaseRequest.PurchaseForDate)
-                .ThenBy(item => item.PurchaseLineSupplierDecision.PurchaseRequestLine.PurchaseRequest.PurchaseRequestCode)
-                .ThenBy(item => item.PurchasePriceExceptionId)
-                .Skip(offset).Take(limit).ToListAsync(cancellationToken);
-        var exceptions = (isInMemoryProvider
-                ? _context.ChangeTracker.Entries<PurchasePriceException>()
-                    .Select(entry => entry.Entity)
-                    .Concat(queriedExceptions)
-                    .DistinctBy(item => Convert.ToBase64String(item.PurchasePriceExceptionId))
-                : queriedExceptions)
-            .Where(item =>
-                item.Status == "PENDING" &&
-                item.PurchaseLineSupplierDecision.Status == "CURRENT" &&
-                string.Equals(
-                    item.ProposalFingerprint,
-                    item.PurchaseLineSupplierDecision.DecisionFingerprint,
-                    StringComparison.Ordinal) &&
-                item.ProposalVersion == item.PurchaseLineSupplierDecision.Version &&
-                (cursor is null ||
-                    item.PurchaseLineSupplierDecision.PurchaseRequestLine.PurchaseRequest.PurchaseForDate >= cursor.DueDate))
+        var queriedExceptions = await exceptionQuery
+            .OrderBy(item => item.PurchaseLineSupplierDecision.PurchaseRequestLine.PurchaseRequest.PurchaseForDate)
+            .ThenBy(item => item.PurchaseLineSupplierDecision.PurchaseRequestLine.PurchaseRequest.PurchaseRequestCode)
+            .ThenBy(item => item.PurchasePriceExceptionId)
+            .Skip(offset).Take(limit).ToListAsync(cancellationToken);
+        var exceptions = queriedExceptions
             .OrderBy(item => item.PurchaseLineSupplierDecision.PurchaseRequestLine.PurchaseRequest.PurchaseForDate)
             .ThenBy(item => item.PurchaseLineSupplierDecision.PurchaseRequestLine.PurchaseRequest.PurchaseRequestCode)
             .ThenBy(item => item.ProposalVersion)
             .ThenBy(item => GuidHelper.ToGuidString(item.PurchasePriceExceptionId), StringComparer.Ordinal)
-            .Skip(isInMemoryProvider ? offset : 0).Take(limit)
             .ToList();
         var result = new List<ApprovalInboxItemDto>(exceptions.Count);
         var slaTargets = new List<ApprovalInboxSlaTarget>();

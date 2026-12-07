@@ -447,7 +447,7 @@ test('BROWSER_FIXTURE: Chef Excel scope at desktop and phone width', async ({ pa
 });
 
 test('BROWSER_FIXTURE: Kho Excel follows the selected preparation day and lots', async ({ page }) => {
-  const actor = { userId: 'fixture-warehouse', username: 'fixture', fullName: 'Thủ kho thử giao diện', roleCode: 'WAREHOUSE',
+  const actor = { userId: 'fixture-warehouse', username: 'fixture', fullName: 'Thủ kho thử giao diện', roleCode: 'WAREHOUSESTAFF',
     roleName: 'Thủ kho', isActive: true, isAdminFullAccess: false, permissions: ['reconciliation.warehouse.read'] };
   await page.addInitScript(user => {
     localStorage.setItem('ipc_v3_token', 'isolated-browser-fixture');
@@ -503,7 +503,7 @@ test('BROWSER_FIXTURE: Kho Excel follows the selected preparation day and lots',
 });
 
 test('BROWSER_FIXTURE: preparation scope at desktop/tablet and verified native browser 200% zoom', async ({ page, browser }) => {
-  const actor = { userId: 'fixture-warehouse', username: 'fixture', fullName: 'Thủ kho thử giao diện', roleCode: 'WAREHOUSE', roleName: 'Thủ kho', isActive: true, isAdminFullAccess: false, permissions: ['reconciliation.warehouse.read'] };
+  const actor = { userId: 'fixture-warehouse', username: 'fixture', fullName: 'Thủ kho thử giao diện', roleCode: 'WAREHOUSESTAFF', roleName: 'Thủ kho', isActive: true, isAdminFullAccess: false, permissions: ['reconciliation.warehouse.read'] };
   await page.addInitScript(actor => {
     localStorage.setItem('ipc_v3_token', 'isolated-browser-fixture');
     localStorage.setItem('ipc_v3_user', JSON.stringify(actor));
@@ -1266,7 +1266,7 @@ test('BROWSER_FIXTURE: follow-through same-mounted A/B Back/Forward and nonzero 
     sourceVersion: 1,
     rows: [{
       serviceDate: '2026-10-19',
-      weekday: 'Thứ Hai',
+      weekday: 'Thứ 2',
       shiftName: 'Ca sáng',
       menuVariant: 'Mặn',
       dishCode: 'MON-TINY',

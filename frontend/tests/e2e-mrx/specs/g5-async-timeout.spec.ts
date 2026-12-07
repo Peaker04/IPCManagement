@@ -398,10 +398,11 @@ test.describe('@G5-Async Asynchronous, Offline Resilience & Session Expiry', () 
       row.shift === 'MORNING' ? 'Sáng' : row.shift === 'AFTERNOON' ? 'Chiều' : row.shift,
       row.variant === 'savory' ? 'Mặn' : row.variant === 'vegetarian' ? 'Chay' : row.variant, row.name, row.servings].join('|')).sort());
     const quantitiesByUnit = new Map<string, bigint>();
-    for (const row of summaryRows.slice(4).filter(row => row.length === 5)) {
-      expect(micros(row[3])).toBe(micros(row[2]));
-      expect(micros(row[4])).toBe(0n);
-      quantitiesByUnit.set(row[1], (quantitiesByUnit.get(row[1]) ?? 0n) + micros(row[2]));
+    for (const row of summaryRows.slice(4).filter(row => row.length === summaryRows[3].length)) {
+      const total = micros(row.at(-1)!);
+      const customerSum = row.slice(3, -1).reduce((sum, cell) => sum + micros(cell), 0n);
+      expect(customerSum).toBe(total);
+      quantitiesByUnit.set(row[2], (quantitiesByUnit.get(row[2]) ?? 0n) + total);
     }
     const expectedQuantities = dbVerifier.query<{ unit: string; quantity: string }>(`SELECT u.unitName AS unit, CAST(SUM(d.RequiredQuantity) AS CHAR) AS quantity FROM reconciliationbatchdailylines d JOIN units u ON u.unitId=d.CanonicalUnitId WHERE d.BatchId IN (${scopedBatches}) AND d.ServiceDate = '${scope.weekStartDate}' AND d.RequiredQuantity>0 GROUP BY u.unitName;`);
     expect([...quantitiesByUnit].sort()).toEqual(expectedQuantities.map(row => [row.unit, micros(row.quantity)]).sort());
@@ -583,10 +584,13 @@ test.describe('@G5-Async Asynchronous, Offline Resilience & Session Expiry', () 
       expect(cooking.batchId).toBe(id);
       await expect(beptruongPage.getByRole('heading', { name: 'Phiếu nấu theo lô', exact: true })).toBeVisible();
       const exports: Record<string, string[][]> = {};
-      const end = new Date(`${identity.week}T00:00:00Z`); end.setUTCDate(end.getUTCDate()+6);
+      const end = new Date(`${identity.week}T00:00:00Z`); end.setUTCDate(end.getUTCDate()+5);
       for (const format of ['csv','xlsx'] as const) {
         const downloaded = beptruongPage.waitForEvent('download');
-        if (format === 'csv') await beptruongPage.getByRole('button', { name: 'Tải CSV cả lô', exact: true }).click();
+        if (format === 'csv') {
+          await beptruongPage.getByRole('button', { name: 'Tải / In', exact: true }).click();
+          await beptruongPage.getByRole('button', { name: 'Tải CSV cả lô', exact: true }).click();
+        }
         else await downloadRetainedMrxWorkbook(beptruongPage, `/api/reconciliation/batches/${id}/kitchen-cooking/xlsx`);
         const file = path.join(evidence, `coordinated-menu-${id}.${format}`);
         await (await downloaded).saveAs(file);
@@ -614,6 +618,9 @@ test.describe('@G5-Async Asynchronous, Offline Resilience & Session Expiry', () 
       const visible = new Set<string>();
       for (let page = 1; page <= 10; page++) {
         await expect(managerPage.getByRole('table')).toBeVisible();
+        const pagination = managerPage.getByRole('navigation', { name: 'Phân trang giao dịch kho' });
+        await expect(pagination).not.toHaveAttribute('aria-busy', 'true');
+        await expect(pagination).toContainText(`Trang ${page}/`);
         for (const code of await managerPage.getByRole('table').getByRole('button', { name: /^ISS-/ }).allTextContents()) visible.add(code.trim());
         const next = managerPage.getByRole('button', { name: 'Trang sau', exact: true });
         if (!(await next.isEnabled())) break;

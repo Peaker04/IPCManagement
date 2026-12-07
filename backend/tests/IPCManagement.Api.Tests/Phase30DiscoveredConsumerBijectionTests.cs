@@ -1,11 +1,13 @@
 using FluentAssertions;
 using IPCManagement.Api.Features.Planning.Services;
+using IPCManagement.Api.Helpers;
 using IPCManagement.Api.Helpers.Mappers;
 using IPCManagement.Api.Models.Entities;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
+using Microsoft.EntityFrameworkCore;
 using System.Reflection;
 
 namespace IPCManagement.Api.Tests;
@@ -54,19 +56,19 @@ public sealed class Phase30DiscoveredConsumerBijectionTests
     ["DataQualityCommandService.CleanupDataQualityAsync", "DataQualityReportService.GetDataQualityAsync"];
     private static readonly string[] ApprovalBusinessOwners =
     ["ApprovalInboxService.BuildInventoryIssueItemsAsync", "InventoryIssueApprovalHandler.HandleCoreAsync"];
-    private static readonly string[] AuditOwners = ["AuditReportService.GetAuditChangesAsync", "AuditReportService.ProjectFlatIssueRows"];
+    private static readonly string[] AuditOwners = ["AuditReportService.GetAuditChangesCoreAsync", "AuditReportService.ProjectFlatIssueRows"];
     private static readonly string[] DefaultIssueOwners =
     ["InventoryIssueLineResolver.BuildIssuedBySourceLine", "InventoryIssueRepository.GetIssuedLinesForMaterialRequestAsync", "InventoryIssueService.ConfirmReceiptAsync", "InventoryIssueService.CreateAsync", "InventoryMapper.MapIssue", "InventoryMapper.MapIssueLine", "MaterialRequestCompletionTransitionService.Stage"];
     private static readonly string[] ReconciliationIssueOwners = ["ReconciliationInventoryIssueCreator.CreateWithinTransactionAsync"];
     private static readonly string[] InventoryReadOwners = ["InventoryIssueRepository.ApplyExactSourceFamily", "InventoryIssueRepository.GetPagedAsync"];
     private static readonly string[] SupplyReturnOwners =
-    ["InventoryOperationsReportService.GetSupplyLineReconciliationAsync", "InventoryReturnService.ConfirmReceiptAsync", "InventoryReturnService.CreateAsync", "InventoryReturnService.EnsureExactSourceFamily", "InventoryReturnService.EnsureOwningFamilyActive", "InventoryReturnService.GetAllocationBalancesAsync", "InventoryReturnScopeLoader.LoadScopedAsync"];
+    ["InventoryOperationsReportService.GetSupplyLineReconciliationAsync", "InventoryReturnAllocationCoordinator.GetAllocationBalancesAsync", "InventoryReturnService.ConfirmReceiptAsync", "InventoryReturnService.CreateAsync", "InventoryReturnService.EnsureExactSourceFamily", "InventoryReturnService.EnsureOwningFamilyActive", "InventoryReturnService.EnsureReconciliationBatchNotCompletedAsync", "InventoryReturnScopeLoader.LoadScopedAsync"];
     private static readonly string[] BusinessReadOwners =
     ["InventoryOperationsReportService.MapKitchenIssue", "InventoryOperationsReportService.QueryIssueLines", "OperationalKpiReportService.GetOperationalKpisAsync", "OperationalKpiReportService.QueryIssueLines"];
     private static readonly string[] DemandReportOwners = ["DemandReportService.GetIngredientDemandAggregatePageAsync"];
     private static readonly string[] LegacyOwners = ["LegacyLineageDispositionService.ApplyProvenanceAsync", "LegacyLineageDispositionService.GetIssueLineCandidatesAsync"];
     private static readonly string[] DemandOwners = ["MaterialDemandService.EnsureMaterialRequestAsync", "MaterialDemandService.GetStalenessAsync", "MaterialDemandStockReservation.ReserveAsync"];
-    private static readonly string[] AmendmentOwners = ["MenuAmendmentService.CreateAsync", "MenuAmendmentService.ExecuteCoreAsync"];
+    private static readonly string[] AmendmentOwners = ["MenuAmendmentService.CreateAsync", "MenuAmendmentService.ExecuteCoreInternalAsync"];
     private static readonly string[] ServiceRunOwners = ["ServiceRunService.GetPageAsync", "ServiceRunService.LoadProjectionDataAsync", "ServiceRunService.MapLifecycleStatus", "ServiceRunSourceSelection.SelectRelevantIssueLines"];
     private static readonly string[] SupplementalOwners = ["SupplementalMaterialRequestService.CreateAsync", "SupplementalMaterialRequestSourceLoader.EnsureDefaultSourceFamily", "SupplementalMaterialRequestService.FulfillAsync", "SupplementalMaterialRequestSourceLoader.LoadAsync", "SupplementalMaterialRequestSourceLoader.ResolveShiftNameAsync", "SupplementalMaterialRequestPurchasingRouter.RouteAsync"];
     private static readonly string[] InventoryDocumentOwners = ["InventoryOperationsDocumentQueries.BuildIssueDocumentsAsync", "InventoryOperationsDocumentQueries.BuildReturnDocumentsAsync"];
@@ -84,7 +86,7 @@ public sealed class Phase30DiscoveredConsumerBijectionTests
         Row("ReconciliationSupplementalDemandService.GetDishOptionsAsync", "MRX_ONLY_READ", typeof(ReconciliationSupplementalDemandTests), nameof(ReconciliationSupplementalDemandTests.Dish_options_use_exact_frozen_scope_keep_tiny_rates_and_surface_missing_conversion), ["ReconciliationSupplementalDemandService.GetDishOptionsAsync"]),
         Row("ReconciliationIssueAllocationWriter.StageAsync", "MRX_ONLY_COMMAND", typeof(ReconciliationWarehouseIssueApplicationPathTests), nameof(ReconciliationWarehouseIssueApplicationPathTests.Supplemental_allocations_fulfill_extra_demand_without_hiding_baseline_shortage), ["ReconciliationIssueAllocationWriter.StageAsync"]),
         Row("MrxHistoricalPurposeRecoveryService.ScopedIssueLines", "MRX_ONLY_READ", typeof(MrxHistoricalPurposeRecoveryTests), nameof(MrxHistoricalPurposeRecoveryTests.Legacy_recovery_rejects_incomplete_split_wrong_day_and_stale_batch), ["MrxHistoricalPurposeRecoveryService.ScopedIssueLines"]),
-        Row("AuditReportService.GetAuditChangesAsync", "FAMILY_LABELLED_AUDIT", typeof(Phase30BusinessReadConsumerMatrixTests), nameof(Phase30BusinessReadConsumerMatrixTests.AuditAndCsv_Should_LabelEveryCollidingSourceFamily_WithExactAvailableIdentity), AuditOwners),
+        Row("AuditReportService.GetAuditChangesCoreAsync", "FAMILY_LABELLED_AUDIT", typeof(Phase30BusinessReadConsumerMatrixTests), nameof(Phase30BusinessReadConsumerMatrixTests.AuditAndCsv_Should_LabelEveryCollidingSourceFamily_WithExactAvailableIdentity), AuditOwners),
         Row("AuditReportService.ProjectFlatIssueRows", "FAMILY_LABELLED_AUDIT", typeof(Phase30BusinessReadConsumerMatrixTests), nameof(Phase30BusinessReadConsumerMatrixTests.AuditAndCsv_Should_LabelEveryCollidingSourceFamily_WithExactAvailableIdentity), AuditOwners),
         Row("DataQualityCommandService.CleanupDataQualityAsync", "DEFAULT_ONLY_COMMAND", typeof(WorkflowGenerationTests), nameof(WorkflowGenerationTests.DataQualityCleanup_Should_DryRunAndRemoveSafeOrphanStaleDocuments), DataQualityOwners),
         Row("DataQualityReportService.GetDataQualityAsync", "FAMILY_LABELLED_REPORT", typeof(WorkflowGenerationTests), nameof(WorkflowGenerationTests.DataQualityCleanup_Should_DryRunAndRemoveSafeOrphanStaleDocuments), DataQualityOwners),
@@ -109,7 +111,9 @@ public sealed class Phase30DiscoveredConsumerBijectionTests
         Row("InventoryOperationsReportService.QueryIssueLines", "FAMILY_LABELLED_REPORT", typeof(Phase30BusinessReadConsumerMatrixTests), nameof(Phase30BusinessReadConsumerMatrixTests.DefaultReportsKpisAndPhysicalTruth_Should_RemainInvariantWithCollidingFamilies), BusinessReadOwners),
         Row("InventoryReturnService.EnsureExactSourceFamily", "EXACT_ONE_VALIDATION", typeof(Phase30DiscoveredConsumerBijectionTests), nameof(ReturnAndReports_PublicOraclesExerciseCompleteOwnerSet), SupplyReturnOwners),
         Row("InventoryReturnService.EnsureOwningFamilyActive", "FAMILY_STATUS_VALIDATION", typeof(Phase30DiscoveredConsumerBijectionTests), nameof(ReturnAndReports_PublicOraclesExerciseCompleteOwnerSet), SupplyReturnOwners),
-        Row("InventoryReturnService.GetAllocationBalancesAsync", "FAMILY_PRESERVING_READ", typeof(Phase30DiscoveredConsumerBijectionTests), nameof(ReturnAndReports_PublicOraclesExerciseCompleteOwnerSet), SupplyReturnOwners),
+        Row("InventoryReturnService.EnsureReconciliationBatchNotCompletedAsync", "RECONCILIATION_ONLY_VALIDATION", typeof(Phase30DiscoveredConsumerBijectionTests), nameof(ReturnAndReports_PublicOraclesExerciseCompleteOwnerSet), SupplyReturnOwners),
+        Row("InventoryReturnAllocationCoordinator.GetAllocationBalancesAsync", "FAMILY_PRESERVING_READ", typeof(Phase30DiscoveredConsumerBijectionTests), nameof(ReturnAndReports_PublicOraclesExerciseCompleteOwnerSet), SupplyReturnOwners),
+        Row("InventoryReturnRepository.GetPagedAsync", "FAMILY_SCOPED_READ", typeof(Phase30DiscoveredConsumerBijectionTests), nameof(ReturnPaged_PublicReadFilter_EnforcesExactModeIsolation), ["InventoryReturnRepository.GetPagedAsync"]),
         Row("InventoryReturnScopeLoader.LoadScopedAsync", "FAMILY_SCOPED_READ", typeof(Phase30DiscoveredConsumerBijectionTests), nameof(ReturnAndReports_PublicOraclesExerciseCompleteOwnerSet), SupplyReturnOwners),
         Row("LegacyLineageDispositionService.ApplyProvenanceAsync", "LEGACY_REMEDIATION_COMMAND", typeof(LegacyLineageDispositionServiceTests), nameof(LegacyLineageDispositionServiceTests.IssueDisposition_ShouldRequireIndependentManagerThenApplyOnlyReviewedProvenance), LegacyOwners),
         Row("LegacyLineageDispositionService.GetIssueLineCandidatesAsync", "LEGACY_REMEDIATION_READ", typeof(LegacyLineageDispositionServiceTests), nameof(LegacyLineageDispositionServiceTests.IssueDisposition_ShouldRequireIndependentManagerThenApplyOnlyReviewedProvenance), LegacyOwners),
@@ -118,9 +122,8 @@ public sealed class Phase30DiscoveredConsumerBijectionTests
         Row("MaterialDemandStockReservation.ReserveAsync", "DEFAULT_ONLY_COMMAND", typeof(WorkflowGenerationTests), nameof(WorkflowGenerationTests.MaterialDemand_PublicGenerationStalenessAndReservation_IgnoreCollidingIssueFamilies), DemandOwners),
         Row("MaterialRequestCompletionTransitionService.Stage", "DEFAULT_ONLY_COMMAND", typeof(Phase30DiscoveredConsumerBijectionTests), nameof(DefaultIssue_PublicCreateApprovalMappingAndReceipt_ExerciseCompleteOwnerSet), DefaultIssueOwners),
         Row("MenuAmendmentService.CreateAsync", "DEFAULT_ONLY_COMMAND", typeof(WorkflowGenerationTests), nameof(WorkflowGenerationTests.MenuAmendment_PublicCreateAndExecute_PreserveCollidingFamiliesAndReadySnapshot), AmendmentOwners),
-        Row("MenuAmendmentService.ExecuteCoreAsync", "DEFAULT_ONLY_COMMAND", typeof(WorkflowGenerationTests), nameof(WorkflowGenerationTests.MenuAmendment_PublicCreateAndExecute_PreserveCollidingFamiliesAndReadySnapshot), AmendmentOwners),
-        Row("MrxAuditJournalQuery.PageAsync", "RECONCILIATION_ONLY_READ", typeof(ReconciliationDashboardAndReportsTests), nameof(ReconciliationDashboardAndReportsTests.Audit_pages_by_persisted_issue_and_only_relinks_unique_legacy_events), ["MrxAuditJournalQuery.PageAsync", "MrxAuditJournalQuery.LoadInMemoryLinesAsync"]),
-        Row("MrxAuditJournalQuery.LoadInMemoryLinesAsync", "RECONCILIATION_ONLY_READ", typeof(ReconciliationDashboardAndReportsTests), nameof(ReconciliationDashboardAndReportsTests.Audit_pages_by_persisted_issue_and_only_relinks_unique_legacy_events), ["MrxAuditJournalQuery.PageAsync", "MrxAuditJournalQuery.LoadInMemoryLinesAsync"]),
+        Row("MenuAmendmentService.ExecuteCoreInternalAsync", "DEFAULT_ONLY_COMMAND", typeof(WorkflowGenerationTests), nameof(WorkflowGenerationTests.MenuAmendment_PublicCreateAndExecute_PreserveCollidingFamiliesAndReadySnapshot), AmendmentOwners),
+        Row("MrxAuditJournalQuery.PageAsync", "RECONCILIATION_ONLY_READ", typeof(ReconciliationDashboardAndReportsTests), nameof(ReconciliationDashboardAndReportsTests.Audit_pages_by_persisted_issue_and_only_relinks_unique_legacy_events), ["MrxAuditJournalQuery.PageAsync"]),
         Row("MrxAuditScopeQuery.Apply", "RECONCILIATION_ONLY_READ", typeof(MrxAuditScopeQueryTests), nameof(MrxAuditScopeQueryTests.Global_scope_excludes_default_inventory_audit_with_same_business_area), ["MrxAuditScopeQuery.Apply"]),
         Row("MrxAuditScopeQuery.ApplyScopedAsync", "RECONCILIATION_ONLY_READ", typeof(ReconciliationDashboardAndReportsTests), nameof(ReconciliationDashboardAndReportsTests.Audit_table_is_paged_while_csv_contains_full_typed_batch_scope), ["MrxAuditScopeQuery.ApplyScopedAsync"]),
         Row("MrxDayLockReader.GetLockedDatesAsync", "RECONCILIATION_ONLY_READ", typeof(MrxBatchRecomputerTests), nameof(MrxBatchRecomputerTests.Lock_reader_returns_issued_service_dates), ["MrxDayLockReader.GetLockedDatesAsync"]),
@@ -189,6 +192,49 @@ public sealed class Phase30DiscoveredConsumerBijectionTests
         await tests.InventoryReturnAndWaste_Should_RecordProductionVariance_AndFeedUsageReport();
         await tests.ConfirmInventoryIssueReceipt_Should_MarkKitchenReceipt_AndCreateDiscrepancyIssue();
         await tests.AllocationBalance_Should_PreserveExactSourceLine_And_DefaultDenyDisposition();
+    }
+
+    [Fact]
+    public async Task ReturnPaged_PublicReadFilter_EnforcesExactModeIsolation()
+    {
+        await using var connection = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var workflowFixtureType = typeof(WorkflowGenerationTests).GetNestedType("WorkflowFixture", BindingFlags.NonPublic)!;
+        var createSchema = workflowFixtureType.GetMethod("CreateMinimalWorkflowSchemaAsync", BindingFlags.NonPublic | BindingFlags.Static)!;
+        await (Task)createSchema.Invoke(null, [connection])!;
+        var options = new DbContextOptionsBuilder<IPCManagement.Api.Data.IpcManagementContext>()
+            .UseSqlite(connection)
+            .Options;
+        await using var db = new IPCManagement.Api.Data.IpcManagementContext(options);
+        var whId = GuidHelper.NewId();
+        var userId = GuidHelper.NewId();
+        var defaultIssueId = GuidHelper.NewId();
+        var mrxIssueId = GuidHelper.NewId();
+        var defaultReturnId = GuidHelper.NewId();
+        var mrxReturnId = GuidHelper.NewId();
+        var wh = new Warehouse { WarehouseId = whId, WarehouseCode = "WH-1", WarehouseName = "Main", WarehouseType = "MAIN", IsOperationalActive = true };
+        var roleId = GuidHelper.NewId();
+        var role = new Role { RoleId = roleId, RoleCode = "WAREHOUSE", RoleName = "Warehouse" };
+        var user = new User { UserId = userId, Username = "ret-user", PasswordHash = "hash", FullName = "Tester", RoleId = roleId, IsActive = true, CreatedAt = DateTime.UtcNow };
+        db.Roles.Add(role);
+        db.Warehouses.Add(wh);
+        db.Users.Add(user);
+        db.Inventoryissues.AddRange(
+            new InventoryIssue { IssueId = defaultIssueId, IssueCode = "ISS-DEF", IssueDate = new DateOnly(2026, 8, 1), WarehouseId = whId, MaterialRequestId = GuidHelper.NewId(), IssuedBy = userId, CreatedAt = DateTime.UtcNow },
+            new InventoryIssue { IssueId = mrxIssueId, IssueCode = "ISS-MRX", IssueDate = new DateOnly(2026, 8, 1), WarehouseId = whId, ReconciliationBatchId = GuidHelper.NewId(), IssuedBy = userId, CreatedAt = DateTime.UtcNow });
+        db.Inventoryreturns.AddRange(
+            new InventoryReturn { ReturnId = defaultReturnId, ReturnCode = "RET-DEF", ReturnDate = new DateOnly(2026, 8, 1), ReturnType = "RETURN", WarehouseId = whId, IssueId = defaultIssueId, Reason = "Default", CreatedBy = userId, CreatedAt = DateTime.UtcNow },
+            new InventoryReturn { ReturnId = mrxReturnId, ReturnCode = "RET-MRX", ReturnDate = new DateOnly(2026, 8, 1), ReturnType = "RETURN", WarehouseId = whId, IssueId = mrxIssueId, Reason = "MRX", CreatedBy = userId, CreatedAt = DateTime.UtcNow });
+        await db.SaveChangesAsync();
+
+        var repo = new IPCManagement.Api.Data.Repositories.InventoryReturnRepository(db);
+        var (mrxItems, mrxTotal) = await repo.GetPagedAsync(new IPCManagement.Api.Features.Inventory.Contracts.InventoryReturnFilterRequestDto(), IPCManagement.Api.Features.Inventory.Contracts.InventoryIssueSourceFamilies.MaterialReconciliation);
+        var (defaultItems, defaultTotal) = await repo.GetPagedAsync(new IPCManagement.Api.Features.Inventory.Contracts.InventoryReturnFilterRequestDto(), IPCManagement.Api.Features.Inventory.Contracts.InventoryIssueSourceFamilies.Default);
+
+        mrxTotal.Should().Be(1);
+        mrxItems.Single().ReturnCode.Should().Be("RET-MRX");
+        defaultTotal.Should().Be(1);
+        defaultItems.Single().ReturnCode.Should().Be("RET-DEF");
     }
 
     [Fact]

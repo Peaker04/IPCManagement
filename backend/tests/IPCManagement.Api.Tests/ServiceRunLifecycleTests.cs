@@ -20,10 +20,7 @@ public sealed class ServiceRunLifecycleTests
     [Fact]
     public void ServiceRun_Should_UseOneExecutionScopePerCustomerDateShiftAndTier()
     {
-        var options = new DbContextOptionsBuilder<IpcManagementContext>()
-            .UseInMemoryDatabase($"service-run-model-{Guid.NewGuid():N}")
-            .Options;
-        using var context = new IpcManagementContext(options);
+        using var context = IPCManagement.Api.Tests.Infrastructure.SqliteRelationalTestDatabase.CreateSingleContext();
 
         var entityType = context.Model.FindEntityType(typeof(ServiceRun));
         entityType.Should().NotBeNull();
@@ -61,9 +58,7 @@ public sealed class ServiceRunLifecycleTests
     [Fact]
     public async Task OpenAndVarianceCommands_Should_BeIdempotent_AndRecordCompleteLifecycleEvidence()
     {
-        var options = new DbContextOptionsBuilder<IpcManagementContext>()
-            .UseInMemoryDatabase($"service-run-open-{Guid.NewGuid():N}")
-            .Options;
+        await using var db = IPCManagement.Api.Tests.Infrastructure.SqliteRelationalTestDatabase.Create();
         var actorId = GuidHelper.NewId();
         var planId = GuidHelper.NewId();
         var customerId = GuidHelper.NewId();
@@ -74,8 +69,27 @@ public sealed class ServiceRunLifecycleTests
         var requestLineId = GuidHelper.NewId();
         var ingredientId = GuidHelper.NewId();
         var unitId = GuidHelper.NewId();
-        await using (var context = new IpcManagementContext(options))
+        await using (var context = db.CreateContext())
         {
+            IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureUser(context, actorId);
+            var customer = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureCustomer(context, customerId);
+            var warehouse = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureWarehouse(context, isOperationalActive: true);
+            var unit = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureUnit(context, unitId, code: "KG", name: "kg");
+            var ingredient = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureIngredient(context, ingredientId, unitId, warehouse.WarehouseId);
+            var menu = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureMenu(context);
+            var weekMonday = new DateOnly(2026, 8, 3);
+            var menuVersion = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureMenuVersion(context, customerId: customerId, weekStartDate: weekMonday, createdBy: actorId);
+            IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureCustomerWeekMenuTier(context, customerId, weekMonday);
+            var dish = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureDish(context);
+            var importBatch = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureQuantityImportBatch(context, menuVersionId: menuVersion.MenuVersionId, importedBy: actorId);
+            var reconBatchId = GuidHelper.NewId();
+            var reconLineId = GuidHelper.NewId();
+            context.Reconciliationbatches.Add(new ReconciliationBatch
+            {
+                BatchId = reconBatchId, MenuVersionId = menuVersion.MenuVersionId, QuantityImportBatchId = importBatch.ImportBatchId,
+                Status = "IN_PROGRESS", Version = 2, CreatedBy = actorId, CreatedAt = DateTime.UtcNow,
+                Lines = [new ReconciliationBatchLine { BatchLineId = reconLineId, BatchId = reconBatchId, IngredientId = ingredientId, CanonicalUnitId = unitId, RequiredQuantity = 120m, FrozenTolerance = 0m, ToleranceSourceKind = "SYSTEM_DEFAULT", ToleranceSourceVersion = "1", Version = 1 }],
+            });
             var quantityPlan = new MealQuantityPlan
             {
                 QuantityPlanId = quantityPlanId, PlanCode = "QTY-SERVICE-RUN", ServiceDate = new DateOnly(2026, 8, 5),
@@ -83,8 +97,8 @@ public sealed class ServiceRunLifecycleTests
             };
             var schedule = new MenuSchedule
             {
-                MenuScheduleId = scheduleId, CustomerId = customerId, MenuId = GuidHelper.NewId(), ServiceDate = new DateOnly(2026, 8, 5),
-                WeekStartDate = new DateOnly(2026, 8, 3), ShiftName = "MORNING", MenuPrice = 25000m, BomRatePercent = 100m, Status = "ACTIVE",
+                MenuScheduleId = scheduleId, CustomerId = customerId, MenuId = menu.MenuId, MenuVersionId = menuVersion.MenuVersionId, ServiceDate = new DateOnly(2026, 8, 5),
+                WeekStartDate = weekMonday, ShiftName = "MORNING", MenuPrice = 25000m, BomRatePercent = 100m, Status = "ACTIVE",
             };
             var quantityPlanLine = new MealQuantityPlanLine
             {
@@ -96,7 +110,7 @@ public sealed class ServiceRunLifecycleTests
             var productionPlanLine = new ProductionPlanLine
             {
                 PlanLineId = GuidHelper.NewId(), PlanId = planId, QuantityPlanLineId = quantityPlanLineId,
-                CustomerId = schedule.CustomerId, MenuId = schedule.MenuId, DishId = GuidHelper.NewId(), ShiftName = "MORNING", TotalServings = 120,
+                CustomerId = schedule.CustomerId, MenuId = schedule.MenuId, DishId = dish.DishId, ShiftName = "MORNING", TotalServings = 120,
                 QuantityPlanLine = quantityPlanLine,
             };
             context.Productionplans.Add(new ProductionPlan
@@ -120,32 +134,35 @@ public sealed class ServiceRunLifecycleTests
                     },
                 ],
             });
+            var otherReq = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureMaterialRequest(context, createdBy: actorId, requestDate: new DateOnly(2026, 8, 5));
             var defaultIssueId = GuidHelper.NewId();
             var reconciliationIssueId = GuidHelper.NewId();
             var legacyIssueId = GuidHelper.NewId();
             context.Inventoryissues.AddRange(
-                new InventoryIssue { IssueId = defaultIssueId, IssueCode = "ISS-SERVICE-DEFAULT", IssueDate = new DateOnly(2026, 8, 5), WarehouseId = GuidHelper.NewId(), MaterialRequestId = requestId, ShiftName = "MORNING", IssuedBy = actorId, CreatedAt = DateTime.UtcNow,
+                new InventoryIssue { IssueId = defaultIssueId, IssueCode = "ISS-SERVICE-DEFAULT", IssueDate = new DateOnly(2026, 8, 5), WarehouseId = warehouse.WarehouseId, MaterialRequestId = requestId, ShiftName = "MORNING", IssuedBy = actorId, CreatedAt = DateTime.UtcNow,
                     Inventoryissuelines = [new InventoryIssueLine { IssueLineId = GuidHelper.NewId(), IssueId = defaultIssueId, MaterialRequestLineId = requestLineId, IngredientId = ingredientId, UnitId = unitId, RequestedQty = 120, IssuedQty = 120 }] },
-                new InventoryIssue { IssueId = reconciliationIssueId, IssueCode = "ISS-SERVICE-RECON", IssueDate = new DateOnly(2026, 8, 5), WarehouseId = GuidHelper.NewId(), MaterialRequestId = requestId, ReconciliationBatchId = GuidHelper.NewId(), ShiftName = "MORNING", IssuedBy = actorId, CreatedAt = DateTime.UtcNow,
-                    Inventoryissuelines = [new InventoryIssueLine { IssueLineId = GuidHelper.NewId(), IssueId = reconciliationIssueId, ReconciliationBatchLineId = GuidHelper.NewId(), IngredientId = ingredientId, UnitId = unitId, RequestedQty = 999, IssuedQty = 999 }] },
-                new InventoryIssue { IssueId = legacyIssueId, IssueCode = "ISS-SERVICE-LEGACY", IssueDate = new DateOnly(2026, 8, 5), WarehouseId = GuidHelper.NewId(), MaterialRequestId = requestId, ReconciliationBatchId = GuidHelper.NewId(), ShiftName = "MORNING", IssuedBy = actorId, CreatedAt = DateTime.UtcNow,
+                new InventoryIssue { IssueId = reconciliationIssueId, IssueCode = "ISS-SERVICE-RECON", IssueDate = new DateOnly(2026, 8, 5), WarehouseId = warehouse.WarehouseId, ReconciliationBatchId = reconBatchId, ShiftName = "MORNING", IssuedBy = actorId, CreatedAt = DateTime.UtcNow,
+                    Inventoryissuelines = [new InventoryIssueLine { IssueLineId = GuidHelper.NewId(), IssueId = reconciliationIssueId, ReconciliationBatchLineId = reconLineId, IngredientId = ingredientId, UnitId = unitId, RequestedQty = 999, IssuedQty = 999 }] },
+                new InventoryIssue { IssueId = legacyIssueId, IssueCode = "ISS-SERVICE-LEGACY", IssueDate = new DateOnly(2026, 8, 5), WarehouseId = warehouse.WarehouseId, MaterialRequestId = otherReq.RequestId, ShiftName = "MORNING", IssuedBy = actorId, CreatedAt = DateTime.UtcNow,
                     Inventoryissuelines = [new InventoryIssueLine { IssueLineId = GuidHelper.NewId(), IssueId = legacyIssueId, IngredientId = ingredientId, UnitId = unitId, RequestedQty = 777, IssuedQty = 777 }] });
             await context.SaveChangesAsync();
         }
 
-        await using var verificationContext = new IpcManagementContext(options);
+        await using var verificationContext = db.CreateContext();
         var service = new ServiceRunService(verificationContext);
         var first = await service.OpenAsync(new OpenServiceRunRequest { PlanId = GuidHelper.ToGuidString(planId), ShiftName = "MORNING", CustomerId = GuidHelper.ToGuidString(customerId), PriceTierAmount = 25000m }, GuidHelper.ToGuidString(actorId));
         var second = await service.OpenAsync(new OpenServiceRunRequest { PlanId = GuidHelper.ToGuidString(planId), ShiftName = "MORNING", CustomerId = GuidHelper.ToGuidString(customerId), PriceTierAmount = 25000m }, GuidHelper.ToGuidString(actorId));
 
         first.Should().NotBeNull();
-        first!.Blockers.Should().Contain(ServiceRunBlocker.DemandNotGenerated);
+        first!.Blockers.Should().Contain(ServiceRunBlocker.UnreceivedIssue);
+        first.Blockers.Should().NotContain(ServiceRunBlocker.DemandNotGenerated);
         second!.ServiceRunId.Should().Be(first.ServiceRunId);
-        first.IssueCount.Should().Be(0, "non-DEFAULT collision rows must not leak into the public projection");
-        first.UnreceivedIssueCount.Should().Be(0);
+        first.IssueCount.Should().Be(1, "only the linked DEFAULT issue belongs in the projection");
+        first.UnreceivedIssueCount.Should().Be(1);
         var page = await service.GetPageAsync(new ServiceRunPageQuery { AllCustomers = true, ServiceDate = new DateOnly(2026, 8, 5), PageNumber = 1, PageSize = 20 });
+        page.Items.SelectMany(item => item.IssueCodes).Should().Equal("ISS-SERVICE-DEFAULT");
         page.Items.SelectMany(item => item.IssueCodes).Should().NotContain(["ISS-SERVICE-RECON", "ISS-SERVICE-LEGACY"]);
-        page.Items.SelectMany(item => item.IssueLineIds).Should().BeEmpty();
+        page.Items.SelectMany(item => item.IssueLineIds).Should().ContainSingle();
         (await verificationContext.Inventoryissues.AsNoTracking().CountAsync()).Should().Be(3);
         verificationContext.Serviceruns.Should().ContainSingle();
         verificationContext.Servicerunsourcelines.Should().ContainSingle();
@@ -173,6 +190,8 @@ public sealed class ServiceRunLifecycleTests
         verificationContext.Auditlogs.Should().HaveCount(2);
 
         var waiverActorId = GuidHelper.NewId();
+        IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureUser(verificationContext, waiverActorId);
+        await verificationContext.SaveChangesAsync();
         var waiverRequest = new ApproveServiceRunVarianceWaiverRequest
         {
             CommandId = "service-run-variance-waiver-1",
@@ -560,19 +579,22 @@ public sealed class ServiceRunLifecycleTests
     [Fact]
     public async Task OpenAsync_Should_RejectAPlanThatWasNotSentToKitchen()
     {
-        var options = new DbContextOptionsBuilder<IpcManagementContext>().UseInMemoryDatabase($"service-run-unsent-{Guid.NewGuid():N}").Options;
+        await using var db = IPCManagement.Api.Tests.Infrastructure.SqliteRelationalTestDatabase.Create();
         var actorId = GuidHelper.NewId();
         var planId = GuidHelper.NewId();
-        await using (var context = new IpcManagementContext(options))
+        await using (var context = db.CreateContext())
         {
+            IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureUser(context, actorId);
+            var qtyLine = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureMealQuantityPlanLine(context);
+            var dish = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureDish(context);
             context.Productionplans.Add(new ProductionPlan
             {
                 PlanId = planId, PlanCode = "KHSX-UNSENT", PlanDate = new DateOnly(2026, 8, 5), Status = "CREATED", CreatedBy = actorId,
-                CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow, Productionplanlines = [new ProductionPlanLine { PlanLineId = GuidHelper.NewId(), PlanId = planId, QuantityPlanLineId = GuidHelper.NewId(), CustomerId = GuidHelper.NewId(), MenuId = GuidHelper.NewId(), DishId = GuidHelper.NewId(), ShiftName = "MORNING" }],
+                CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow, Productionplanlines = [new ProductionPlanLine { PlanLineId = GuidHelper.NewId(), PlanId = planId, QuantityPlanLineId = qtyLine.QuantityPlanLineId, CustomerId = qtyLine.CustomerId, MenuId = qtyLine.MenuId, DishId = dish.DishId, ShiftName = "MORNING" }],
             });
             await context.SaveChangesAsync();
         }
-        await using var verificationContext = new IpcManagementContext(options);
+        await using var verificationContext = db.CreateContext();
         var service = new ServiceRunService(verificationContext);
         var action = () => service.OpenAsync(new OpenServiceRunRequest { PlanId = GuidHelper.ToGuidString(planId), ShiftName = "MORNING" }, GuidHelper.ToGuidString(actorId));
         await action.Should().ThrowAsync<BusinessRuleException>().WithMessage("*chưa gửi Bếp*");
@@ -756,17 +778,18 @@ public sealed class ServiceRunLifecycleTests
     [Fact]
     public async Task CreateAdjustmentAsync_Should_AppendCorrectionWithoutMutatingClosedSnapshot()
     {
-        var options = new DbContextOptionsBuilder<IpcManagementContext>()
-            .UseInMemoryDatabase($"service-run-adjustment-{Guid.NewGuid():N}")
-            .Options;
+        await using var db = IPCManagement.Api.Tests.Infrastructure.SqliteRelationalTestDatabase.Create();
         var actorId = GuidHelper.NewId();
         var runId = GuidHelper.NewId();
         const string snapshot = "{\"actualServings\":120}";
-        await using (var context = new IpcManagementContext(options))
+        await using (var context = db.CreateContext())
         {
+            IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureUser(context, actorId);
+            var customer = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureCustomer(context);
+            var plan = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureProductionPlan(context, createdBy: actorId, planDate: new DateOnly(2026, 8, 5), customerId: customer.CustomerId);
             context.Serviceruns.Add(new ServiceRun
             {
-                ServiceRunId = runId, PlanId = GuidHelper.NewId(), CustomerId = GuidHelper.NewId(), ServiceDate = new DateOnly(2026, 8, 5),
+                ServiceRunId = runId, PlanId = plan.PlanId, CustomerId = customer.CustomerId, ServiceDate = new DateOnly(2026, 8, 5),
                 ShiftName = "MORNING", PriceTierAmount = 25000m, Status = ServiceRunStatus.Closed,
                 ActualServings = 120, ClosedAt = DateTime.UtcNow, CloseSnapshotJson = snapshot,
                 OpenedBy = actorId, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow,
@@ -774,7 +797,7 @@ public sealed class ServiceRunLifecycleTests
             await context.SaveChangesAsync();
         }
 
-        await using var verificationContext = new IpcManagementContext(options);
+        await using var verificationContext = db.CreateContext();
         var service = new ServiceRunService(verificationContext);
         var adjustment = await service.CreateAdjustmentAsync(GuidHelper.ToGuidString(runId), new CreateServiceRunAdjustmentRequest
         {

@@ -18,18 +18,38 @@ public class DishCatalogDiagnosticsServiceTests
     {
         static async Task<(MenuImportHistoryDto History, SampleImportStatusDto Status, int IssueCount)> ExecuteAsync(bool seedLineage)
         {
-            var options = new DbContextOptionsBuilder<IpcManagementContext>()
-                .UseInMemoryDatabase($"dish-lineage-not-applicable-{Guid.NewGuid():N}")
-                .Options;
-            await using var context = new IpcManagementContext(options);
+            await using var context = Infrastructure.SqliteRelationalTestDatabase.CreateSingleContext();
+            var actor = Infrastructure.RelationalTestSeedExtensions.EnsureUser(context);
+            var warehouse = Infrastructure.RelationalTestSeedExtensions.EnsureWarehouse(context);
+            var unit = Infrastructure.RelationalTestSeedExtensions.EnsureUnit(context);
+            var ingredient = Infrastructure.RelationalTestSeedExtensions.EnsureIngredient(context, unitId: unit.UnitId, warehouseId: warehouse.WarehouseId);
+            var req = Infrastructure.RelationalTestSeedExtensions.EnsureMaterialRequest(context, createdBy: actor.UserId);
+            var (mv, ib) = Infrastructure.RelationalTestSeedExtensions.EnsureReconciliationBatchParents(context, actor.UserId);
+            ib.BatchCode = "IMP-LINEAGE-BASE";
+            ib.ImportedAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            await context.SaveChangesAsync();
             if (seedLineage)
             {
-                var actor = GuidHelper.NewId();
-                var warehouse = GuidHelper.NewId();
+                var batchId = GuidHelper.NewId();
+                var batchLineId = GuidHelper.NewId();
+                context.Reconciliationbatches.Add(new ReconciliationBatch
+                {
+                    BatchId = batchId, MenuVersionId = mv.MenuVersionId, QuantityImportBatchId = ib.ImportBatchId,
+                    Status = "IN_PROGRESS", Version = 2, CreatedBy = actor.UserId, CreatedAt = DateTime.UtcNow,
+                    Lines = [new ReconciliationBatchLine { BatchLineId = batchLineId, BatchId = batchId, IngredientId = ingredient.IngredientId, CanonicalUnitId = unit.UnitId, RequiredQuantity = 1m, FrozenTolerance = 0m, ToleranceSourceKind = "SYSTEM_DEFAULT", ToleranceSourceVersion = "1", Version = 1 }],
+                });
+                var defaultIssueId = GuidHelper.NewId();
                 context.Inventoryissues.AddRange(
-                    new InventoryIssue { IssueId = GuidHelper.NewId(), IssueCode = "DEFAULT", IssueDate = new DateOnly(2026, 1, 1), WarehouseId = warehouse, MaterialRequestId = GuidHelper.NewId(), IssuedBy = actor },
-                    new InventoryIssue { IssueId = GuidHelper.NewId(), IssueCode = "MATERIAL_RECONCILIATION", IssueDate = new DateOnly(2026, 1, 1), WarehouseId = warehouse, ReconciliationBatchId = GuidHelper.NewId(), IssuedBy = actor },
-                    new InventoryIssue { IssueId = GuidHelper.NewId(), IssueCode = "LEGACY_UNCLASSIFIED", IssueDate = new DateOnly(2026, 1, 1), WarehouseId = warehouse, IssuedBy = actor });
+                    new InventoryIssue
+                    {
+                        IssueId = defaultIssueId, IssueCode = "DEFAULT", IssueDate = new DateOnly(2026, 1, 1), WarehouseId = warehouse.WarehouseId, MaterialRequestId = req.RequestId, IssuedBy = actor.UserId,
+                        Inventoryissuelines = [new InventoryIssueLine { IssueLineId = GuidHelper.NewId(), IssueId = defaultIssueId, IngredientId = ingredient.IngredientId, UnitId = unit.UnitId, RequestedQty = 1m, IssuedQty = 1m }],
+                    },
+                    new InventoryIssue
+                    {
+                        IssueId = GuidHelper.NewId(), IssueCode = "MATERIAL_RECONCILIATION", IssueDate = new DateOnly(2026, 1, 1), WarehouseId = warehouse.WarehouseId, ReconciliationBatchId = batchId, IssuedBy = actor.UserId,
+                        Inventoryissuelines = [new InventoryIssueLine { IssueLineId = GuidHelper.NewId(), ReconciliationBatchLineId = batchLineId, IngredientId = ingredient.IngredientId, UnitId = unit.UnitId, RequestedQty = 1m, IssuedQty = 1m }],
+                    });
                 await context.SaveChangesAsync();
             }
 
@@ -48,16 +68,13 @@ public class DishCatalogDiagnosticsServiceTests
 
         colliding.History.Should().BeEquivalentTo(empty.History, options => options.Excluding(history => history.GeneratedAt));
         colliding.Status.Should().BeEquivalentTo(empty.Status, options => options.Excluding(status => status.GeneratedAt));
-        colliding.IssueCount.Should().Be(3);
+        colliding.IssueCount.Should().Be(2);
     }
 
     [Fact]
     public async Task EmptyCatalog_Should_PreserveImportWarningsAndIncompleteDomainStatuses()
     {
-        var options = new DbContextOptionsBuilder<IpcManagementContext>()
-            .UseInMemoryDatabase($"dish-diagnostics-{Guid.NewGuid():N}")
-            .Options;
-        await using var context = new IpcManagementContext(options);
+        await using var context = Infrastructure.SqliteRelationalTestDatabase.CreateSingleContext();
         var service = new DishCatalogDiagnosticsService(context);
 
         var history = await service.GetMenuImportHistoryAsync();

@@ -206,15 +206,20 @@ describe('AppShell Component (Nested Sidebar Rule N6 & 3-Zone Architecture)', ()
   });
 
   it('collapses an expanded sidebar when browser zoom reduces the layout viewport below 768px', async () => {
+    const previousWidth = window.innerWidth;
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1440 });
-    renderAppShell();
-    await screen.findByRole('button', { name: 'Thu gọn sidebar' });
+    try {
+      renderAppShell();
+      await screen.findByRole('button', { name: 'Thu gọn sidebar' });
 
-    window.innerWidth = 720;
-    window.dispatchEvent(new Event('resize'));
+      window.innerWidth = 720;
+      window.dispatchEvent(new Event('resize'));
 
-    expect(await screen.findByRole('button', { name: 'Mở menu điều hướng' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Mở rộng sidebar' })).toBeInTheDocument();
+      expect(await screen.findByRole('button', { name: 'Mở menu điều hướng' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Mở rộng sidebar' })).toBeInTheDocument();
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: previousWidth });
+    }
   });
 
   it('hides navigation destinations that the current role cannot access', async () => {

@@ -41,7 +41,13 @@ public class InventoryReturnService : IInventoryReturnService
     public async Task<PagedResponseDto<InventoryReturnDto>> GetPagedAsync(InventoryReturnFilterRequestDto request)
     {
         request.WarehouseId = GuidHelper.ToGuidString(await ResolveCanonicalWarehouseAsync(_operationalWarehouseResolver, request.WarehouseId, authorizationScope: true));
-        var (items, totalCount) = await _returnRepository.GetPagedAsync(request);
+        var requiredSourceFamily = _requestContext?.Mode switch
+        {
+            SystemOperationEligibility.MaterialReconciliation => InventoryIssueSourceFamilies.MaterialReconciliation,
+            SystemOperationEligibility.Default => InventoryIssueSourceFamilies.Default,
+            _ => null
+        };
+        var (items, totalCount) = await _returnRepository.GetPagedAsync(request, requiredSourceFamily);
         return PagedResponseDto<InventoryReturnDto>.Create(
             items.Select(inventoryReturn => InventoryMapper.MapReturn(inventoryReturn, includeLines: true)),
             totalCount, request.PageNumber, request.PageSize);
@@ -51,7 +57,12 @@ public class InventoryReturnService : IInventoryReturnService
         var bytes = GuidHelper.ParseGuidString(id);
         if (bytes is null) return null;
         var inventoryReturn = await _returnRepository.GetByIdWithLinesAsync(bytes);
-        return inventoryReturn is null ? null : InventoryMapper.MapReturn(inventoryReturn, includeLines: true);
+        if (inventoryReturn is null) return null;
+        if (inventoryReturn.Issue is not null)
+        {
+            EnsureOwningFamilyActive(inventoryReturn.Issue);
+        }
+        return InventoryMapper.MapReturn(inventoryReturn, includeLines: true);
     }
     public async Task<InventoryReturnCreatedDto?> CreateAsync(CreateInventoryReturnRequest dto, string? userId)
     {
@@ -88,6 +99,7 @@ public class InventoryReturnService : IInventoryReturnService
                 var issue = await _issueRepository.GetByIdWithLinesAsync(issueBytes)
                     ?? throw new KeyNotFoundException($"Không tìm thấy phiếu xuất kho với ID: {dto.IssueId}");
                 EnsureOwningFamilyActive(issue);
+                await EnsureReconciliationBatchNotCompletedAsync(issue);
                 if (!issue.WarehouseId.SequenceEqual(canonicalWarehouseId))
                 {
                     throw new BusinessRuleException("Phiếu trả phải thuộc cùng kho với phiếu xuất gốc.");
@@ -199,6 +211,7 @@ public class InventoryReturnService : IInventoryReturnService
                 var sourceIssue = await _issueRepository.GetByIdWithLinesAsync(inventoryReturn.IssueId)
                     ?? throw new BusinessRuleException("Không tìm thấy phiếu xuất gốc của phiếu trả.");
                 EnsureOwningFamilyActive(sourceIssue);
+                await EnsureReconciliationBatchNotCompletedAsync(sourceIssue, cancellationToken);
                 var replay = await recorder.FindExistingCommandAsync(commandId, aggregateType, bytes, cancellationToken);
                 if (replay is not null) return true;
                 if (inventoryReturn.ReceivedAt.HasValue)
@@ -240,7 +253,9 @@ public class InventoryReturnService : IInventoryReturnService
                         proposedAdjustments.Add((line, adjustedQuantity));
                     }
                 }
-                await EnsureReturnBalanceAfterAdjustmentAsync(
+                await InventoryReturnAllocationCoordinator.EnsureReturnBalanceAfterAdjustmentAsync(
+                    _context,
+                    _issueRepository,
                     inventoryReturn,
                     proposedAdjustments.ToDictionary(item => Convert.ToHexString(item.Line.ReturnLineId), item => item.Quantity),
                     cancellationToken);
@@ -339,12 +354,15 @@ public class InventoryReturnService : IInventoryReturnService
 
                 if (inventoryReturn.ReturnType == ReturnTypeReturn)
                 {
-                    foreach (var line in inventoryReturn.Inventoryreturnlines)
+                    if (sourceIssue.ReconciliationBatchId is null)
                     {
-                        await _stockLedgerService.AddStockAsync(
-                            inventoryReturn.WarehouseId, line.IngredientId, line.UnitId, line.Quantity,
-                            "RETURN", "inventoryreturns", inventoryReturn.ReturnId, userIdBytes,
-                            "Trả nguyên liệu dư sau sản xuất", $"Phiếu trả {inventoryReturn.ReturnCode}");
+                        foreach (var line in inventoryReturn.Inventoryreturnlines)
+                        {
+                            await _stockLedgerService.AddStockAsync(
+                                inventoryReturn.WarehouseId, line.IngredientId, line.UnitId, line.Quantity,
+                                "RETURN", "inventoryreturns", inventoryReturn.ReturnId, userIdBytes,
+                                "Trả nguyên liệu dư sau sản xuất", $"Phiếu trả {inventoryReturn.ReturnCode}");
+                        }
                     }
                 }
                 else
@@ -369,10 +387,10 @@ public class InventoryReturnService : IInventoryReturnService
                     userIdBytes, dto.ExpectedVersion, dto.HasDiscrepancy ? dto.DiscrepancyNote?.Trim() : auditLogReason,
                     dto.CorrelationId?.Trim(), dto.CausationId?.Trim(), response, response));
 
-                await _context.SaveChangesAsync(cancellationToken);
+                await _context!.SaveChangesAsync(cancellationToken);
                 return true;
             },
-            cancellationToken => _context.Lifecyclecommandreceipts.AsNoTracking().AnyAsync(
+            cancellationToken => _context!.Lifecyclecommandreceipts.AsNoTracking().AnyAsync(
                 receipt => receipt.CommandId == commandId && receipt.AggregateType == aggregateType && receipt.AggregateId.SequenceEqual(bytes),
                 cancellationToken),
             IsolationLevel.Serializable);
@@ -391,6 +409,17 @@ public class InventoryReturnService : IInventoryReturnService
         };
     }
 
+    private async Task EnsureReconciliationBatchNotCompletedAsync(InventoryIssue issue, CancellationToken cancellationToken = default)
+    {
+        if (issue.ReconciliationBatchId is null || _context is null) return;
+        var batch = await _context.Reconciliationbatches.AsNoTracking()
+            .FirstOrDefaultAsync(item => item.BatchId == issue.ReconciliationBatchId, cancellationToken);
+        if (batch is not null && string.Equals(batch.Status, "COMPLETED", StringComparison.Ordinal))
+        {
+            throw new BusinessRuleException("Lô đối chiếu đã hoàn tất, không thể tạo hoặc xác nhận phiếu trả.");
+        }
+    }
+
     private void EnsureOwningFamilyActive(InventoryIssue issue)
     {
         if (_requestContext?.Mode is not { } mode) return;
@@ -399,7 +428,7 @@ public class InventoryReturnService : IInventoryReturnService
         if ((exactDefault && mode != SystemOperationEligibility.Default)
             || (exactReconciliation && mode != SystemOperationEligibility.MaterialReconciliation))
         {
-            throw new BusinessRuleException("Phiếu trả/điều chỉnh chỉ được thay đổi khi workflow nguồn đang hoạt động.");
+            throw new BusinessRuleException("Phiếu trả/điều chỉnh chỉ được truy cập hoặc thay đổi khi workflow nguồn đang hoạt động.");
         }
     }
 
@@ -444,156 +473,15 @@ public class InventoryReturnService : IInventoryReturnService
         }
     }
 
-    public async Task<IReadOnlyList<InventoryReturnAllocationBalanceDto>> GetAllocationBalancesAsync(
+    public Task<IReadOnlyList<InventoryReturnAllocationBalanceDto>> GetAllocationBalancesAsync(
         InventoryReturnAllocationBalanceQuery query,
         string? userId,
-        CancellationToken cancellationToken = default)
-    {
-        EnsureAllocationContext(_context);
-        var sourceLines = await InventoryReturnScopeLoader.LoadScopedAsync(_context!, query, cancellationToken);
-        var customers = (await _context!.Customers.AsNoTracking().ToListAsync(cancellationToken)).ToDictionary(item => Convert.ToHexString(item.CustomerId));
-        var ingredients = (await _context.Ingredients.AsNoTracking().ToListAsync(cancellationToken)).ToDictionary(item => Convert.ToHexString(item.IngredientId));
-        var units = (await _context.Units.AsNoTracking().ToListAsync(cancellationToken)).ToDictionary(item => Convert.ToHexString(item.UnitId));
-        var actorIsAdmin = await InventoryReturnScopeLoader.IsAdminAsync(_context!, userId, cancellationToken);
-        var sourceIds = sourceLines.Select(item => item.Line.IssueLineId).ToList();
-        var returnedAndWasted = await _context!.Inventoryreturnlines.AsNoTracking()
-            .Include(item => item.Return)
-            .Where(item => item.SourceIssueLineId != null && sourceIds.Contains(item.SourceIssueLineId))
-            .GroupBy(item => new { item.SourceIssueLineId, item.Return.ReturnType })
-            .Select(group => new { group.Key.SourceIssueLineId, group.Key.ReturnType, Quantity = group.Sum(item => item.Quantity) })
-            .ToListAsync(cancellationToken);
-        var dispositions = await _context.Inventoryallocationdispositions.AsNoTracking()
-            .Where(item => sourceIds.Contains(item.SourceIssueLineId) || sourceIds.Contains(item.DestinationIssueLineId))
-            .ToListAsync(cancellationToken);
+        CancellationToken cancellationToken = default) =>
+        InventoryReturnAllocationCoordinator.GetAllocationBalancesAsync(_context, _requestContext, query, userId, cancellationToken);
 
-        return sourceLines.Select(source =>
-        {
-            var customer = customers[Convert.ToHexString(source.PlanLine.CustomerId)];
-            var ingredient = ingredients[Convert.ToHexString(source.Line.IngredientId)];
-            var unit = units[Convert.ToHexString(source.Line.UnitId)];
-            var sourceId = GuidHelper.ToGuidString(source.Line.IssueLineId);
-            var returned = returnedAndWasted.Where(item => item.SourceIssueLineId!.SequenceEqual(source.Line.IssueLineId) && item.ReturnType == ReturnTypeReturn).Sum(item => item.Quantity);
-            var wasted = returnedAndWasted.Where(item => item.SourceIssueLineId!.SequenceEqual(source.Line.IssueLineId) && item.ReturnType == ReturnTypeWaste).Sum(item => item.Quantity);
-            var outgoing = dispositions.Where(item => item.SourceIssueLineId.SequenceEqual(source.Line.IssueLineId)).Sum(item => item.Quantity);
-            var incoming = dispositions.Where(item => item.DestinationIssueLineId.SequenceEqual(source.Line.IssueLineId)).Sum(item => item.Quantity);
-            var issued = DecimalPolicy.RoundQuantity(source.Line.IssuedQty);
-            var excess = DecimalPolicy.RoundQuantity(issued - returned - wasted - outgoing);
-            var hasValidLineage = source.Line.MaterialRequestLineId is not null;
-            return new InventoryReturnAllocationBalanceDto
-            {
-                SourceIssueLineId = sourceId,
-                MaterialRequestLineId = GuidHelper.ToGuidString(source.Material.RequestLineId),
-                CustomerId = GuidHelper.ToGuidString(source.PlanLine.CustomerId),
-                CustomerCode = customer.CustomerCode,
-                CustomerName = customer.CustomerName,
-                ServiceDate = source.Plan.PlanDate,
-                ShiftName = source.PlanLine.ShiftName,
-                PriceTierAmount = source.Material.PriceTierAmount,
-                IngredientId = GuidHelper.ToGuidString(source.Line.IngredientId),
-                IngredientName = ingredient.IngredientName,
-                UnitId = GuidHelper.ToGuidString(source.Line.UnitId),
-                UnitName = unit.UnitName,
-                IssuedQuantity = issued,
-                KitchenAcknowledgedQuantity = source.Issue.ReceivedAt is null ? 0 : issued,
-                ReturnedQuantity = DecimalPolicy.RoundQuantity(returned),
-                WastedQuantity = DecimalPolicy.RoundQuantity(wasted),
-                DisposedQuantity = DecimalPolicy.RoundQuantity(outgoing),
-                IncomingDispositionQuantity = DecimalPolicy.RoundQuantity(incoming),
-                ExcessQuantity = excess,
-                Version = dispositions.Count(item => item.SourceIssueLineId.SequenceEqual(source.Line.IssueLineId)),
-                DecisionId = hasValidLineage && DecimalPolicy.GreaterThanQuantity(excess, 0) ? BuildDecisionId(sourceId) : null,
-                DecisionReason = hasValidLineage ? null : "Chưa xác định được dòng chứng từ gốc; cần người có thẩm quyền quyết định.",
-                AllowedActions = hasValidLineage && actorIsAdmin && DecimalPolicy.GreaterThanQuantity(excess, 0) ? ["CROSS_CUSTOMER_DISPOSITION"] : [],
-            };
-        }).ToList();
-    }
-
-    public async Task<InventoryAllocationDispositionDto> CreateAllocationDispositionAsync(
+    public Task<InventoryAllocationDispositionDto> CreateAllocationDispositionAsync(
         CreateInventoryAllocationDispositionRequest request,
         string? userId,
-        CancellationToken cancellationToken = default)
-    {
-        EnsureAllocationContext(_context);
-        var actorId = GuidHelper.ParseGuidString(userId) ?? throw new UnauthorizedAccessException("Không xác định được người thực hiện disposition.");
-        if (!await InventoryReturnScopeLoader.IsAdminAsync(_context!, userId, cancellationToken)) throw new UnauthorizedAccessException("Chỉ Admin được điều phối excess giữa khách hàng.");
-        var sourceId = ParseRequiredId(request.SourceIssueLineId, "SourceIssueLineId không hợp lệ.");
-        var destinationId = ParseRequiredId(request.DestinationSourceLineId, "DestinationSourceLineId không hợp lệ.");
-        if (sourceId.SequenceEqual(destinationId)) throw new BusinessRuleException("Dòng nguồn và dòng đích phải khác nhau.");
-        var commandId = RequireText(request.CommandId, "CommandId không được để trống.", 128);
-        var reason = RequireText(request.Reason, "Cần ghi lý do disposition excess.", 1000);
-        if (request.DecisionId != BuildDecisionId(GuidHelper.ToGuidString(sourceId))) throw new BusinessRuleException("Decision token không khớp dòng nguồn.");
-        var aggregateType = "InventoryAllocationDisposition";
-        var recorder = new LifecycleTransitionRecorder(_context!);
-        var replay = await recorder.FindExistingCommandAsync(commandId, aggregateType, sourceId, cancellationToken);
-        if (replay is not null) return DeserializeDisposition(replay.ResponseJson);
-
-        return await _transactionRunner.ExecuteAsync(async token =>
-        {
-            var source = await InventoryReturnScopeLoader.LoadSourceAsync(_context!, sourceId, token);
-            var destination = await InventoryReturnScopeLoader.LoadSourceAsync(_context!, destinationId, token);
-            EnsureCompatibleCrossCustomerScope(source, destination);
-            var balances = await GetAllocationBalancesAsync(new InventoryReturnAllocationBalanceQuery(), userId, token);
-            var sourceBalance = balances.SingleOrDefault(item => item.SourceIssueLineId == GuidHelper.ToGuidString(sourceId))
-                ?? throw new BusinessRuleException("Không thể đọc balance dòng nguồn.");
-            if (sourceBalance.DecisionId != request.DecisionId) throw new BusinessRuleException("Disposition không còn được phép; hãy tải lại trạng thái.");
-            if (request.ExpectedVersion != sourceBalance.Version) throw new DbUpdateConcurrencyException("Balance source-line đã thay đổi; hãy tải lại trạng thái.");
-            var quantity = DecimalPolicy.RoundQuantity(request.Quantity);
-            if (!DecimalPolicy.GreaterThanQuantity(quantity, 0) || DecimalPolicy.GreaterThanQuantity(quantity, sourceBalance.ExcessQuantity))
-                throw new BusinessRuleException("Số lượng disposition phải nằm trong excess hiện tại của đúng dòng nguồn.");
-            var disposition = new InventoryAllocationDisposition
-            {
-                AllocationDispositionId = GuidHelper.NewId(), SourceIssueLineId = sourceId, DestinationIssueLineId = destinationId,
-                Quantity = quantity, Reason = reason, CreatedBy = actorId, CreatedAt = DateTime.UtcNow, Version = 0,
-                CorrelationId = request.CorrelationId?.Trim(), CausationId = request.CausationId?.Trim(),
-            };
-            _context!.Inventoryallocationdispositions.Add(disposition);
-            var result = MapDisposition(disposition);
-            recorder.Stage(new LifecycleTransitionRequest(aggregateType, sourceId, commandId, 1, null, "APPLIED", actorId,
-                request.ExpectedVersion, reason, disposition.CorrelationId, disposition.CausationId,
-                JsonSerializer.Serialize(result), JsonSerializer.Serialize(result)));
-            await _context.SaveChangesAsync(token);
-            return result;
-        }, async token => await recorder.FindExistingCommandAsync(commandId, aggregateType, sourceId, token) is not null,
-        IsolationLevel.Serializable, cancellationToken);
-    }
-
-    private async Task EnsureReturnBalanceAfterAdjustmentAsync(
-        InventoryReturn inventoryReturn,
-        IReadOnlyDictionary<string, decimal> proposedAdjustments,
-        CancellationToken cancellationToken)
-    {
-        var issue = await _issueRepository.GetByIdWithLinesAsync(inventoryReturn.IssueId)
-            ?? throw new BusinessRuleException("Không tìm thấy phiếu xuất gốc để đối soát số lượng trả.");
-
-        var issuedBySourceLine = issue.Inventoryissuelines
-            .ToDictionary(line => GuidHelper.ToGuidString(line.IssueLineId), line => DecimalPolicy.RoundQuantity(line.IssuedQty));
-
-        var returnLines = await _context!.Inventoryreturnlines
-            .Include(line => line.Return)
-            .Where(line => line.Return.IssueId == inventoryReturn.IssueId)
-            .ToListAsync(cancellationToken);
-        var accountedBySourceLine = returnLines
-            .Where(line => line.SourceIssueLineId is not null)
-            .GroupBy(line => GuidHelper.ToGuidString(line.SourceIssueLineId!))
-            .ToDictionary(
-                group => group.Key,
-                group => DecimalPolicy.RoundQuantity(group.Sum(line => proposedAdjustments.GetValueOrDefault(
-                    Convert.ToHexString(line.ReturnLineId),
-                    line.Quantity))));
-
-        foreach (var (key, accountedQuantity) in accountedBySourceLine)
-        {
-            if (!issuedBySourceLine.TryGetValue(key, out var issuedQuantity) ||
-                DecimalPolicy.GreaterThanQuantity(accountedQuantity, issuedQuantity))
-            {
-                throw new BusinessRuleException(
-                    "Số lượng trả/hao hụt sau điều chỉnh vượt quá số lượng đã xuất của dòng nguồn.");
-            }
-        }
-    }
-
-
-
-
-
+        CancellationToken cancellationToken = default) =>
+        InventoryReturnAllocationCoordinator.CreateAllocationDispositionAsync(_context, _requestContext, _transactionRunner, request, userId, cancellationToken);
 }

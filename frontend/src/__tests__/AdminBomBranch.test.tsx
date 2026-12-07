@@ -26,8 +26,8 @@ describe('AdminBomBranch Sub-tree Branch Tests (Rule TA-2 & TA-4)', () => {
         dishGroup: 'Heo',
         bomLineCount: 3,
         hasBom: true,
-        status: 'COMPLETE',
-        statusLabel: 'Đã có BOM',
+        status: 'complete',
+        statusLabel: 'Đủ BOM',
       },
       {
         dishId: 'd-2',
@@ -37,8 +37,8 @@ describe('AdminBomBranch Sub-tree Branch Tests (Rule TA-2 & TA-4)', () => {
         dishGroup: 'Rau củ',
         bomLineCount: 2,
         hasBom: true,
-        status: 'COMPLETE',
-        statusLabel: 'Đã có BOM',
+        status: 'complete',
+        statusLabel: 'Đủ BOM',
       },
       {
         dishId: 'd-3',
@@ -48,8 +48,8 @@ describe('AdminBomBranch Sub-tree Branch Tests (Rule TA-2 & TA-4)', () => {
         dishGroup: 'Gà',
         bomLineCount: 0,
         hasBom: false,
-        status: 'MISSING',
-        statusLabel: 'Chưa có BOM',
+        status: 'missing',
+        statusLabel: 'Thiếu định lượng',
       },
     ],
   };

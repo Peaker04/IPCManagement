@@ -236,7 +236,8 @@ export function useMrxDailyWorkspace({
     if (!activeBatchId || !daily || daily.batchId !== activeBatchId) return;
     workspaceSessionStore.setScope({ batchId: activeBatchId, serviceDate: activeDate, weekStartDate: activeDate === 'ALL' ? undefined : weekStartFor(activeDate) });
   }, [activeBatchId, activeDate, daily]);
-  const history = daily?.batchId === historyPayload?.batchId ? historyPayload?.page ?? null : null;
+  const history = historyPayload?.batchId === activeBatchId ? historyPayload?.page ?? null : null;
+  const historyCount = history?.totalCount ?? (isTransitioningBatch ? historyPayload?.page.totalCount : undefined);
   const isHistoryPageStale = Boolean(history && historyPayload?.requestedPage !== historyPage);
 
   const draftScope = `${user?.userId}_${activeBatchId}_${activeDate}_${daily?.sourceVersion}`;
@@ -326,7 +327,8 @@ export function useMrxDailyWorkspace({
   }, [catalogRetry, catalogPage]);
 
   const day = daily?.dates.find((item) => item.serviceDate === activeDate);
-  const lines = useMemo(() => day?.lines.filter((l) => l.requiredQuantity > 0) ?? [], [day]);
+  const allDayLines = useMemo(() => day?.lines ?? [], [day]);
+  const lines = useMemo(() => allDayLines.filter((l) => l.requiredQuantity > 0), [allDayLines]);
   const hasInitialIssue = lines.some((l) => (l.issuedQuantity ?? 0) + (l.returnedQuantity ?? 0) > 0);
   const draftKey = user?.userId && activeBatchId && !isWeeklyAll
     ? initialStorageKey(activeBatchId, activeDate) : null;
@@ -368,13 +370,15 @@ export function useMrxDailyWorkspace({
       for (const l of d.lines) {
         const key = `${l.ingredientId}_${l.canonicalUnitId}`;
         const existing = map.get(key);
+        const dayReq = normalizeQuantity(l.requiredQuantity);
+        const dayIssued = l.issuedQuantity == null ? null : normalizeQuantity(l.issuedQuantity);
+        const dayRem = l.remainingQuantity == null ? null : Math.max(0, normalizeQuantity(l.remainingQuantity));
         if (existing) {
-          existing.requiredQuantity += l.requiredQuantity;
-          existing.issuedQuantity = existing.issuedQuantity == null && l.issuedQuantity == null ? null : (existing.issuedQuantity ?? 0) + (l.issuedQuantity ?? 0);
-          existing.remainingQuantity = existing.remainingQuantity != null && l.remainingQuantity != null
-            ? existing.remainingQuantity + l.remainingQuantity : null;
+          existing.requiredQuantity = normalizeQuantity(existing.requiredQuantity + dayReq);
+          existing.issuedQuantity = existing.issuedQuantity == null && dayIssued == null ? null : normalizeQuantity((existing.issuedQuantity ?? 0) + (dayIssued ?? 0));
+          existing.remainingQuantity = existing.remainingQuantity == null && dayRem == null ? null : normalizeQuantity((existing.remainingQuantity ?? 0) + (dayRem ?? 0));
         } else {
-          map.set(key, { id: key, ingredientCode: l.ingredientCode || l.ingredientId || '', ingredientName: l.ingredientName || '—', unitName: l.canonicalUnitName || 'Chưa rõ đơn vị', requiredQuantity: l.requiredQuantity, issuedQuantity: l.issuedQuantity ?? null, remainingQuantity: l.remainingQuantity ?? null });
+          map.set(key, { id: key, ingredientCode: l.ingredientCode || l.ingredientId || '', ingredientName: l.ingredientName || '—', unitName: l.canonicalUnitName || 'Chưa rõ đơn vị', requiredQuantity: dayReq, issuedQuantity: dayIssued, remainingQuantity: dayRem });
         }
       }
     }
@@ -393,8 +397,11 @@ export function useMrxDailyWorkspace({
   const canSubmit = Boolean(isServiceDate(activeDate) && !dateValidationError && !routeMismatch && canIssueBatch && !stateProps.error && !stateProps.isFetching && !scopeLocked && day?.isApplicable && lines.length > 0 && !hasInitialIssue && !isWeeklyAll &&
     lines.every((l) => {
       const issued = normalizeQuantity(Number(quantities[l.dailyLineId]));
-      return Number.isFinite(issued) && issued > 0 && (issued <= l.requiredQuantity || reasons[l.dailyLineId]?.trim());
+      return Number.isFinite(issued) && issued > 0 && (issued <= normalizeQuantity(l.requiredQuantity) || reasons[l.dailyLineId]?.trim());
     }));
+  const missingQty = lines.some((l) => { const v = normalizeQuantity(Number(quantities[l.dailyLineId])); return !Number.isFinite(v) || v <= 0; });
+  const missingOverReason = lines.some((l) => { const v = normalizeQuantity(Number(quantities[l.dailyLineId])); return Number.isFinite(v) && v > normalizeQuantity(l.requiredQuantity) && !reasons[l.dailyLineId]?.trim(); });
+  const submitBlockedReason = canSubmit ? undefined : (dateValidationError || (scopeLocked || stateProps.isFetching ? 'Đang xác minh phạm vi lô đối soát.' : missingQty ? "Nhập số lượng thực xuất > 0 cho đủ tất cả dòng hoặc bấm 'Điền đủ toàn bộ'." : missingOverReason ? 'Nhập lý do cho các dòng xuất vượt nhu cầu trước khi xác nhận.' : 'Chưa đủ điều kiện xác nhận xuất kho cho ngày đang chọn.'));
 
   const sendInitial = async (request: CreateMrxIssueRequest, recovering = false) => {
     if (initialSending.current || !user) return;
@@ -420,7 +427,6 @@ export function useMrxDailyWorkspace({
         try { localStorage.removeItem(key); } catch { /* A replay still uses the same command. */ }
       }
       setIssueSuccessScope(`${request.reconciliationBatchId}:${request.issueDate}`);
-      serverStateCache.delete(`mrx_daily_${request.reconciliationBatchId}`);
       await load(true);
       setPendingInitial(null);
     } catch (cause) {
@@ -491,6 +497,7 @@ export function useMrxDailyWorkspace({
         }
         setSuppError(unknown ? 'Lệnh xuất chưa rõ kết quả. Kiểm tra lại cùng lệnh đã gửi; không lập lệnh mới.'
           : cause instanceof Error ? cause.message : 'Không thể thực hiện xuất bổ sung.');
+        if (cause instanceof ApiError && cause.status === 409) invalidateMrxCaches();
       }
     } finally { supplementalSending.current = false; setIsSubmittingSupp(false); }
     return acknowledged;
@@ -509,7 +516,7 @@ export function useMrxDailyWorkspace({
       || scopeLocked || stateProps.error || stateProps.isFetching || pendingSupplemental) return;
     if (!items.length || items.some(item => !Number.isFinite(normalizeQuantity(item.quantity)) || normalizeQuantity(item.quantity) <= 0 || !item.reason.trim())) return;
     const issueLines = items.map(item => {
-      const target = lines.find(l => l.dailyLineId === item.dailyLineId);
+      const target = allDayLines.find(l => l.dailyLineId === item.dailyLineId);
       if (!target) throw new Error('Không tìm thấy nguyên liệu.');
       return { allocations: item.allocations ?? [], reconciliationBatchLineId: target.batchLineId,
         reconciliationBatchDailyLineId: target.dailyLineId, ingredientId: target.ingredientId, unitId: target.canonicalUnitId,
@@ -539,12 +546,14 @@ export function useMrxDailyWorkspace({
     daily,
     day,
     history,
+    historyCount,
     historyState,
     isHistoryPageStale,
     refetchHistory,
     historyPage,
     setHistoryPage,
     lines,
+    allDayLines,
     weeklyAggregateLines,
     hasInitialIssue,
     isLegacyMissing,
@@ -576,6 +585,7 @@ export function useMrxDailyWorkspace({
     handleFillAll,
     canIssueBatch,
     canSubmit,
+    submitBlockedReason,
     submit,
     canRecoverInitial,
     recoverInitial,

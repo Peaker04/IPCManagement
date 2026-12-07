@@ -34,9 +34,11 @@ public static class SystemOperationEligibility
 
     private static readonly HashSet<string> ExcludedControllers = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Approvals", "ApprovalHistory", "ApprovalRules", "Coordination",
+        "Approvals", "ApprovalHistory", "ApprovalRules", "Coordination", "CoordinationOrders",
+        "InventoryReceipts", "LegacyLineageDispositions", "MaterialDemand",
         "MealQuantityPlans", "MenuSchedules", "OrderAdjustments", "OrderPlans", "OrderSignoffs",
-        "PortionRules", "Production", "ServiceRuns",
+        "PortionRules", "Production", "ProductionPlans", "ServiceRuns", "ServiceRunVarianceDeclarations",
+        "Stocktakes",
         "AuditReports", "DataQualityDispositions", "DemandReports", "InventoryOperationsReports",
         "PriceVarianceReports", "PurchaseOrders", "PurchaseRequests", "PurchaseWorkflow", "PurchasingReports",
         "StockLedgerReports", "StockMovementReports", "StockSnapshotReports", "SupplierQuotations", "Suppliers",
@@ -62,13 +64,12 @@ public static class SystemOperationEligibility
 
     public static OperationDisposition Classify(string controller, string action)
     {
+        if (controller == "ReconciliationActuals" && action is "Purchased" or "Issued")
+            return OperationDisposition.ExcludedInMaterialReconciliation;
         if (controller == "MrxWeeklyBomCoverage" ||
             (controller == "DishBomImports" && action is "DownloadMrxBomTemplate" or "PreviewMrxBomImport" or "CommitMrxBomImport")
             || (controller == "Ingredients" && action is "GetMrxSupplierGroups" or "GetMrxSupplierGroupHistory" or "UpdateMrxSupplierGroup"))
             return OperationDisposition.ReconciliationOnly;
-        if (controller.Equals("ReconciliationActuals", StringComparison.OrdinalIgnoreCase)
-            && (action.Equals("Purchased", StringComparison.OrdinalIgnoreCase) || action.Equals("Issued", StringComparison.OrdinalIgnoreCase)))
-            return OperationDisposition.ExcludedInMaterialReconciliation;
         if (NeutralControllers.Contains(controller)) return OperationDisposition.Neutral;
         if (ExcludedControllers.Contains(controller)) return OperationDisposition.ExcludedInMaterialReconciliation;
         return OperationDisposition.Retained;

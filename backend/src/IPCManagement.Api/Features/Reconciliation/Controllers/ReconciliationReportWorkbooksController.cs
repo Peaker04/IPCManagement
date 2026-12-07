@@ -15,13 +15,13 @@ public sealed class ReconciliationReportWorkbooksController(
     ReconciliationReportsService reportsService) : ControllerBase
 {
     [HttpGet("transactions-history/xlsx")]
-    [Authorize(Policy = AuthorizationPolicies.ReconciliationReadAccess)]
+    [Authorize(Policy = AuthorizationPolicies.ReconciliationTransactionHistoryAccess)]
     [Produces(MrxReportWorkbookExporter.ContentType)]
     public async Task<IActionResult> ExportTransactionsHistoryXlsx([FromQuery] string? batchId, [FromQuery] DateOnly? fromDate, [FromQuery] DateOnly? toDate, CancellationToken token)
         => File(await MrxReportWorkbookExporter.TransactionsAsync(reportsService.StreamTransactionsHistoryExportAsync(batchId, fromDate, toDate, token), token), MrxReportWorkbookExporter.ContentType, "lich-su-giao-dich-kho.xlsx");
 
     [HttpGet("variance-register/xlsx")]
-    [Authorize(Policy = AuthorizationPolicies.ReconciliationReadAccess)]
+    [Authorize(Policy = AuthorizationPolicies.ReconciliationRegisterReadAccess)]
     [Produces(MrxReportWorkbookExporter.ContentType)]
     public async Task<IActionResult> ExportVarianceRegisterXlsx([FromQuery] string? batchId, [FromQuery] DateOnly? weekStartDate, CancellationToken token)
     {
@@ -30,16 +30,16 @@ public sealed class ReconciliationReportWorkbooksController(
     }
 
     [HttpGet("completed-register/xlsx")]
-    [Authorize(Policy = AuthorizationPolicies.ReconciliationReadAccess)]
+    [Authorize(Policy = AuthorizationPolicies.ReconciliationRegisterReadAccess)]
     [Produces(MrxReportWorkbookExporter.ContentType)]
     public async Task<IActionResult> ExportCompletedRegisterXlsx(CancellationToken token, [FromQuery] MrxHistoricalScopeQuery? scope = null)
         => File(await MrxReportWorkbookExporter.CompletedAsync(reportsService.StreamCompletedRegisterExportAsync(scope ?? new(), token), token), MrxReportWorkbookExporter.ContentType, "so-lo-da-hoan-tat.xlsx");
 
     [HttpGet("audit-trail/xlsx")]
-    [Authorize(Policy = AuthorizationPolicies.ReconciliationReadAccess)]
+    [Authorize(Policy = AuthorizationPolicies.ReconciliationRegisterReadAccess)]
     [Produces(MrxReportWorkbookExporter.ContentType)]
-    public async Task<IActionResult> ExportAuditTrailXlsx([FromQuery] string? batchId, CancellationToken token)
-        => File(await MrxReportWorkbookExporter.AuditAsync(reportsService.StreamAuditTrailExportAsync(batchId, token), token), MrxReportWorkbookExporter.ContentType, "nhat-ky-doi-soat.xlsx");
+    public async Task<IActionResult> ExportAuditTrailXlsx([FromQuery] string? batchId, [FromQuery] string? search = null, CancellationToken token = default)
+        => File(await MrxReportWorkbookExporter.AuditAsync(reportsService.StreamAuditTrailExportAsync(batchId, search, token), token), MrxReportWorkbookExporter.ContentType, "nhat-ky-doi-soat.xlsx");
 
     [HttpGet("{id}/export/xlsx")]
     [Authorize(Policy = AuthorizationPolicies.ReconciliationDispositionAccess)]
@@ -48,6 +48,7 @@ public sealed class ReconciliationReportWorkbooksController(
     {
         var batch = await service.GetAsync(id, token);
         if (batch is null) return NotFound(ApiResponse.FailResult("Không tìm thấy báo cáo đối chiếu."));
-        return File(await MrxReportWorkbookExporter.BatchAsync(MrxReportWorkbookExporter.Enumerate(batch.Lines, token), token), MrxReportWorkbookExporter.ContentType, $"doi-soat-{batch.BatchId}.xlsx");
+        var lines = batch.DailyReview is { Lines.Count: > 0 } ? batch.DailyReview.Lines : batch.Lines;
+        return File(await MrxReportWorkbookExporter.BatchAsync(MrxReportWorkbookExporter.Enumerate(lines, token), token), MrxReportWorkbookExporter.ContentType, $"doi-soat-{batch.BatchId}.xlsx");
     }
 }

@@ -289,4 +289,41 @@ describe('MRX Dashboard — authoritative facts and scope', () => {
     expect(within(row).getByRole('cell', { name: 'Quản lý' })).toBeVisible();
     expect(within(row).getByRole('button', { name: 'Mở phiếu xuất ngày' })).toBeVisible();
   });
+
+  it('formats multi-part scope subtitles into a clean 2-line hierarchy', async () => {
+    vi.spyOn(mrxApi, 'getOperationalSummary').mockResolvedValue({
+      ...summary,
+      items: [
+        {
+          queueType: 'AWAITING_WAREHOUSE',
+          workObjectId: 'batch-1',
+          title: 'Lô chờ xuất kho',
+          subtitle: 'ANV · Lô ba552535 · 4 ngày chưa có phiếu · Sớm nhất 18/11/2026',
+          targetUrl: '/warehouse?view=mrx-daily&batchId=batch-1',
+          createdAt: '2026-10-19T00:00:00Z',
+          ownerRole: 'WAREHOUSE',
+          actionKind: 'OWN_ACTION',
+        },
+        {
+          queueType: 'COMPLETION_READY',
+          workObjectId: 'batch-2',
+          title: 'Lô sẵn sàng chốt',
+          subtitle: 'DAV · Tuần 23/11/2026',
+          targetUrl: '/reconciliation?batchId=batch-2',
+          createdAt: '2026-10-19T00:00:00Z',
+          ownerRole: 'MANAGER',
+          actionKind: 'OWN_ACTION',
+        },
+      ],
+    });
+    renderDashboard();
+    const queueSection = await screen.findByRole('region', { name: 'Công việc theo vai trò' });
+    const firstRow = within(queueSection).getByRole('row', { name: /Lô chờ xuất kho/ });
+    expect(firstRow).toHaveTextContent('ANV');
+    expect(firstRow).toHaveTextContent('ba552535');
+    expect(firstRow).toHaveTextContent('Còn 4 ngày chưa xuất · Từ 18/11/2026');
+    const secondRow = within(queueSection).getByRole('row', { name: /Lô sẵn sàng chốt/ });
+    expect(secondRow).toHaveTextContent('DAV');
+    expect(secondRow).toHaveTextContent('Tuần 23/11/2026');
+  });
 });

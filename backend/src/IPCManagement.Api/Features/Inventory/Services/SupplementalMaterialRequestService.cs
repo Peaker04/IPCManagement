@@ -25,7 +25,6 @@ public sealed class SupplementalMaterialRequestService : ISupplementalMaterialRe
     private const string MovementRefTable = "supplementalmaterialrequests";
     private const string OpenIssueLineUniqueIndex = "uxSupplementalMaterialRequestsOpenIssueLine";
     internal const string FulfillmentIssueAuditField = "FulfillmentIssueId";
-    private static readonly ConcurrentDictionary<string, SemaphoreSlim> InMemoryIssueLineLocks = new(StringComparer.Ordinal);
 
     private readonly IpcManagementContext _context;
     private readonly IUnitOfWork _unitOfWork;
@@ -139,15 +138,6 @@ public sealed class SupplementalMaterialRequestService : ISupplementalMaterialRe
             throw new ArgumentException("Số lượng yêu cầu bổ sung phải lớn hơn 0.");
         }
 
-        SemaphoreSlim? inMemoryLock = null;
-        if (IsInMemory(_context))
-        {
-            inMemoryLock = InMemoryIssueLineLocks.GetOrAdd(
-                Convert.ToHexString(issueLineId),
-                static _ => new SemaphoreSlim(1, 1));
-            await inMemoryLock.WaitAsync();
-        }
-
         try
         {
             var recorder = new LifecycleTransitionRecorder(_context);
@@ -225,10 +215,7 @@ public sealed class SupplementalMaterialRequestService : ISupplementalMaterialRe
         {
             // The generated unique column is the cross-process concurrency fence.
             // A concurrent winner is the idempotent result for this source line.
-            if (!IsInMemory(_context))
-            {
-                _context.ChangeTracker.Clear();
-            }
+            _context.ChangeTracker.Clear();
             var existing = await FindOpenByIssueLineAsync(issueLineId);
             if (existing is not null)
             {
@@ -236,10 +223,6 @@ public sealed class SupplementalMaterialRequestService : ISupplementalMaterialRe
             }
 
             throw;
-        }
-        finally
-        {
-            inMemoryLock?.Release();
         }
     }
 
@@ -452,15 +435,10 @@ public sealed class SupplementalMaterialRequestService : ISupplementalMaterialRe
 
     private async Task<SupplementalMaterialRequest?> FindOpenByIssueLineAsync(byte[] issueLineId)
     {
-        var candidates = IsInMemory(_context)
-            ? (await _context.Supplementalmaterialrequests.ToListAsync())
-                .Where(item => item.IssueLineId.SequenceEqual(issueLineId))
-                .OrderByDescending(item => item.RequestedAt)
-                .ToList()
-            : await _context.Supplementalmaterialrequests
-                .Where(item => item.IssueLineId == issueLineId)
-                .OrderByDescending(item => item.RequestedAt)
-                .ToListAsync();
+        var candidates = await _context.Supplementalmaterialrequests
+            .Where(item => item.IssueLineId == issueLineId)
+            .OrderByDescending(item => item.RequestedAt)
+            .ToListAsync();
         return candidates.FirstOrDefault(item =>
         {
             var status = NormalizeStatus(item.Status);

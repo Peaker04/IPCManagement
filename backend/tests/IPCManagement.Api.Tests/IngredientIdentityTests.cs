@@ -115,6 +115,5 @@ public class IngredientIdentityTests
     }
 
     private static IpcManagementContext NewContext()
-        => new(new DbContextOptionsBuilder<IpcManagementContext>()
-            .UseInMemoryDatabase($"ingredient-identity-{Guid.NewGuid():N}").Options);
+        => Infrastructure.SqliteRelationalTestDatabase.CreateSingleContext();
 }

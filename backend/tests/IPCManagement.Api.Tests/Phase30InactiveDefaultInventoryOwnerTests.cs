@@ -500,7 +500,7 @@ public sealed class Phase30InactiveDefaultInventoryOwnerTests
                         updatedBy BLOB NOT NULL,
                         reason TEXT NULL
                     );
-                    CREATE TABLE reconciliationbatches (
+                    CREATE TABLE IF NOT EXISTS reconciliationbatches (
                         batchId BLOB PRIMARY KEY,
                         status TEXT NOT NULL
                     );

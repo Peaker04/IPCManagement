@@ -134,5 +134,6 @@ test('@MRX-UiAcceptance divider pixels on operational and shared pages', async (
     fs.writeFileSync(path.join(process.env.MRX_E2E_ARTIFACT_DIRECTORY!, 'divider-pixels.json'),JSON.stringify(results));
     expect(samples.every(s => s.pulseBorders===0),route).toBe(true);
     expect(new Set(samples.map(s=>s.sidebar)).size,route).toBe(1);
+    expect(samples.every(s => s.lines.length <= 6), `${route}: excessive horizontal divider lines detected`).toBe(true);
   }
 });

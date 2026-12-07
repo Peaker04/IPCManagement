@@ -3,6 +3,12 @@ import fs from 'node:fs';
 import { test, expect } from '../fixtures/mrxTest';
 import { createTransferredBatch, scenarioScope } from '../fixtures/mrxWorkflow';
 
+function binaryId(value: string): string {
+  const [a, b, c, d, e] = value.split('-');
+  const reverse = (part: string) => part.match(/../g)!.reverse().join('');
+  return `${reverse(a)}${reverse(b)}${reverse(c)}${d}${e}`.toUpperCase();
+}
+
 // The budget must include rate-limited logins before the test body starts.
 test.describe.configure({ timeout: 360_000 });
 
@@ -80,10 +86,11 @@ test('@MRX-UiAcceptance responsive controls across four stations', async ({admin
     expect(cold.slice(firstHeader).every(frame => frame.header), `${station}: header disappeared during cold entry`).toBe(true);
     if (station === 'reconciliation') {
       const expectedWeek = scope.weekStartDate.split('-').reverse().join('/');
-      for (const frame of cold) {
-        const week = frame.text.match(/· (\d\d\/\d\d\/\d{4})/u)?.[1];
-        if (week) expect(week).toBe(expectedWeek);
-      }
+      const matchedWeeks = cold
+        .map(frame => frame.text.match(/· (\d\d\/\d\d\/\d{4})/u)?.[1])
+        .filter((week): week is string => Boolean(week));
+      expect(matchedWeeks.length).toBeGreaterThan(0);
+      expect(matchedWeeks.every(week => week === expectedWeek)).toBe(true);
     }
     for (const width of [1920,960,1024,1280,1366,1440,1920]) {
       await page.setViewportSize({width,height:900});
@@ -267,12 +274,20 @@ test('@MRX-UiAcceptance responsive controls across four stations', async ({admin
   await thukhoPage.getByRole('button',{name:'Điền đủ toàn bộ'}).click();
   await row.getByRole('textbox',{name:/Số lượng thực xuất/}).fill('1,5');
   await row.getByRole('textbox',{name:/Lý do chênh lệch/}).fill('Đối chiếu số lượng thực xuất');
+  const firstIngredient = dbVerifier.query<{ id: string }>(
+    `SELECT HEX(IngredientId) AS id FROM reconciliationbatchdailylines WHERE BatchId=UNHEX('${binaryId(batchId)}') AND ServiceDate='${scope.weekStartDate}' AND RequiredQuantity>0 ORDER BY DailyLineId LIMIT 1;`
+  );
+  expect(firstIngredient).toHaveLength(1);
+  const stockBeforeIssue = dbVerifier.captureStockSnapshot(firstIngredient[0].id);
   const [response]=await Promise.all([
     thukhoPage.waitForResponse(r=>r.url().endsWith('/api/inventory-issues') && r.request().method()==='POST'),
     thukhoPage.getByRole('button',{name:'Xác nhận xuất kho'}).click()
   ]);
   expect(response.ok()).toBe(true);
   expect(response.request().postDataJSON().lines.some((line:{issuedQty:number})=>line.issuedQty===1.5)).toBe(true);
+  const createdIssuePayload = (await response.json()).data as { issueId: string };
+  expect(dbVerifier.query(`SELECT HEX(issueId) AS id FROM inventoryissues WHERE issueId=UNHEX('${binaryId(createdIssuePayload.issueId)}') AND reconciliationBatchId=UNHEX('${binaryId(batchId)}');`)).toHaveLength(1);
+  expect(dbVerifier.captureStockSnapshot(firstIngredient[0].id)).toEqual(stockBeforeIssue);
   await managerPage.goto(`/reconciliation?batchId=${batchId}&view=transactions`);
   const table = managerPage.getByRole('table').filter({has:managerPage.getByTitle('Bấm để xem chi tiết phiếu xuất kho')}).first();
   await expect(table).toBeVisible();

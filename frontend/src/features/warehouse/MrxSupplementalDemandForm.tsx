@@ -12,6 +12,8 @@ import { Select } from '../../components/ui/select';
 import { InlineBanner } from '../../components/ui/inline-banner';
 import { Num } from '../../components/ui/num';
 import { DataGrid } from '../../components/workbench/DataGrid';
+import { useDeferredSkeleton } from '../../hooks/useDeferredSkeleton';
+import { formatUnitName } from '../../utils/formatters';
 
 interface Props {
   batchId: string;
@@ -54,6 +56,7 @@ function DemandForm({ batchId, serviceDate, materialLabels, onLockChange, storag
   const [options, setOptions] = useState<MrxSupplementalDishOptions | null>(null);
   const [error, setError] = useState<Error | null>(null);
   const [retry, setRetry] = useState(0);
+  const showOptionsLoading = useDeferredSkeleton(!options && !error);
   const [busy, setBusy] = useState(false);
   const [cancelling, setCancelling] = useState(draft.pending?.action === 'cancel');
   const [cancelReason, setCancelReason] = useState(draft.pending?.action === 'cancel' ? draft.pending.body.reason : '');
@@ -160,14 +163,14 @@ function DemandForm({ batchId, serviceDate, materialLabels, onLockChange, storag
         expectedVersion: draft.snapshot.version, expectedBatchVersion: draft.snapshot.batchVersion, reason: draft.reason.trim() } });
     }}>{options?.requiresApproval === false ? 'Ghi nhận suất phát sinh' : 'Gửi duyệt nhu cầu'}</Button> : <Button disabled={!canSave} onClick={save}>{busy ? 'Đang tính nhu cầu…' : 'Tính nhu cầu và lưu nháp'}</Button>;
 
-  return <div className="space-y-3 text-sm">
+  return <div className="flex-1 min-h-0 overflow-y-auto pr-1 space-y-3 text-sm">
     <p>{options?.requiresApproval === false
       ? 'Admin ghi nhận trực tiếp nhu cầu tăng suất. Lượng thực xuất được xác nhận riêng tại Kho.'
       : 'Quản lý/Admin xác nhận nhu cầu tăng suất. Kho xác nhận lượng thực xuất sau khi được duyệt.'}</p>
     {error && <InlineBanner variant={unknown ? 'warning' : 'error'} title={unknown ? 'Chưa xác nhận được kết quả' : undefined}
       actionLabel={!unknown ? cancelling ? 'Cập nhật trạng thái nhu cầu' : 'Tải lại danh sách món' : undefined}
       onAction={!unknown ? () => { if (cancelling) { void refreshStatus(); return; } setError(null); setOptions(null); setDraft(d => ({ ...d, previewCurrent: false })); setRetry(x => x + 1); } : undefined}>{error.message}</InlineBanner>}
-    {!options && !error && <p role="status">Đang tải món đóng băng…</p>}
+    {!options && !error && <p role="status" className={showOptionsLoading ? 'text-slate-600' : 'sr-only'}>Đang tải món đóng băng…</p>}
     {options?.blockedReason && <InlineBanner variant="warning">{options.blockedReason}</InlineBanner>}
     {options && <>
       {submitted && <InlineBanner variant={draft.snapshot?.status === 'REJECTED' ? 'error' : approved ? 'success' : 'info'}
@@ -220,7 +223,10 @@ function DemandForm({ batchId, serviceDate, materialLabels, onLockChange, storag
         <DataGrid data={draft.snapshot.materials} keyExtractor={x => x.demandMaterialId} columns={[
           { id: 'ingredient', header: 'Nguyên liệu', cell: x => materialLabels.find(l => l.dailyLineId === x.dailyLineId)?.ingredientName ?? x.ingredientId },
           { id: 'quantity', header: 'Cần thêm', align: 'right', cell: x => <Num value={x.requiredQuantity} format="plain" decimals={6} /> },
-          { id: 'unit', header: 'ĐVT', cell: x => materialLabels.find(l => l.dailyLineId === x.dailyLineId)?.canonicalUnitName ?? 'Chưa rõ đơn vị' },
+          { id: 'unit', header: 'ĐVT', cell: x => {
+            const unit = materialLabels.find(l => l.dailyLineId === x.dailyLineId)?.canonicalUnitName;
+            return unit ? formatUnitName(unit) : 'Chưa rõ đơn vị';
+          } },
         ]} />
       </>}
       {submitted && <Button variant="outline" size="sm" disabled={busy || unknown || !options.canCreate} onClick={() => {

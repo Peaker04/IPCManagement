@@ -25,10 +25,9 @@ public sealed class ReconciliationSourceHistoryService(IpcManagementContext cont
         }
         var scopes = batches.Select(item => new { item.CustomerId, item.WeekStartDate });
         var amendments = context.Menuamendments.AsNoTracking()
-            .Where(item => item.BaseMenuVersionId != null &&
-                scopes.Any(scope => scope.CustomerId == item.CustomerId && scope.WeekStartDate == item.WeekStartDate) &&
-                (context.Reconciliationsourcerevisions.Any(revision => revision.MenuAmendmentId == item.MenuAmendmentId) ||
-                 item.ImpactSnapshotJson.Contains("\"MaterialImpact\":[{")));
+            .Where(item => item.OriginMode == SystemOperation.Services.SystemOperationEligibility.MaterialReconciliation &&
+                item.BaseMenuVersionId != null &&
+                scopes.Any(scope => scope.CustomerId == item.CustomerId && scope.WeekStartDate == item.WeekStartDate));
         var standalone = from revision in context.Reconciliationsourcerevisions.AsNoTracking()
             join batch in batches on revision.BatchId equals batch.BatchId
             where revision.MenuAmendmentId == null
@@ -113,7 +112,9 @@ public sealed class ReconciliationSourceHistoryService(IpcManagementContext cont
             var amendment = await context.Menuamendments.AsNoTracking().Include(item => item.Customer)
                 .Include(item => item.CreatedByNavigation).Include(item => item.ReviewedByNavigation)
                 .Include(item => item.ExecutedByNavigation).FirstOrDefaultAsync(item => item.MenuAmendmentId == id, token);
-            if (amendment == null || amendment.BaseMenuVersionId == null) return null;
+            if (amendment == null
+                || !string.Equals(amendment.OriginMode, SystemOperation.Services.SystemOperationEligibility.MaterialReconciliation, StringComparison.Ordinal)
+                || amendment.BaseMenuVersionId == null) return null;
             var mrxScope = await (from scopedBatch in context.Reconciliationbatches.AsNoTracking()
                 join version in context.Menuversions.AsNoTracking() on scopedBatch.MenuVersionId equals version.MenuVersionId
                 where version.CustomerId == amendment.CustomerId && version.WeekStartDate == amendment.WeekStartDate
@@ -121,7 +122,6 @@ public sealed class ReconciliationSourceHistoryService(IpcManagementContext cont
             if (!mrxScope) return null;
             var revisions = await context.Reconciliationsourcerevisions.AsNoTracking()
                 .Where(item => item.MenuAmendmentId == id).OrderBy(item => item.AppliedAt).ToListAsync(token);
-            if (revisions.Count == 0 && !amendment.ImpactSnapshotJson.Contains("\"MaterialImpact\":[{", StringComparison.Ordinal)) return null;
             var amendmentMaterials = revisions.Count == 0
                 ? Page(ParseProposed(amendment.ImpactSnapshotJson), pageNumber, pageSize)
                 : await AppliedMaterialsPageAsync(revisions.Select(item => item.SourceRevisionId).ToList(), pageNumber, pageSize, token);
@@ -198,6 +198,7 @@ public sealed class ReconciliationSourceHistoryService(IpcManagementContext cont
         {
             "PENDING_REVIEW" => "PENDING",
             "REJECTED" => "REJECTED",
+            "CORRECTION_REQUIRED" => "CORRECTION_REQUIRED",
             _ when item.ReviewedAt != null => "APPROVED",
             _ => "NOT_REQUIRED"
         };

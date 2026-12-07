@@ -28,7 +28,7 @@ public sealed class MrxEditScopeQuery(IpcManagementContext context)
         var batch = batches.SingleOrDefault();
         var version = batch is null
             ? await context.Menuversions.AsNoTracking()
-                .Where(item => item.CustomerId == customerKey && item.WeekStartDate == weekStartDate)
+                .Where(item => item.CustomerId == customerKey && item.WeekStartDate == weekStartDate && item.Status != "ROLLED_BACK")
                 .OrderByDescending(item => item.VersionNo)
                 .FirstOrDefaultAsync(cancellationToken)
             : await context.Menuversions.AsNoTracking()

@@ -28,7 +28,7 @@ export function MrxCookingWorkbench() {
   const [searchParams, setSearchParams] = useSearchParams();
   const sessionScope = workspaceSessionStore.getScope();
   const urlBatchId = searchParams.get('batchId') || '';
-  const cachedBatches = getCachedArray<MrxBatchSummary>('mrx_daily_batches');
+  const cachedBatches = getCachedArray<MrxBatchSummary>('mrx_cooking_batches');
   const snapshot = serverStateCache.get<{ batchId?: string; selectedShift?: 'ALL' | 'MORNING' | 'AFTERNOON' }>('snapshot:mrx_cooking')?.data;
   const [batches, setBatches] = useState<MrxBatchSummary[]>(() => cachedBatches ?? []);
   const [batchListError, setBatchListError] = useState<Error | null>(null);
@@ -105,7 +105,7 @@ export function MrxCookingWorkbench() {
         setCatalogInfo(page);
         setCatalogLoading(false);
         setBatchListError(null);
-        if (catalogPage === 1) serverStateCache.set('mrx_daily_batches', items);
+        if (catalogPage === 1) serverStateCache.set('mrx_cooking_batches', items);
         if (!urlBatchId && items.length > 0) {
           const existing = batchId && items.find((b) => b.batchId === batchId);
           if (existing) {
@@ -230,7 +230,6 @@ export function MrxCookingWorkbench() {
   }
   const isScopePending = !stateProps.error && Boolean(!data || data.batchId !== batchId);
   const hasData = Boolean(data && data.rows.length > 0);
-  const hasCurrentData = hasData && !isScopePending;
   const isFilteredEmpty = hasData && visibleDishGroups.length === 0;
 
   const displayedError = isLegacyLineageMissing ? null : stateProps.error;
@@ -282,8 +281,10 @@ export function MrxCookingWorkbench() {
         disabled={!hasData || isLegacyLineageMissing || Boolean(displayedError)}
         matched={visibleDishGroups.length} total={filteredDishGroups.length}
         scope="Trong ca, giữ đủ nguyên liệu mỗi món.">
-        <span className="text-xs text-slate-600">Số món: <strong className="inline-block min-w-[3ch] text-right font-mono tabular-nums text-slate-900">{hasCurrentData ? `${visibleDishGroups.length}/${filteredDishGroups.length}` : '—'}</strong></span>
-        <span className="text-xs text-slate-600">Tổng suất trong ca: <strong className="inline-block min-w-[3ch] text-right font-mono tabular-nums text-slate-900">{!hasCurrentData ? '—' : totalFilteredServings === null ? 'Chưa xác định' : `${totalFilteredServings} suất`}</strong></span>
+        <span className="text-xs text-slate-600">Số món: <strong className="inline-block min-w-[3ch] text-right font-mono tabular-nums text-slate-900">{hasData && !displayedError && !isLegacyLineageMissing ? `${visibleDishGroups.length}/${filteredDishGroups.length}` : '—'}</strong></span>
+        <span className="text-xs text-slate-600">Tổng suất trong ca: <strong
+          title={hasData && !displayedError && !isLegacyLineageMissing && totalFilteredServings === null ? 'Các món trong cùng ca/loại thực đơn đang có số suất khác nhau; xem số suất cụ thể trên từng món bên dưới.' : undefined}
+          className="inline-block min-w-[3ch] text-right font-mono tabular-nums text-slate-900">{!hasData || displayedError || isLegacyLineageMissing ? '—' : totalFilteredServings === null ? 'Chưa xác định' : `${totalFilteredServings} suất`}</strong></span>
       </LocalFindBar>
 
       <WorkspaceFrame.Body>
@@ -309,12 +310,7 @@ export function MrxCookingWorkbench() {
           emptyDescription={isLegacyLineageMissing ? 'Dữ liệu đóng băng thiếu hoặc chưa khớp; chưa thể xem, in hay tải phiếu nấu.' : 'Cần lịch món, số suất và BOM đã đóng băng.'}
           actionLabel={isLegacyLineageMissing && nextAvailableBatch ? `Chuyển lô ${nextAvailableBatch.customerCode ?? 'khác'} · ${toVietnameseDate(nextAvailableBatch.weekStartDate)}` : isLegacyLineageMissing ? 'Về Bàn điều hành' : (!batchId || batches.length === 0 ? 'Về Bàn điều hành' : undefined)}
           onAction={isLegacyLineageMissing && nextAvailableBatch ? () => {
-            setBatchId(nextAvailableBatch.batchId);
-            setSearchParams((curr) => {
-              const next = new URLSearchParams(curr);
-              next.set('batchId', nextAvailableBatch.batchId);
-              return next;
-            }, { replace: true });
+            selectBatch(nextAvailableBatch.batchId, nextAvailableBatch);
           } : (isLegacyLineageMissing || !batchId || batches.length === 0 ? () => navigate('/') : undefined)}
         >
           <MrxCookingDishListBranch

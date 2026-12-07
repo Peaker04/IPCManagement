@@ -21,16 +21,16 @@ WHERE i.ReconciliationBatchId = @batch_id
 ORDER BY r.CreatedAt DESC, r.ReturnCode, rl.ReturnLineId
 LIMIT 25;
 
--- PLAN: provision_lookup
-SET @issue_id = (SELECT IssueId FROM inventoryissues WHERE ReconciliationBatchId IS NOT NULL ORDER BY CreatedAt DESC LIMIT 1);
+-- PLAN: daily_line_batch_date
+SET @batch_id = (SELECT BatchId FROM reconciliationbatches ORDER BY CreatedAt DESC LIMIT 1);
+SET @service_date = (SELECT ServiceDate FROM reconciliationbatchdailylines WHERE BatchId = @batch_id ORDER BY ServiceDate DESC LIMIT 1);
 EXPLAIN FORMAT=JSON
-SELECT MovementId, IngredientId, UnitId, QuantityIn
-FROM stockmovements
-WHERE MovementType = 'ADJUSTMENT'
-  AND RefTable = 'inventoryissues'
-  AND RefId = @issue_id
-  AND Reason = 'Bảo đảm đủ tồn kho cho chế độ đối chiếu nguyên liệu'
-  AND Note LIKE 'Tự động bổ sung phần thiếu cho lô %';
+SELECT dl.DailyLineId, dl.IngredientId, dl.RequiredQuantity, dd.DispositionId, dd.Version
+FROM reconciliationbatchdailylines dl
+LEFT JOIN reconciliationdailydispositions dd ON dd.DailyLineId = dl.DailyLineId AND dd.InvalidatedAt IS NULL
+WHERE dl.BatchId = @batch_id
+  AND dl.ServiceDate = @service_date
+ORDER BY dl.IngredientId, dl.CanonicalUnitId;
 
 -- PLAN: active_contributor
 SET @batch_id = (SELECT BatchId FROM reconciliationbatches ORDER BY CreatedAt DESC LIMIT 1);

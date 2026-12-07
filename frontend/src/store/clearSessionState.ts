@@ -6,6 +6,15 @@ import { clearAllOfflineQueue } from './offlineMutationQueue';
 import { idempotencyManager } from '../utils/idempotencyKey';
 import { queryClient } from '../lib/scopedQuery';
 
+export function clearModeTransitionState(): void {
+  clearAllWorkspaceState();
+  workspaceSessionStore.clearScope();
+  clearAllServerCache();
+  clearAllOfflineQueue();
+  idempotencyManager.clearAll();
+  queryClient.clearAll();
+}
+
 export function clearSessionState(reason: 'expired' | 'logout' = 'logout'): void {
   const hadSession = Boolean(localStorage.getItem('ipc_v3_token') || localStorage.getItem('ipc_v3_user'));
   let preserveMrxUserId: string | undefined;

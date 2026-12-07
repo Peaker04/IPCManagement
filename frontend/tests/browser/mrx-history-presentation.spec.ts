@@ -107,7 +107,7 @@ test('keeps the BOM action inside its cell without an overflow ellipsis at deskt
   const coverage: BomCoverageReport = {
     generatedAt: '2026-10-28T12:00:00Z', totalDishes: 1, completeDishes: 1, missingBomDishes: 0, totalBomLines: 3,
     dishes: [{ dishId: 'd-1', dishCode: 'MON-01', dishName: 'Cơm sườn nướng', dishType: 'Món mặn',
-      dishGroup: 'Heo', bomLineCount: 3, hasBom: true, status: 'COMPLETE', statusLabel: 'Đã có BOM' }],
+      dishGroup: 'Heo', bomLineCount: 3, hasBom: true, status: 'complete', statusLabel: 'Đủ BOM' }],
   };
   await page.route('**/*', async (route) => {
     const path = new URL(route.request().url()).pathname;

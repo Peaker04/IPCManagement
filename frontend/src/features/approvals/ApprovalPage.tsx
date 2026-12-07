@@ -23,6 +23,7 @@ import { formatVietnameseDate, formatVietnameseDateTime } from '../../utils/date
 import { ApiError } from '../../api/client';
 import { getMrxShiftLabel } from '../../constants/mrxConstants';
 import { getDraftStorageKey } from '../../hooks/useClientDraftPersistence';
+import { useDeferredSkeleton } from '../../hooks/useDeferredSkeleton';
 import type { OperationalApprovalCommandContext } from '../../api/approvalsApi';
 
 interface PendingDecision {
@@ -172,6 +173,9 @@ function ApprovalWorkbench({ scope, mode }: { scope: string; mode: string }) {
   const detailCurrent = Boolean(selection && detail && detail.item.targetId === selection.id
     && detail.item.targetType === selection.type && (mode !== 'MATERIAL_RECONCILIATION' || detail.mode === mode)
     && !detailLoading && !detailError);
+  const showQueueLoadingText = useDeferredSkeleton(!data && !error);
+  const showDetailTransitionText = useDeferredSkeleton(Boolean(detail && !detailCurrent));
+  const showHistoryLoadingText = useDeferredSkeleton(Boolean(selection && (historyLoading || !detailCurrent)));
   const submit = async () => {
     if ((!pendingCommand.current && (!detail || !detailCurrent)) || !decision || sendingRef.current) return;
     if (!reason.trim()) { setMutationError(new Error('Vui lòng nhập căn cứ quyết định.')); return; }
@@ -254,7 +258,7 @@ function ApprovalWorkbench({ scope, mode }: { scope: string; mode: string }) {
       setSelection(null);
       void recovery.refetch();
     }}>{hasPartialMrxQueue ? 'Tải lại hàng đợi' : 'Làm mới'}</Button>} />
-    <TelemetrySubbar responsive className={selection ? 'hidden lg:flex' : undefined} leftControls={isMrx ? undefined : queueScope} telemetryPills={<span>{data ? `${data.items.length} hồ sơ trên trang` : error ? 'Chưa tải được hàng đợi' : 'Đang tải hàng đợi'}</span>}
+    <TelemetrySubbar responsive className={selection ? 'hidden lg:flex' : undefined} leftControls={isMrx ? undefined : queueScope} telemetryPills={<span>{data ? `${data.items.length} hồ sơ trên trang` : error ? 'Chưa tải được hàng đợi' : <span className={showQueueLoadingText ? undefined : 'sr-only'}>Đang tải hàng đợi</span>}</span>}
       rightActions={<nav aria-label="Phân trang hàng đợi phê duyệt" className="flex items-center gap-2">
         <Button variant="outline" size="sm" aria-disabled={!canPageBack || undefined} tabIndex={cursorStack.length ? undefined : -1} onClick={() => {
         if (!canPageBack) return;
@@ -275,9 +279,9 @@ function ApprovalWorkbench({ scope, mode }: { scope: string; mode: string }) {
     </InlineBanner>}
     {!isMrx && unavailableSources.map(source => <InlineBanner key={source.targetType} variant="warning"
       actionLabel="Tải lại hàng đợi" onAction={retryPartialQueue}>{source.message}</InlineBanner>)}
-    <StateBoundary isLoading={isLoading} isFetching={isFetching} isPreviousData={isFetching && Boolean(data)} lockContent={Boolean(error)}
+    <StateBoundary isLoading={isLoading} isFetching={isFetching} isPreviousData={recovery.isPreviousData || (isFetching && Boolean(data))} lockContent={Boolean(error)}
       hasExistingData={Boolean(data)} recoverableNoticePlacement="bottom" error={error} onRetry={recovery.handleRetry}
-      isForbidden={error instanceof ApiError && error.status === 403} isEmpty={Boolean(data && !data.items.length)}
+      isForbidden={error instanceof ApiError && error.status === 403} isEmpty={Boolean(data && !data.items.length && !isFetching && !recovery.isPreviousData)}
       emptyTitle={data?.unavailableSources?.length ? 'Chưa đọc đủ hàng đợi' : recovery.filters.state === 'PROCESSED' ? 'Chưa có quyết định trong phạm vi này' : 'Không có hồ sơ chờ xử lý'}
       emptyDescription={isMrx ? null : 'Hồ sơ trong phạm vi đã chọn sẽ hiển thị tại đây.'}
       emptyScenario={hasFilters ? 'filter-empty' : 'true-empty'}
@@ -289,7 +293,13 @@ function ApprovalWorkbench({ scope, mode }: { scope: string; mode: string }) {
           selectedKey={selected?.inboxItemId} onRowClick={isFetching ? undefined : review} minWidth="min-w-[510px]" />}
         detail={selection ? <StateBoundary isLoading={detailLoading && !detail} error={detailError} onRetry={() => { setDetailError(null); setDetailLoading(true); setDetailRevision(value => value + 1); }} contextDomain="approvals">
           {detail && <div className="flex-1 min-h-0 flex flex-col bg-white" aria-busy={!detailCurrent}>
-            <div className="px-4 py-3 border-b border-slate-200"><h2 className="font-semibold text-base">{detail.item.title}</h2>{!detailCurrent && <p role="status" className="text-sm text-slate-600">Đang tải hồ sơ đã chọn. Bên dưới là hồ sơ trước.</p>}<IdentifierText value={detail.item.targetCode} /></div>
+            <div className="px-4 py-3 border-b border-slate-200 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="font-semibold text-base text-slate-900">{detail.item.title}</h2>
+                <IdentifierText value={detail.item.targetCode} />
+              </div>
+              {!detailCurrent && <p role="status" className={showDetailTransitionText ? 'text-xs text-slate-600' : 'sr-only'}>Đang tải hồ sơ đã chọn. Bên dưới là hồ sơ trước.</p>}
+            </div>
             <div className="flex-1 min-h-0 overflow-auto p-4 space-y-5 text-sm">
               <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div><dt className="text-xs text-slate-500">Nguồn / Khách hàng</dt><dd>{detail.item.source}</dd></div>
@@ -367,7 +377,7 @@ function ApprovalWorkbench({ scope, mode }: { scope: string; mode: string }) {
                   { id: 'delta', header: 'Chênh lệch', align: 'right', cell: row => <Num value={row.newQuantity - row.previousQuantity} format="plain" decimals={6} /> }]} /></section>}
               {detail.blockedReasons.map(message => <InlineBanner key={message} variant="warning">{message}</InlineBanner>)}
               <section><h3 className="font-semibold mb-2">Lịch sử xử lý</h3>
-                {historyLoading || !detailCurrent ? <p role="status">Đang tải lịch sử...</p> : historyError ? <InlineBanner variant="error" actionLabel="Tải lại lịch sử" onAction={() => { setHistoryError(null); setHistoryLoading(true); setHistoryRevision(value => value + 1); }}>{historyError.message}</InlineBanner> :
+                {historyLoading || !detailCurrent ? <p role="status" className={showHistoryLoadingText ? 'text-slate-600' : 'sr-only'}>Đang tải lịch sử...</p> : historyError ? <InlineBanner variant="error" actionLabel="Tải lại lịch sử" onAction={() => { setHistoryError(null); setHistoryLoading(true); setHistoryRevision(value => value + 1); }}>{historyError.message}</InlineBanner> :
                   history.length ? <ol className="space-y-3">{history.map(event => <li key={event.historyId} className="border-b border-slate-200 pb-2">
                     <div className="flex flex-wrap justify-between gap-2"><strong>{event.actionByName}</strong><span>{formatVietnameseDateTime(event.actionAt)}</span></div>
                     <p>{statusLabel(['STEP_APPROVED', 'ADMIN_DIRECT'].includes(event.decision) ? event.decision : event.newStatus || event.decision, detail.item.targetType)}</p>{event.reason && <p className="text-slate-600 break-words">{event.reason}</p>}

@@ -119,7 +119,7 @@ export function InlineBanner({
       aria-live={isAlert ? 'assertive' : 'polite'}
       className={twMerge(
         clsx(
-          'flex items-center justify-between gap-3 px-3.5 py-2.5 rounded border text-xs leading-relaxed ui-control-motion shadow-2xs',
+          'flex items-start justify-between gap-3 px-3.5 py-2.5 rounded border text-xs leading-relaxed ui-control-motion shadow-2xs',
           config.bg,
           config.border,
           config.text,
@@ -128,8 +128,8 @@ export function InlineBanner({
       )}
       {...props}
     >
-      <div className="flex items-center gap-2.5 min-w-0 flex-1">
-        {config.icon}
+      <div className="flex items-start gap-2.5 min-w-0 flex-1">
+        <span className="mt-0.5 shrink-0">{config.icon}</span>
         <div className="min-w-0 flex-1">
           <p className="font-semibold text-xs leading-snug">
             {title || config.defaultTitle}
@@ -142,7 +142,7 @@ export function InlineBanner({
         </div>
       </div>
 
-      <div className="flex items-center gap-2 shrink-0 ml-2">
+      <div className="flex items-center gap-2 shrink-0 ml-2 self-start">
         {action ?? (actionLabel && onAction && (
           <Button
             variant="outline"

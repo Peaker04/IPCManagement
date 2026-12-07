@@ -7,6 +7,7 @@ using IPCManagement.Api.Features.Reconciliation.Services;
 using IPCManagement.Api.Features.Reconciliation.Contracts;
 using IPCManagement.Api.Exceptions;
 using IPCManagement.Api.Features.SystemOperation.Services;
+using IPCManagement.Api.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -180,46 +181,45 @@ public sealed class ReconciliationDailyPersistenceModelTests
     [Fact]
     public async Task Tuesday_issue_lineage_does_not_consume_or_change_monday_status()
     {
-        var options = new DbContextOptionsBuilder<IpcManagementContext>()
-            .UseInMemoryDatabase($"mrx-daily-{Guid.NewGuid()}")
-            .Options;
-        await using var context = new IpcManagementContext(options);
+        await using var context = SqliteRelationalTestDatabase.CreateSingleContext();
         var batchId = GuidHelper.NewId();
         var batchLineId = GuidHelper.NewId();
-        var ingredientId = GuidHelper.NewId();
-        var unitId = GuidHelper.NewId();
+        var actor = context.EnsureUser();
+        var ingredient = context.EnsureIngredient();
+        var menuVersion = context.EnsureMenuVersion(createdBy: actor.UserId);
+        var importBatch = context.EnsureQuantityImportBatch(menuVersionId: menuVersion.MenuVersionId, importedBy: actor.UserId);
         var mondayId = GuidHelper.NewId();
         var tuesdayId = GuidHelper.NewId();
         var batch = new ReconciliationBatch
         {
-            BatchId = batchId, MenuVersionId = GuidHelper.NewId(), QuantityImportBatchId = GuidHelper.NewId(),
-            Status = "IN_PROGRESS", Version = 1, CreatedBy = GuidHelper.NewId(), CreatedAt = DateTime.UtcNow
+            BatchId = batchId, MenuVersionId = menuVersion.MenuVersionId, QuantityImportBatchId = importBatch.ImportBatchId,
+            Status = "IN_PROGRESS", Version = 1, CreatedBy = actor.UserId, CreatedAt = DateTime.UtcNow
         };
         var weekly = new ReconciliationBatchLine
         {
-            BatchLineId = batchLineId, BatchId = batchId, IngredientId = ingredientId, CanonicalUnitId = unitId,
+            BatchLineId = batchLineId, BatchId = batchId, IngredientId = ingredient.IngredientId, CanonicalUnitId = ingredient.UnitId,
             RequiredQuantity = 10m, FrozenTolerance = 0.000001m, ToleranceSourceKind = "SYSTEM_DEFAULT",
             ToleranceSourceVersion = "1", Version = 1, Batch = batch
         };
         var monday = new ReconciliationBatchDailyLine
         {
-            DailyLineId = mondayId, BatchLineId = batchLineId, BatchId = batchId, IngredientId = ingredientId,
-            CanonicalUnitId = unitId, ServiceDate = new DateOnly(2026, 9, 14), RequiredQuantity = 4m, Version = 1, BatchLine = weekly
+            DailyLineId = mondayId, BatchLineId = batchLineId, BatchId = batchId, IngredientId = ingredient.IngredientId,
+            CanonicalUnitId = ingredient.UnitId, ServiceDate = new DateOnly(2026, 9, 14), RequiredQuantity = 4m, Version = 1, BatchLine = weekly
         };
         var tuesday = new ReconciliationBatchDailyLine
         {
-            DailyLineId = tuesdayId, BatchLineId = batchLineId, BatchId = batchId, IngredientId = ingredientId,
-            CanonicalUnitId = unitId, ServiceDate = new DateOnly(2026, 9, 15), RequiredQuantity = 6m, Version = 1, BatchLine = weekly
+            DailyLineId = tuesdayId, BatchLineId = batchLineId, BatchId = batchId, IngredientId = ingredient.IngredientId,
+            CanonicalUnitId = ingredient.UnitId, ServiceDate = new DateOnly(2026, 9, 15), RequiredQuantity = 6m, Version = 1, BatchLine = weekly
         };
         var issue = new InventoryIssue
         {
             IssueId = GuidHelper.NewId(), IssueCode = "MRX-TUE", IssueDate = tuesday.ServiceDate,
-            WarehouseId = GuidHelper.NewId(), ReconciliationBatchId = batchId, IssuedBy = GuidHelper.NewId(), CreatedAt = DateTime.UtcNow
+            WarehouseId = ingredient.WarehouseId, ReconciliationBatchId = batchId, IssuedBy = actor.UserId, CreatedAt = DateTime.UtcNow
         };
         var issueLine = new InventoryIssueLine
         {
-            IssueLineId = GuidHelper.NewId(), IssueId = issue.IssueId, Issue = issue, IngredientId = ingredientId,
-            UnitId = unitId, ReconciliationBatchLineId = batchLineId, ReconciliationBatchDailyLineId = tuesdayId,
+            IssueLineId = GuidHelper.NewId(), IssueId = issue.IssueId, Issue = issue, IngredientId = ingredient.IngredientId,
+            UnitId = ingredient.UnitId, ReconciliationBatchLineId = batchLineId, ReconciliationBatchDailyLineId = tuesdayId,
             ReconciliationServiceDate = tuesday.ServiceDate, RequestedQty = 6m, IssuedQty = 6m, ReconciliationBatchDailyLine = tuesday
         };
         batch.Lines.Add(weekly);
@@ -247,32 +247,29 @@ public sealed class ReconciliationDailyPersistenceModelTests
     [Fact]
     public async Task Daily_warehouse_projection_keeps_day_statuses_separate_and_weekly_status_filter_independent()
     {
-        var options = new DbContextOptionsBuilder<IpcManagementContext>()
-            .UseInMemoryDatabase($"mrx-daily-projection-{Guid.NewGuid()}")
-            .Options;
-        await using var context = new DailyProjectionTestContext(options);
+        await using var context = SqliteRelationalTestDatabase.CreateSingleContext();
         var monday = new DateOnly(2026, 9, 14);
-        var actor = GuidHelper.NewId();
+        var actor = context.EnsureUser().UserId;
         var batchId = GuidHelper.NewId();
         var weeklyLineId = GuidHelper.NewId();
         var mondayLineId = GuidHelper.NewId();
         var tuesdayLineId = GuidHelper.NewId();
         var ingredientId = GuidHelper.NewId();
         var unitId = GuidHelper.NewId();
-        var menuVersion = new MenuVersion
-        {
-            MenuVersionId = GuidHelper.NewId(), CustomerId = GuidHelper.NewId(), WeekStartDate = monday,
-            VersionNo = 1, Status = "PUBLISHED", CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow
-        };
-        var unit = new Unit { UnitId = unitId, UnitCode = "KG", UnitName = "kg", BaseUnitCode = "KG", ConvertRateToBase = 1 };
+        var customer = context.EnsureCustomer();
+        var warehouse = context.EnsureWarehouse();
+        var menuVersion = context.EnsureMenuVersion(customerId: customer.CustomerId, createdBy: actor, weekStartDate: monday);
+        var importBatch = context.EnsureQuantityImportBatch(menuVersionId: menuVersion.MenuVersionId, importedBy: actor);
+        var unit = context.EnsureUnit(unitId, "KG", "kg");
         var ingredient = new Ingredient
         {
             IngredientId = ingredientId, IngredientCode = "RICE", IngredientName = "Gạo", UnitId = unitId,
-            WarehouseId = GuidHelper.NewId(), Unit = unit, IsActive = true
+            WarehouseId = warehouse.WarehouseId, Unit = unit, IsActive = true
         };
+        context.Ingredients.Add(ingredient);
         var batch = new ReconciliationBatch
         {
-            BatchId = batchId, MenuVersionId = menuVersion.MenuVersionId, QuantityImportBatchId = GuidHelper.NewId(),
+            BatchId = batchId, MenuVersionId = menuVersion.MenuVersionId, QuantityImportBatchId = importBatch.ImportBatchId,
             Status = "IN_PROGRESS", Version = 4, CreatedBy = actor, CreatedAt = DateTime.UtcNow
         };
         var weekly = new ReconciliationBatchLine
@@ -295,7 +292,7 @@ public sealed class ReconciliationDailyPersistenceModelTests
         var issueLineId = GuidHelper.NewId();
         var issue = new InventoryIssue
         {
-            IssueId = GuidHelper.NewId(), IssueCode = "ISS-TUE", IssueDate = monday.AddDays(1), WarehouseId = GuidHelper.NewId(),
+            IssueId = GuidHelper.NewId(), IssueCode = "ISS-TUE", IssueDate = monday.AddDays(1), WarehouseId = warehouse.WarehouseId,
             ReconciliationBatchId = batchId, IssuedBy = actor, CreatedAt = DateTime.UtcNow,
             Inventoryissuelines =
             [
@@ -307,7 +304,7 @@ public sealed class ReconciliationDailyPersistenceModelTests
                 }
             ]
         };
-        context.AddRange(menuVersion, unit, ingredient, batch, issue);
+        context.AddRange(batch, issue);
         await context.SaveChangesAsync();
         Assert.Equal(2, await context.Reconciliationbatchdailylines.CountAsync());
         var persistedWeeklyId = Convert.ToHexString((await context.Reconciliationbatchlines.SingleAsync()).BatchLineId);
@@ -408,16 +405,6 @@ public sealed class ReconciliationDailyPersistenceModelTests
             column.Table == "inventoryissuelines" && column.Name == "reconciliationServiceDate" && column.IsNullable);
         Assert.DoesNotContain(operations, operation =>
             operation is InsertDataOperation or UpdateDataOperation or DeleteDataOperation or DropTableOperation);
-    }
-
-    private sealed class DailyProjectionTestContext(DbContextOptions<IpcManagementContext> options) : IpcManagementContext(options)
-    {
-        protected override void OnModelCreating(ModelBuilder modelBuilder)
-        {
-            base.OnModelCreating(modelBuilder);
-            modelBuilder.Entity<ReconciliationBatchLine>().Property(line => line.BatchLineId).ValueGeneratedNever();
-            modelBuilder.Entity<ReconciliationBatchDailyLine>().Property(line => line.DailyLineId).ValueGeneratedNever();
-        }
     }
 
     private sealed class InspectableContributorHistoryMigration : RetainMrxDecisionAndContributorHistory

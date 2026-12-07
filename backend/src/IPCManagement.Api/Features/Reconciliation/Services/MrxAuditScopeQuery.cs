@@ -1,5 +1,7 @@
 using IPCManagement.Api.Data;
+using IPCManagement.Api.Helpers;
 using IPCManagement.Api.Models.Entities;
+using IPCManagement.Api.Shared.Contracts;
 using Microsoft.EntityFrameworkCore;
 
 namespace IPCManagement.Api.Features.Reconciliation.Services;
@@ -36,14 +38,16 @@ internal sealed class MrxAuditScopeQuery(IpcManagementContext context)
         byte[]? batchId,
         CancellationToken token = default)
     {
-        if (batchId is null || string.Equals(context.Database.ProviderName, "Microsoft.EntityFrameworkCore.InMemory", StringComparison.Ordinal))
+        if (batchId is null)
         {
-            return Apply(audits, batchId);
+            return Apply(audits, null);
         }
 
-        var batchInfo = await context.Reconciliationbatches.AsNoTracking()
-            .Where(b => b.BatchId == batchId)
-            .Select(b => new { b.BatchId, b.MenuVersionId, b.QuantityImportBatchId })
+        var batchInfo = await (
+                from b in context.Reconciliationbatches.AsNoTracking()
+                join mv in context.Menuversions.AsNoTracking() on b.MenuVersionId equals mv.MenuVersionId
+                where b.BatchId == batchId
+                select new { b.BatchId, b.MenuVersionId, b.QuantityImportBatchId, mv.CustomerId, mv.WeekStartDate })
             .SingleOrDefaultAsync(token);
 
         if (batchInfo is null)
@@ -164,11 +168,19 @@ internal sealed class MrxAuditScopeQuery(IpcManagementContext context)
 
         var supplementalIds = await context.Reconciliationsupplementaldemands.AsNoTracking()
             .Where(demand => demand.BatchId == batchId).Select(demand => demand.DemandId).ToListAsync(token);
+        var scopedAmendmentIds = await context.Menuamendments.AsNoTracking()
+            .Where(a => a.OriginMode == SystemOperation.Services.SystemOperationEligibility.MaterialReconciliation
+                && a.CustomerId == batchInfo.CustomerId
+                && a.WeekStartDate == batchInfo.WeekStartDate)
+            .Select(a => a.MenuAmendmentId)
+            .ToListAsync(token);
+        allEntityIds.AddRange(scopedAmendmentIds);
         var distinctEntityIds = allEntityIds.DistinctBy(Convert.ToHexString).ToList();
         return audits.Where(audit => audit.EntityId != null
             && (audit.EntityName == nameof(ReconciliationSupplementalDemand) && supplementalIds.Contains(audit.EntityId)
-                || audit.EntityName != nameof(ReconciliationSupplementalDemand) && ScopedEntityNames.Contains(audit.EntityName)
-                    && distinctEntityIds.Contains(audit.EntityId)));
+                || audit.EntityName == nameof(MenuAmendment) && scopedAmendmentIds.Contains(audit.EntityId)
+                || audit.EntityName != nameof(ReconciliationSupplementalDemand) && audit.EntityName != nameof(MenuAmendment)
+                    && ScopedEntityNames.Contains(audit.EntityName) && distinctEntityIds.Contains(audit.EntityId)));
     }
 
     public IQueryable<AuditLog> Apply(IQueryable<AuditLog> audits, byte[]? batchId)
@@ -257,8 +269,14 @@ internal sealed class MrxAuditScopeQuery(IpcManagementContext context)
                                 && batches.Any(batch => batch.BatchId == issue.ReconciliationBatchId)))))
             || audit.EntityName == nameof(MenuAmendment)
                 && context.Menuamendments.Any(amendment => amendment.MenuAmendmentId == audit.EntityId
-                    && context.Reconciliationsourcerevisions.Any(revision => revision.MenuAmendmentId == amendment.MenuAmendmentId
-                        && batches.Any(batch => batch.BatchId == revision.BatchId)))
+                    && ((amendment.OriginMode == SystemOperation.Services.SystemOperationEligibility.MaterialReconciliation
+                            && batches.Any(batch => context.Menuversions.Any(mv => mv.MenuVersionId == batch.MenuVersionId
+                                && mv.CustomerId == amendment.CustomerId
+                                && mv.WeekStartDate == amendment.WeekStartDate)))
+                        || context.Reconciliationsourcerevisions.Any(revision => revision.MenuAmendmentId == amendment.MenuAmendmentId
+                            && batches.Any(batch => batch.BatchId == revision.BatchId))))
+            || (batchId == null && (audit.EntityName == nameof(Ingredient) && audit.BusinessArea == MrxSupplierGroups.AuditBusinessArea
+                || audit.EntityName == nameof(SystemOperationMode)))
             || audit.EntityName == nameof(MealQuantityPlanLine)
                 && context.Reconciliationbatchcontributors.Any(contributor => contributor.MealQuantityPlanLineId == audit.EntityId
                     && context.Reconciliationbatchlines.Any(line => line.BatchLineId == contributor.BatchLineId

@@ -89,5 +89,9 @@ public static class ReconciliationDailyIssuePolicy
             : new(true, false, "BATCH_NOT_TRANSFERRED");
     }
 
+    public static bool IsActiveDispositionValid(string? reason, DateTime disposedAt, DateTime? latestReturnReceivedAt)
+        => !string.IsNullOrWhiteSpace(reason)
+            && (latestReturnReceivedAt is not { } returnedAt || returnedAt < disposedAt);
+
     private static decimal Normalize(decimal quantity) => decimal.Round(quantity, 6, MidpointRounding.AwayFromZero);
 }

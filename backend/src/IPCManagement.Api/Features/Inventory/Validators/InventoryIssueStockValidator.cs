@@ -88,22 +88,13 @@ internal static class InventoryIssueStockValidator
         var requested = issueLines.ToList();
         var ingredientIds = requested.Select(line => line.IngredientId).ToList();
         var unitIds = requested.Select(line => line.UnitId).ToList();
-        var inMemory = string.Equals(context.Database.ProviderName, "Microsoft.EntityFrameworkCore.InMemory", StringComparison.Ordinal);
-        var ingredients = inMemory
-            ? (await context.Ingredients.AsNoTracking().ToListAsync()).Where(item => ingredientIds.Any(id => id.SequenceEqual(item.IngredientId))).ToList()
-            : await context.Ingredients.AsNoTracking().Where(item => ingredientIds.Contains(item.IngredientId)).ToListAsync();
-        var units = inMemory
-            ? (await context.Units.AsNoTracking().ToListAsync()).Where(item => unitIds.Any(id => id.SequenceEqual(item.UnitId))).ToList()
-            : await context.Units.AsNoTracking().Where(item => unitIds.Contains(item.UnitId)).ToListAsync();
-        var persistedStocks = inMemory
-            ? await context.Currentstocks.AsNoTracking().Include(stock => stock.Ingredient).Include(stock => stock.Unit).ToListAsync()
-            : await context.Currentstocks.AsNoTracking().Include(stock => stock.Ingredient).Include(stock => stock.Unit).Where(stock => stock.WarehouseId == warehouseId).ToListAsync();
+        var ingredients = await context.Ingredients.AsNoTracking().Where(item => ingredientIds.Contains(item.IngredientId)).ToListAsync();
+        var units = await context.Units.AsNoTracking().Where(item => unitIds.Contains(item.UnitId)).ToListAsync();
+        var persistedStocks = await context.Currentstocks.AsNoTracking().Include(stock => stock.Ingredient).Include(stock => stock.Unit).Where(stock => stock.WarehouseId == warehouseId).ToListAsync();
         var stocks = persistedStocks.Concat(context.Currentstocks.Local)
             .Where(stock => stock.WarehouseId.SequenceEqual(warehouseId))
             .DistinctBy(stock => $"{Convert.ToHexString(stock.WarehouseId)}:{Convert.ToHexString(stock.IngredientId)}").ToList();
-        var warehouse = inMemory
-            ? (await context.Warehouses.AsNoTracking().ToListAsync()).FirstOrDefault(item => item.WarehouseId.SequenceEqual(warehouseId))
-            : await context.Warehouses.AsNoTracking().FirstOrDefaultAsync(item => item.WarehouseId == warehouseId);
+        var warehouse = await context.Warehouses.AsNoTracking().FirstOrDefaultAsync(item => item.WarehouseId == warehouseId);
         var shortages = new List<StockShortageLineDto>();
         foreach (var line in requested)
         {

@@ -8,6 +8,7 @@ import { ActionGuard } from '../../components/ui/action-guard';
 import { Button } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
 import { InlineBanner } from '../../components/ui/inline-banner';
+import { MrxMissingBomBanner } from './MrxMissingBomBanner';
 import { toVietnameseDate, weekStartFor } from '../../utils/dates';
 import { WeeklyMenuImportModal } from './WeeklyMenuImportModal';
 import { MrxPendingRequestsPanel } from './MrxPendingRequestsPanel';
@@ -21,7 +22,6 @@ import { MrxBatchHeaderBranch } from './branches/MrxBatchHeaderBranch';
 import { workspaceSessionStore } from '../../store/workspaceSessionStore';
 import { useMrxBatchWorkspace } from './hooks/useMrxBatchWorkspace';
 import { useOptionalDirtyNavigation } from '../../components/workbench/dirty-navigation-context';
-import { getMrxShiftLabel } from '../../constants/mrxConstants';
 import { bomApi } from '../../api/bomApi';
 import { useWorkbenchQuery } from '../../hooks/useWorkbenchQuery';
 
@@ -54,6 +54,7 @@ export function MrxBatchWorkbench() {
     stateProps,
     isSubmitting,
     actionError,
+    isActionConflict,
     setActionError,
     changeMessage,
     setChangeMessage,
@@ -117,6 +118,7 @@ export function MrxBatchWorkbench() {
     scopeKey: bomScopeKey,
     cacheKey: bomScopeKey,
     enabled: canReadBomCoverage,
+    refetchOnVisibilityChange: !sourceDirty,
     queryFn: (_, signal) => bomApi.getMrxWeeklyCoverage(customerId, weekStartDate, menuVersionId, signal),
   });
   const coverage = bomCoverageQuery.data;
@@ -423,18 +425,27 @@ export function MrxBatchWorkbench() {
                 }}
                 isSubmitting={busy}
                 reloadRequired={sourceEdit.reloadRequired}
+                hasConflict={sourceEdit.hasConflict}
+                onReload={sourceEdit.reload}
                 error={sourceEdit.error}
               />
             ) : (
               <div className="flex h-full min-h-0 flex-col bg-white">
-                {preview?.diagnostics.length && sourceEdit.changedLines.length === 0 ? (
-                  <InlineBanner variant="warning" title="Chưa thể tạo lô đối soát">
-                    <ul>{preview.diagnostics.map((item, index) => <li key={index}>{item}</li>)}</ul>
-                  </InlineBanner>
-                ) : null}
+                {((preview?.diagnostics.length && sourceEdit.changedLines.length === 0) || missingBoms.length > 0) && (
+                  <MrxMissingBomBanner
+                    isBlockingPreview={Boolean(preview?.diagnostics.length && sourceEdit.changedLines.length === 0)}
+                    missingBoms={missingBoms}
+                    previewDiagnostics={sourceEdit.changedLines.length === 0 ? preview?.diagnostics : undefined}
+                    previewDiagnosticGroups={sourceEdit.changedLines.length === 0 ? preview?.diagnosticGroups : undefined}
+                    canWriteBom={canWriteBom}
+                    canTriggerBomAction={Boolean(currentBomCoverage && canWriteBom && !busy && !bomCoverageQuery.stateProps.isFetching && missingBoms.length > 0)}
+                    onOpenBomImport={() => setOpenBomScope(bomScopeKey)}
+                  />
+                )}
 
-                {sourceEdit.error && <InlineBanner variant="error"
-                  actionLabel={sourceEdit.readError && !sourceDirty && !sourceEdit.reloadRequired ? 'Thử lại' : undefined}
+                {sourceEdit.error && <InlineBanner
+                  variant={sourceEdit.hasConflict ? 'conflict' : 'error'}
+                  actionLabel={sourceEdit.hasConflict ? 'Tải lại ngày khóa' : (sourceEdit.readError && !sourceDirty && !sourceEdit.reloadRequired ? 'Thử lại' : undefined)}
                   isActionLoading={sourceEdit.isLoading}
                   onAction={() => void sourceEdit.reload()}>
                   {sourceEdit.error.message}
@@ -443,21 +454,6 @@ export function MrxBatchWorkbench() {
                   <MrxSourceEditGrid disabled={busy || sourceEdit.isLoading || sourceEdit.isTransitioningScope} servingErrorId={showServingErrors && hasMissingSplit ? servingErrorId : undefined} mode={sourceMode} readOnly={!canEditSource} editScope={sourceEdit.editScope} draft={sourceEdit.draft} dishOptions={sourceEdit.dishOptions} onServingsChange={changeServings} onDishChange={changeDish} lockedHighlight={sourceEdit.lockedHighlight} />
                 </div>
 
-                {missingBoms.length > 0 && (
-                  <InlineBanner variant="warning" title="Thực đơn đã lưu"
-                    actionLabel={canWriteBom && !busy && !bomCoverageQuery.stateProps.isFetching ? 'Bổ sung BOM' : undefined}
-                    onAction={() => setOpenBomScope(bomScopeKey)}>
-                    <details>
-                      <summary><Badge variant="warning">{missingBoms.length} món thiếu BOM</Badge></summary>
-                      <ul>
-                        {missingBoms.map(dish => <li key={dish.dishId}>
-                          {dish.dishName} · {dish.occurrences.map(item => `${toVietnameseDate(item.serviceDate)} ${getMrxShiftLabel(item.shiftName)}`).join(', ')}
-                        </li>)}
-                      </ul>
-                    </details>
-                    {!canWriteBom && <p>Gửi danh sách này cho người có quyền quản lý BOM.</p>}
-                  </InlineBanner>
-                )}
                 {canReadBomCoverage && bomCoverageQuery.stateProps.isLoading &&
                   <p role="status" className="sr-only">Đang kiểm tra món thiếu BOM…</p>}
                 {canReadBomCoverage && bomCoverageQuery.stateProps.error &&
@@ -483,10 +479,10 @@ export function MrxBatchWorkbench() {
                   ) : primaryAction && footerPrimaryLabel ? (
                     <ActionGuard
                       capabilityId={primaryAction.capability}
-                      roles={['ADMIN', 'MANAGER', 'COORDINATOR', 'Điều phối']}
+                      roles={['ADMIN', 'MANAGER', 'Quản lý', 'COORDINATOR', 'Điều phối']}
                       permissions="reconciliation.source.read"
                       allowedModes={['MATERIAL_RECONCILIATION']}
-                      mode="disable"
+                      mode="hide"
                       reason="Chỉ Điều phối được thực hiện bước này trong chế độ MRX."
                     >
                       <Button
@@ -513,8 +509,10 @@ export function MrxBatchWorkbench() {
         </StateBoundary>}
         {actionError && !reviewRequest && (
           <InlineBanner
-            variant="error"
-            title="Lỗi thao tác"
+            variant={isActionConflict ? 'conflict' : 'error'}
+            title={isActionConflict ? 'Xung đột dữ liệu đồng thời' : 'Lỗi thao tác'}
+            actionLabel={isActionConflict ? 'Tải lại dữ liệu mới nhất' : undefined}
+            onAction={isActionConflict ? () => { setActionError(null); void handleRefresh(); } : undefined}
             onClose={() => setActionError(null)}
             className="shrink-0 rounded-none border-x-0"
           >

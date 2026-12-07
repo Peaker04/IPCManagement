@@ -156,14 +156,14 @@ public sealed partial class ReconciliationDashboardAndReportsTests(ITestOutputHe
         context.Menuamendments.Add(new MenuAmendment
         {
             MenuAmendmentId = amendmentId, CustomerId = fixture.CustomerId, WeekStartDate = new DateOnly(2026, 6, 15),
-            BaseMenuVersionId = menuVersionId, Status = "PENDING_REVIEW", Reason = "Điều chỉnh số suất", CreatedBy = fixture.UserId, CreatedAt = DateTime.UtcNow,
+            BaseMenuVersionId = menuVersionId, OriginMode = "MATERIAL_RECONCILIATION", Status = "PENDING_REVIEW", Reason = "Điều chỉnh số suất", CreatedBy = fixture.UserId, CreatedAt = DateTime.UtcNow,
             ImpactSnapshotJson = "{}"
         });
 
         context.Menuamendments.Add(new MenuAmendment
         {
             MenuAmendmentId = GuidHelper.NewId(), CustomerId = fixture.CustomerId, WeekStartDate = new DateOnly(2026, 6, 15),
-            BaseMenuVersionId = menuVersionId, Status = "RECONCILIATION_REQUIRED", Reason = "Đề nghị cần xem xét", CreatedBy = fixture.UserId, CreatedAt = DateTime.UtcNow,
+            BaseMenuVersionId = menuVersionId, OriginMode = "MATERIAL_RECONCILIATION", Status = "RECONCILIATION_REQUIRED", Reason = "Đề nghị cần xem xét", CreatedBy = fixture.UserId, CreatedAt = DateTime.UtcNow,
             ImpactSnapshotJson = "{}"
         });
         context.Menuamendments.Add(new MenuAmendment
@@ -182,6 +182,15 @@ public sealed partial class ReconciliationDashboardAndReportsTests(ITestOutputHe
             WorkKind = "SUPPLEMENTAL_ISSUE", Status = "PENDING", Version = 1, CreatedAt = DateTime.UtcNow
         });
 
+        var unbatchedCustomerId = GuidHelper.NewId();
+        context.Customers.Add(new Customer
+        {
+            CustomerId = unbatchedCustomerId,
+            CustomerCode = "NOBAT",
+            CustomerName = "Unbatched Active Customer",
+            IsActive = true,
+        });
+
         await context.SaveChangesAsync();
 
         var requestContext = new SystemOperationRequestContext { Mode = SystemOperationEligibility.MaterialReconciliation, ExpectedModeVersion = 1 };
@@ -190,6 +199,7 @@ public sealed partial class ReconciliationDashboardAndReportsTests(ITestOutputHe
 
         var customerCode = await context.Customers.Where(x => x.CustomerId == fixture.CustomerId).Select(x => x.CustomerCode).SingleAsync();
         var summary = await service.GetOperationalSummaryAsync(new(), ["Admin"]);
+        summary.CustomerOptions.Should().ContainSingle().Which.CustomerId.Should().Be(GuidHelper.ToGuidString(fixture.CustomerId));
 
         summary.PendingSourceChangesCount.Should().Be(1);
         summary.AwaitingWarehouseBatchesCount.Should().Be(1);
@@ -214,6 +224,7 @@ public sealed partial class ReconciliationDashboardAndReportsTests(ITestOutputHe
         excluded.PendingSourceChangesCount.Should().Be(0);
         excluded.AwaitingWarehouseBatchesCount.Should().Be(0);
         excluded.PendingDeltasCount.Should().Be(0);
+        excluded.CustomerOptions.Should().BeEmpty();
         var exact = await service.GetOperationalSummaryAsync(new() { CustomerId = GuidHelper.ToGuidString(fixture.CustomerId), WeekFrom = new DateOnly(2026, 6, 15), WeekTo = new DateOnly(2026, 6, 15) }, ["Admin"]);
         exact.PendingSourceChangesCount.Should().Be(1);
         exact.AwaitingWarehouseBatchesCount.Should().Be(1);
@@ -223,7 +234,7 @@ public sealed partial class ReconciliationDashboardAndReportsTests(ITestOutputHe
             context.Menuamendments.Add(new MenuAmendment
             {
                 MenuAmendmentId = GuidHelper.NewId(), CustomerId = fixture.CustomerId, WeekStartDate = new DateOnly(2026, 6, 15),
-                BaseMenuVersionId = menuVersionId, Status = "PENDING_REVIEW", Reason = $"Yêu cầu {index}", CreatedBy = fixture.UserId, CreatedAt = DateTime.UtcNow, ImpactSnapshotJson = "{}"
+                BaseMenuVersionId = menuVersionId, OriginMode = "MATERIAL_RECONCILIATION", Status = "PENDING_REVIEW", Reason = $"Yêu cầu {index}", CreatedBy = fixture.UserId, CreatedAt = DateTime.UtcNow, ImpactSnapshotJson = "{}"
             });
         await context.SaveChangesAsync();
         var boundedQueue = await service.GetOperationalSummaryAsync(new(), ["Admin"]);
@@ -298,6 +309,7 @@ public sealed partial class ReconciliationDashboardAndReportsTests(ITestOutputHe
             ReturnId = GuidHelper.NewId(), ReturnCode = "RET-MRX-HIST", ReturnDate = new DateOnly(2026, 1, 1),
             ReturnType = "RETURN", WarehouseId = fixture.WarehouseId, IssueId = issueId,
             Reason = "Thừa nguyên liệu", CreatedBy = fixture.UserId, CreatedAt = DateTime.UtcNow,
+            ReceivedBy = fixture.UserId, ReceivedAt = DateTime.UtcNow,
             Inventoryreturnlines =
             [
                 new InventoryReturnLine
@@ -730,21 +742,21 @@ public sealed partial class ReconciliationDashboardAndReportsTests(ITestOutputHe
     [InlineData(true)]
     public async Task Audit_pages_by_persisted_issue_and_only_relinks_unique_legacy_events(bool ambiguousLegacy)
     {
-        await using var context = new IpcManagementContext(new DbContextOptionsBuilder<IpcManagementContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        await using var context = IPCManagement.Api.Tests.Infrastructure.SqliteRelationalTestDatabase.CreateSingleContext();
         var batchId = GuidHelper.NewId();
-        var actorId = GuidHelper.NewId();
+        var actorId = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureUser(context).UserId;
         var timestamp = new DateTime(2026, 9, 13, 5, 57, 0, DateTimeKind.Utc);
+        var menuVersion = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureMenuVersion(context, createdBy: actorId);
+        var importBatch = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureQuantityImportBatch(context, menuVersionId: menuVersion.MenuVersionId, importedBy: actorId);
+        var warehouse = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureWarehouse(context);
         context.Reconciliationbatches.Add(new ReconciliationBatch
         {
-            BatchId = batchId, MenuVersionId = GuidHelper.NewId(), QuantityImportBatchId = GuidHelper.NewId(),
+            BatchId = batchId, MenuVersionId = menuVersion.MenuVersionId, QuantityImportBatchId = importBatch.ImportBatchId,
             Status = "IN_PROGRESS", Version = 3, CreatedBy = actorId, CreatedAt = timestamp
         });
-        var unit = new Unit { UnitId = GuidHelper.NewId(), UnitName = "kg", UnitCode = "KG" };
-        context.Units.Add(unit);
-        var warehouseId = GuidHelper.NewId();
-        var rice = new Ingredient { IngredientId = GuidHelper.NewId(), IngredientName = "Gạo", IngredientCode = "GAO", UnitId = unit.UnitId, WarehouseId = warehouseId, IsActive = true };
-        var salt = new Ingredient { IngredientId = GuidHelper.NewId(), IngredientName = "Muối", IngredientCode = "MUOI", UnitId = unit.UnitId, WarehouseId = warehouseId, IsActive = true };
+        var unit = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureUnit(context, code: "KG", name: "kg");
+        var rice = new Ingredient { IngredientId = GuidHelper.NewId(), IngredientName = "Gạo", IngredientCode = "GAO", UnitId = unit.UnitId, WarehouseId = warehouse.WarehouseId, IsActive = true };
+        var salt = new Ingredient { IngredientId = GuidHelper.NewId(), IngredientName = "Muối", IngredientCode = "MUOI", UnitId = unit.UnitId, WarehouseId = warehouse.WarehouseId, IsActive = true };
         context.Ingredients.AddRange(rice, salt);
         var riceSourceId = GuidHelper.NewId();
         context.Reconciliationbatchlines.Add(new ReconciliationBatchLine
@@ -759,7 +771,7 @@ public sealed partial class ReconciliationDashboardAndReportsTests(ITestOutputHe
             context.Inventoryissues.Add(new InventoryIssue
             {
                 IssueId = issueId, ReconciliationBatchId = batchId, IssueCode = code, IssueDate = DateOnly.FromDateTime(timestamp),
-                WarehouseId = warehouseId, IssuedBy = actorId, CreatedAt = timestamp,
+                WarehouseId = warehouse.WarehouseId, IssuedBy = actorId, CreatedAt = timestamp,
                 Inventoryissuelines = ingredients.Select(ingredient =>
                 {
                     var lineId = GuidHelper.NewId();
@@ -819,10 +831,7 @@ public sealed partial class ReconciliationDashboardAndReportsTests(ITestOutputHe
     [Fact]
     public async Task Audit_table_is_paged_while_csv_contains_full_typed_batch_scope()
     {
-        await using var context = new IpcManagementContext(
-            new DbContextOptionsBuilder<IpcManagementContext>()
-                .UseInMemoryDatabase($"mrx-audit-report-{Guid.NewGuid():N}")
-                .Options);
+        await using var context = IPCManagement.Api.Tests.Infrastructure.SqliteRelationalTestDatabase.CreateSingleContext();
         var actorId = GuidHelper.NewId();
         var role = new Role { RoleId = GuidHelper.NewId(), RoleCode = "ADMIN", RoleName = "Admin" };
         context.Roles.Add(role);
@@ -833,25 +842,31 @@ public sealed partial class ReconciliationDashboardAndReportsTests(ITestOutputHe
         });
 
         var batchId = GuidHelper.NewId();
-        var previousMenuVersionId = GuidHelper.NewId();
-        var menuVersionId = GuidHelper.NewId();
+        var customer = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureCustomer(context);
+        var warehouse = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureWarehouse(context);
+        var menu = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureMenu(context);
+        var previousMenuVersionId = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureMenuVersion(context, customerId: customer.CustomerId, weekStartDate: new DateOnly(2026, 6, 15), createdBy: actorId).MenuVersionId;
+        var menuVersionId = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureMenuVersion(context, customerId: customer.CustomerId, weekStartDate: new DateOnly(2026, 6, 15), createdBy: actorId).MenuVersionId;
+        var importBatch = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureQuantityImportBatch(context, menuVersionId: menuVersionId, importedBy: actorId);
         var amendmentId = GuidHelper.NewId();
         var revisionId = GuidHelper.NewId();
         var scheduleId = GuidHelper.NewId();
         context.Reconciliationbatches.Add(new ReconciliationBatch
         {
-            BatchId = batchId, MenuVersionId = menuVersionId, QuantityImportBatchId = GuidHelper.NewId(),
+            BatchId = batchId, MenuVersionId = menuVersionId, QuantityImportBatchId = importBatch.ImportBatchId,
             Status = "IN_PROGRESS", Version = 2, CreatedBy = actorId, CreatedAt = DateTime.UtcNow
         });
+        IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureCustomerWeekMenuTier(
+            context, customer.CustomerId, new DateOnly(2026, 6, 15));
         context.Menuschedules.Add(new MenuSchedule
         {
-            MenuScheduleId = scheduleId, MenuVersionId = menuVersionId, CustomerId = GuidHelper.NewId(),
-            WeekStartDate = new DateOnly(2026, 6, 15), ServiceDate = new DateOnly(2026, 6, 15), ShiftName = "MORNING", MenuId = GuidHelper.NewId(), Status = "PUBLISHED"
+            MenuScheduleId = scheduleId, MenuVersionId = menuVersionId, CustomerId = customer.CustomerId,
+            WeekStartDate = new DateOnly(2026, 6, 15), ServiceDate = new DateOnly(2026, 6, 15), ShiftName = "MORNING", MenuId = menu.MenuId, Status = "PUBLISHED"
         });
         context.Menuamendments.Add(new MenuAmendment
         {
-            MenuAmendmentId = amendmentId, CustomerId = GuidHelper.NewId(), WeekStartDate = new DateOnly(2026, 6, 15),
-            Reason = "Đổi món nguồn", Status = "EXECUTED", ImpactSnapshotJson = "{}", CreatedBy = actorId, CreatedAt = DateTime.UtcNow
+            MenuAmendmentId = amendmentId, CustomerId = customer.CustomerId, WeekStartDate = new DateOnly(2026, 6, 15),
+            OriginMode = "MATERIAL_RECONCILIATION", Reason = "Đổi món nguồn", Status = "EXECUTED", ImpactSnapshotJson = "{}", CreatedBy = actorId, CreatedAt = DateTime.UtcNow
         });
         context.Reconciliationsourcerevisions.Add(new ReconciliationSourceRevision
         {
@@ -860,10 +875,11 @@ public sealed partial class ReconciliationDashboardAndReportsTests(ITestOutputHe
             ApplyMode = "DECISION", AppliedBy = actorId, AppliedByRole = "ADMIN", AppliedAt = DateTime.UtcNow, Reason = "Đổi món nguồn"
         });
         var defaultIssueId = GuidHelper.NewId();
+        var defaultRequest = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureMaterialRequest(context, createdBy: actorId);
         context.Inventoryissues.Add(new InventoryIssue
         {
             IssueId = defaultIssueId, IssueCode = "DEFAULT-AUDIT", IssueDate = new DateOnly(2026, 6, 15),
-            WarehouseId = GuidHelper.NewId(), IssuedBy = actorId, CreatedAt = DateTime.UtcNow
+            WarehouseId = warehouse.WarehouseId, MaterialRequestId = defaultRequest.RequestId, IssuedBy = actorId, CreatedAt = DateTime.UtcNow
         });
 
         context.Auditlogs.AddRange(

@@ -3,6 +3,7 @@ using IPCManagement.Api.Data;
 using IPCManagement.Api.Features.Inventory.Services;
 using IPCManagement.Api.Helpers;
 using IPCManagement.Api.Models.Entities;
+using IPCManagement.Api.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 
 namespace IPCManagement.Api.Tests;
@@ -39,10 +40,7 @@ public sealed class MrxIssueProvisionQueryTests
         (await new MrxIssueProvisionQuery(context).GetByIssueIdAsync(issueId)).Should().BeEmpty();
     }
 
-    private static IpcManagementContext CreateContext() => new(
-        new DbContextOptionsBuilder<IpcManagementContext>()
-            .UseInMemoryDatabase($"mrx-provision-{Guid.NewGuid():N}")
-            .Options);
+    private static IpcManagementContext CreateContext() => SqliteRelationalTestDatabase.CreateSingleContext();
 
     private static StockMovement AddMovement(
         IpcManagementContext context,
@@ -51,13 +49,15 @@ public sealed class MrxIssueProvisionQueryTests
         string reason,
         string note)
     {
+        var actor = context.EnsureUser();
+        var ingredient = context.EnsureIngredient();
         var movement = new StockMovement
         {
             MovementId = GuidHelper.NewId(), MovementDate = DateTime.UtcNow,
-            WarehouseId = GuidHelper.NewId(), IngredientId = GuidHelper.NewId(), UnitId = GuidHelper.NewId(),
+            WarehouseId = ingredient.WarehouseId, IngredientId = ingredient.IngredientId, UnitId = ingredient.UnitId,
             MovementType = movementType, RefTable = "inventoryissues", RefId = issueId,
             QuantityIn = 2.5m, QuantityOut = 0m, BeforeQty = 0m, AfterQty = 2.5m,
-            PerformedBy = GuidHelper.NewId(), Reason = reason, Note = note
+            PerformedBy = actor.UserId, Reason = reason, Note = note
         };
         context.Stockmovements.Add(movement);
         return movement;

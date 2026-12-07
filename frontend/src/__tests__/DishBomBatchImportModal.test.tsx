@@ -2,40 +2,50 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { DishBomBatchImportModal } from '../components/workbench/DishBomBatchImportModal';
-import { bomApi, type BomImportPreviewResult } from '../api/bomApi';
-import { weeklyMenuApi } from '../api/weeklyMenuApi';
+import { type BomImportCommitResult, type BomImportPreviewResult } from '../api/bomApi';
+import * as transport from '../api/client';
 
-vi.mock('../api/bomApi', () => ({
-  bomApi: {
-    getSupportedPriceTiers: vi.fn().mockResolvedValue([25000, 30000, 34000]),
-    getBomTemplateUrl: vi.fn().mockReturnValue('/api/Dishes/bom-template?PriceTier=25000'),
-    previewBomImport: vi.fn(),
-    commitBomImport: vi.fn(),
-  },
-}));
-
-vi.mock('../api/weeklyMenuApi', () => ({
-  weeklyMenuApi: {
-    getCustomers: vi.fn().mockResolvedValue([
-      { customerId: 'c-1', customerCode: 'ANV', customerName: 'AMANN' },
-    ]),
-  },
-}));
+let previewResponder: (endpoint: string) => BomImportPreviewResult | Promise<BomImportPreviewResult>;
+let commitResponder: () => BomImportCommitResult | Promise<BomImportCommitResult>;
+let failTiersOnce = false;
+let failCustomersOnce = false;
 
 describe('DishBomBatchImportModal Component Tests (Rule TA-2 & TA-4)', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    failTiersOnce = false;
+    failCustomersOnce = false;
+    previewResponder = () => { throw new Error('Unexpected previewBomImport call'); };
+    commitResponder = () => { throw new Error('Unexpected commitBomImport call'); };
+
+    vi.spyOn(transport, 'apiClient').mockImplementation(async (endpoint, options) => {
+      if (endpoint === '/Dishes/bom-price-tiers') {
+        if (failTiersOnce) { failTiersOnce = false; throw new Error('Không thể tải mốc giá'); }
+        return [25000, 30000, 34000];
+      }
+      if (endpoint === '/coordination/customers') {
+        if (failCustomersOnce) { failCustomersOnce = false; throw new Error('Không thể tải khách hàng'); }
+        return [{ customerId: 'c-1', customerCode: 'ANV', customerName: 'AMANN' }];
+      }
+      if (['/Dishes/bom-import/preview', '/Dishes/mrx/bom-import/preview'].includes(endpoint) && options?.method === 'POST') {
+        return previewResponder(endpoint);
+      }
+      if (['/Dishes/bom-import/commit', '/Dishes/mrx/bom-import/commit'].includes(endpoint) && options?.method === 'POST') {
+        return commitResponder();
+      }
+      throw new Error(`Unexpected BOM request ${options?.method ?? 'GET'} ${endpoint}`);
+    });
   });
 
   it('blocks BOM import when supported price tiers cannot be loaded, and retries the metadata request', async () => {
-    vi.mocked(bomApi.getSupportedPriceTiers).mockRejectedValueOnce(new Error('Không thể tải mốc giá'));
+    failTiersOnce = true;
     render(<DishBomBatchImportModal isOpen onClose={vi.fn()} />);
     fireEvent.change(screen.getByLabelText('Chọn file Excel định mức BOM'), { target: { files: [new File(['bom'], 'bom.xlsx')] } });
 
     expect(await screen.findByText('Không thể tải mốc giá')).toBeVisible();
     expect(screen.queryByRole('radio', { name: /25.000 ₫/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Xem trước' })).toBeDisabled();
-    expect(bomApi.previewBomImport).not.toHaveBeenCalled();
+    expect(vi.mocked(transport.apiClient).mock.calls.some(([ep]) => ep.includes('/preview'))).toBe(false);
     await userEvent.click(screen.getByRole('button', { name: 'Tải lại mốc giá' }));
     await userEvent.click(await screen.findByRole('radio', { name: /30.000 ₫/ }));
     expect(screen.getByRole('button', { name: 'Xem trước' })).toBeEnabled();
@@ -92,7 +102,11 @@ describe('DishBomBatchImportModal Component Tests (Rule TA-2 & TA-4)', () => {
       warnings: [],
     };
 
-    vi.mocked(bomApi.previewBomImport).mockResolvedValueOnce(mockPreview);
+    let usedDelayedPreview = false;
+    let finishPreview!: (value: BomImportPreviewResult) => void;
+    previewResponder = () => usedDelayedPreview
+      ? new Promise((resolve) => { finishPreview = resolve; })
+      : mockPreview;
 
     render(
       <DishBomBatchImportModal
@@ -101,19 +115,16 @@ describe('DishBomBatchImportModal Component Tests (Rule TA-2 & TA-4)', () => {
       />
     );
 
-    // Switch tier to 30.000 ₫
     const tier30kBtn = await screen.findByRole('radio', { name: /30.000 ₫/ });
     fireEvent.click(tier30kBtn);
     expect(tier30kBtn).toHaveAttribute('aria-checked', 'true');
 
-    // Attach file
     const file = new File(['dummy xlsx content'], 'bom-template.xlsx', {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     });
     const fileInput = screen.getByLabelText('Chọn file Excel định mức BOM');
     fireEvent.change(fileInput, { target: { files: [file] } });
 
-    // Click Preview
     const previewBtn = screen.getByRole('button', { name: 'Xem trước' });
     await waitFor(() => expect(previewBtn).toBeEnabled());
     fireEvent.click(previewBtn);
@@ -127,8 +138,7 @@ describe('DishBomBatchImportModal Component Tests (Rule TA-2 & TA-4)', () => {
 
     // A scope change during a read must not promote its delayed result to a new scope.
     fireEvent.click(screen.getByRole('radio', { name: /25.000 ₫/ }));
-    let finishPreview!: (value: BomImportPreviewResult) => void;
-    vi.mocked(bomApi.previewBomImport).mockImplementationOnce(() => new Promise((resolve) => { finishPreview = resolve; }));
+    usedDelayedPreview = true;
     await userEvent.click(screen.getByRole('button', { name: 'Xem trước' }));
     fireEvent.click(tier30kBtn);
     await act(async () => { finishPreview({ ...mockPreview, priceTier: 25000 }); });
@@ -136,9 +146,8 @@ describe('DishBomBatchImportModal Component Tests (Rule TA-2 & TA-4)', () => {
     expect(screen.queryByText('Thịt kho tàu')).not.toBeInTheDocument();
   });
 
-
   it('shows customer-load failure and retries without treating it as a successful global catalog', async () => {
-    vi.mocked(weeklyMenuApi.getCustomers).mockRejectedValueOnce(new Error('Không thể tải khách hàng'));
+    failCustomersOnce = true;
     render(<DishBomBatchImportModal isOpen onClose={vi.fn()} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Không thể tải khách hàng');
     expect(screen.getByRole('combobox', { name: 'Phạm vi áp dụng BOM' })).toBeDisabled();
@@ -161,7 +170,7 @@ describe('DishBomBatchImportModal Component Tests (Rule TA-2 & TA-4)', () => {
       warnings: [],
     };
 
-    const mockCommit = {
+    const mockCommit: BomImportCommitResult = {
       ...mockPreview,
       createdRows: 2,
       updatedRows: 1,
@@ -169,9 +178,9 @@ describe('DishBomBatchImportModal Component Tests (Rule TA-2 & TA-4)', () => {
       auditBatchCode: 'BOM-20261029-001',
     };
 
-    vi.mocked(bomApi.previewBomImport).mockResolvedValueOnce(mockPreview);
-    let finishCommit!: (value: typeof mockCommit) => void;
-    vi.mocked(bomApi.commitBomImport).mockImplementationOnce(() => new Promise((resolve) => { finishCommit = resolve; }));
+    previewResponder = () => mockPreview;
+    let finishCommit!: (value: BomImportCommitResult) => void;
+    commitResponder = () => new Promise((resolve) => { finishCommit = resolve; });
 
     const onImportSuccess = vi.fn();
     const user = userEvent.setup();
@@ -203,7 +212,7 @@ describe('DishBomBatchImportModal Component Tests (Rule TA-2 & TA-4)', () => {
     await act(async () => { finishCommit(mockCommit); });
 
     await waitFor(() => {
-      expect(bomApi.commitBomImport).toHaveBeenCalled();
+      expect(vi.mocked(transport.apiClient).mock.calls.some(([ep]) => ep.includes('/commit'))).toBe(true);
       expect(onImportSuccess).toHaveBeenCalled();
       expect(screen.getByText('Đã nhập thành công 3 dòng BOM (2 tạo mới, 1 cập nhật) cho catalog.')).toBeVisible();
     });

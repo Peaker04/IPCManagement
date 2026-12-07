@@ -93,9 +93,10 @@ export function ReconciliationVariancesBranch({ report, pending }: Reconciliatio
       id: 'disposition',
       header: 'Hướng xử lý',
       width: '18%',
+      minWidth: '220px',
       cell: (row) => {
         const text = dispositionText(row);
-        return <div className="text-xs">
+        return <div className="text-xs whitespace-normal break-words leading-snug py-0.5">
           <span className="block">{text}</span>
           {row.remainingByPurpose != null && row.remainingByPurpose > 0 && <span className="block">Còn thiếu: <Num value={row.remainingByPurpose} format="plain" decimals={6} /></span>}
           {(row.unplannedIssuedQuantity ?? 0) > 0 && <span className="block">Cấp ngoài: <Num value={row.unplannedIssuedQuantity} format="plain" decimals={6} /></span>}

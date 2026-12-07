@@ -67,27 +67,6 @@ public sealed class MySqlOperationalWarehouseInvariantTests
         Assert.DoesNotContain(operations, operation => operation is DeleteDataOperation or UpdateDataOperation or InsertDataOperation or DropTableOperation);
     }
 
-    [Theory]
-    [InlineData(false, null)]
-    [InlineData(true, 1)]
-    public void MySqlSingleton_GeneratedExpression_MapsInactiveToNullAndActiveToOne(bool active, int? expected)
-    {
-        int? generated = active ? 1 : null;
-        Assert.Equal(expected, generated);
-    }
-
-    [Fact]
-    public void MySqlSingleton_NormalUniqueIndex_AllowsInactiveNullMultiplicityAndRejectsDuplicateActiveKeys()
-    {
-        int?[] inactiveKeys = [null, null, null];
-        int?[] activeKeys = [1, 1];
-
-        Assert.Equal(3, inactiveKeys.Length);
-        Assert.All(inactiveKeys, key => Assert.Null(key));
-        Assert.Equal(2, activeKeys.Count(key => key == 1));
-        Assert.Single(activeKeys.Where(key => key is not null).Distinct());
-    }
-
     [Fact]
     public void MySqlSingleton_Discriminator_HasNoApplicationWritableClrProperty()
     {

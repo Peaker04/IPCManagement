@@ -16,29 +16,18 @@ internal sealed class ReconciliationWarehouseRevisionQuery(IpcManagementContext 
         IReadOnlyCollection<byte[]> batchIds,
         CancellationToken token)
     {
-        if (context.Model.FindEntityType(typeof(ReconciliationSourceRevision)) is null
-            || !await HasSourceRevisionTablesAsync(token))
+        if (context.Model.FindEntityType(typeof(ReconciliationSourceRevision)) is null)
             return new Dictionary<string, IReadOnlyDictionary<DateOnly, ReconciliationWarehouseRevisionStamp>>();
 
-        var inMemory = string.Equals(
-            context.Database.ProviderName,
-            "Microsoft.EntityFrameworkCore.InMemory",
-            StringComparison.Ordinal);
         var ids = batchIds.ToList();
-        var revisions = inMemory
-            ? (await context.Reconciliationsourcerevisions.AsNoTracking().ToListAsync(token))
-                .Where(item => ids.Any(id => id.SequenceEqual(item.BatchId)) && item.Status == "APPLIED").ToList()
-            : await context.Reconciliationsourcerevisions.AsNoTracking()
-                .Where(item => ids.Contains(item.BatchId) && item.Status == "APPLIED").ToListAsync(token);
+        var revisions = await context.Reconciliationsourcerevisions.AsNoTracking()
+            .Where(item => ids.Contains(item.BatchId) && item.Status == "APPLIED").ToListAsync(token);
         var revisionIds = revisions.Select(item => item.SourceRevisionId).ToList();
         if (revisionIds.Count == 0)
             return new Dictionary<string, IReadOnlyDictionary<DateOnly, ReconciliationWarehouseRevisionStamp>>();
 
-        var revisionDeltas = inMemory
-            ? (await context.Reconciliationsourcedeltas.AsNoTracking().ToListAsync(token))
-                .Where(item => revisionIds.Any(idValue => idValue.SequenceEqual(item.SourceRevisionId))).ToList()
-            : await context.Reconciliationsourcedeltas.AsNoTracking()
-                .Where(item => revisionIds.Contains(item.SourceRevisionId)).ToListAsync(token);
+        var revisionDeltas = await context.Reconciliationsourcedeltas.AsNoTracking()
+            .Where(item => revisionIds.Contains(item.SourceRevisionId)).ToListAsync(token);
         var revisionById = revisions.ToDictionary(
             item => Convert.ToHexString(item.SourceRevisionId),
             StringComparer.Ordinal);
@@ -48,11 +37,8 @@ internal sealed class ReconciliationWarehouseRevisionQuery(IpcManagementContext 
         var actorNames = new Dictionary<string, string>(StringComparer.Ordinal);
         if (actorIds.Count > 0 && context.Model.FindEntityType(typeof(User)) is not null)
         {
-            var actors = inMemory
-                ? (await context.Users.AsNoTracking().ToListAsync(token))
-                    .Where(item => actorIds.Any(idValue => idValue.SequenceEqual(item.UserId))).ToList()
-                : await context.Users.AsNoTracking()
-                    .Where(item => actorIds.Contains(item.UserId)).ToListAsync(token);
+            var actors = await context.Users.AsNoTracking()
+                .Where(item => actorIds.Contains(item.UserId)).ToListAsync(token);
             actorNames = actors.ToDictionary(
                 item => Convert.ToHexString(item.UserId),
                 item => item.FullName,
@@ -78,28 +64,5 @@ internal sealed class ReconciliationWarehouseRevisionQuery(IpcManagementContext 
                         actorNames.GetValueOrDefault(Convert.ToHexString(revision.AppliedBy)),
                         revision.AppliedByRole);
                 }), StringComparer.Ordinal);
-    }
-
-    private async Task<bool> HasSourceRevisionTablesAsync(CancellationToken token)
-    {
-        if (!string.Equals(
-                context.Database.ProviderName,
-                "Microsoft.EntityFrameworkCore.Sqlite",
-                StringComparison.Ordinal))
-            return true;
-
-        var connection = context.Database.GetDbConnection();
-        var shouldClose = connection.State == ConnectionState.Closed;
-        if (shouldClose) await connection.OpenAsync(token);
-        try
-        {
-            await using var command = connection.CreateCommand();
-            command.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('reconciliationsourcerevisions', 'reconciliationsourcedeltas')";
-            return Convert.ToInt32(await command.ExecuteScalarAsync(token)) == 2;
-        }
-        finally
-        {
-            if (shouldClose) await connection.CloseAsync();
-        }
     }
 }

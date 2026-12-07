@@ -4,6 +4,7 @@ import { Select } from '../../../components/ui/select';
 import { Button, RefreshButton } from '../../../components/ui/button';
 import { Badge } from '../../../components/ui/badge';
 import { ActionGuard } from '../../../components/ui/action-guard';
+import { useDeferredSkeleton } from '../../../hooks/useDeferredSkeleton';
 import { toVietnameseDate } from '../../../utils/dates';
 import type { MrxBatchSummary } from '../../../api/mrxApi';
 import type { CustomerOption } from '../../../types';
@@ -69,7 +70,8 @@ export function ReconciliationHeaderBranch({
     return `${batch.customerCode || customerCode} · ${toVietnameseDate(batch.weekStartDate)}${suffix}`;
   };
   const batchOptions = recentBatches.map(batch => ({ value: batch.batchId, label: batchLabel(batch) }));
-  if (!batchId) batchOptions.unshift({ value: '', label: catalogLoading ? 'Đang tải lô…' : 'Chưa có lô trong tháng' });
+  const showCatalogLoadingLabel = useDeferredSkeleton(Boolean(catalogLoading));
+  if (!batchId) batchOptions.unshift({ value: '', label: catalogLoading ? (showCatalogLoadingLabel ? 'Đang tải lô…' : 'Chọn lô đối soát') : 'Chưa có lô trong tháng' });
   if (batchCount > 5) batchOptions.push({ value: '__all__', label: `Xem tất cả ${batchCount} lô…` });
   const outsideRecent = Boolean(batchId && !recentBatches.some(batch => batch.batchId === batchId));
   const year = Number(selectedMonth.slice(0, 4));
@@ -83,7 +85,7 @@ export function ReconciliationHeaderBranch({
       responsive
       className="mrx-scope-header mrx-reconciliation-header"
       title={activeReportTab === 'audit' ? 'Nhật ký kiểm toán' : 'Đối soát nguyên liệu'}
-      breadcrumb={activeReportTab === 'audit' ? 'MRX · Đối soát nguyên liệu' : 'Đối soát MRX · Bàn điều khiển Giám sát'}
+      breadcrumb="Đối soát MRX · Bàn điều khiển Giám sát"
       contextSelectors={
         activeReportTab === 'completed' ? (
           completedFilters || <div className="min-h-9 flex items-center">
@@ -105,7 +107,7 @@ export function ReconciliationHeaderBranch({
               aria-label="Chọn lô đối soát" value={batchId} className="h-9 w-full min-w-0 text-xs sm:text-sm"
               disabled={catalogLoading || batches.length === 0}
               options={[
-                ...(outsideRecent ? [{ value: batchId, label: selectedBatch ? batchLabel(selectedBatch) : selectedWeek ? `${customerCode} · ${toVietnameseDate(selectedWeek)}` : 'Đang tải lô…', disabled: true }] : []),
+                ...(outsideRecent ? [{ value: batchId, label: selectedBatch ? batchLabel(selectedBatch) : selectedWeek ? `${customerCode} · ${toVietnameseDate(selectedWeek)}` : (showCatalogLoadingLabel ? 'Đang tải lô…' : 'Chọn lô đối soát'), disabled: true }] : []),
                 ...batchOptions,
               ]}
               onChange={event => {
@@ -140,19 +142,24 @@ export function ReconciliationHeaderBranch({
               <ActionGuard
                 capabilityId="RECON.BATCH.COMPLETE"
                 roles={['ADMIN', 'MANAGER', 'Quản lý']}
-                permissions={['ReconciliationWriteAccess', 'reconciliation.complete', 'reconciliation.read']}
-                allowedModes={['MATERIAL_RECONCILIATION']}
-                mode="disable"
-                reason="Chỉ khả dụng trong chế độ đối soát nguyên liệu."
+                permissions="reconciliation.complete"
+                mode="hide"
               >
-                <Button
-                  variant="default"
-                  size="default"
-                  onClick={onOpenComplete}
-                  className="h-9 text-sm font-medium"
+                <ActionGuard
+                  capabilityId="RECON.BATCH.COMPLETE"
+                  allowedModes={['MATERIAL_RECONCILIATION']}
+                  mode="disable"
+                  reason="Chỉ khả dụng trong chế độ đối soát nguyên liệu."
                 >
-                  Chốt đối soát tuần
-                </Button>
+                  <Button
+                    variant="default"
+                    size="default"
+                    onClick={onOpenComplete}
+                    className="h-9 text-sm font-medium"
+                  >
+                    Chốt đối soát tuần
+                  </Button>
+                </ActionGuard>
               </ActionGuard>
             )}
           </WorkspaceHeader.Actions>

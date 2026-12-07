@@ -77,7 +77,7 @@ internal sealed class MrxTransactionHistoryQuery(IpcManagementContext context)
         var issueLines = context.Inventoryissuelines.AsNoTracking()
             .Where(line => line.Issue.ReconciliationBatchId != null);
         var returnLines = context.Inventoryreturnlines.AsNoTracking()
-            .Where(line => line.Return.Issue.ReconciliationBatchId != null);
+            .Where(line => line.Return.Issue.ReconciliationBatchId != null && line.Return.ReceivedAt != null);
 
         if (batchId is not null)
         {
@@ -117,12 +117,15 @@ internal sealed class MrxTransactionHistoryQuery(IpcManagementContext context)
             ActorName = line.Issue.IssuedByNavigation.FullName,
             CreatedAt = line.Issue.CreatedAt,
             StaticReason = null,
-            LineId = line.IssueLineId
+            LineId = line.IssueLineId,
+            IssueId = line.IssueId,
+            ReturnType = null
         });
 
         var returns = returnLines.Select(line => new BaseRow
         {
             IsReturn = true,
+            ReturnType = line.Return.ReturnType,
             DocumentCode = line.Return.ReturnCode,
             Date = line.Return.ReturnDate,
             BatchId = line.Return.Issue.ReconciliationBatchId!,
@@ -135,7 +138,8 @@ internal sealed class MrxTransactionHistoryQuery(IpcManagementContext context)
             ActorName = line.Return.CreatedByNavigation.FullName,
             CreatedAt = line.Return.CreatedAt,
             StaticReason = line.Return.Reason,
-            LineId = line.ReturnLineId
+            LineId = line.ReturnLineId,
+            IssueId = null
         });
 
         return issues.Concat(returns);
@@ -152,37 +156,21 @@ internal sealed class MrxTransactionHistoryQuery(IpcManagementContext context)
     {
         if (rows.Count == 0) return [];
 
-        var inMemory = string.Equals(context.Database.ProviderName, "Microsoft.EntityFrameworkCore.InMemory", StringComparison.Ordinal);
-
         // 1. Batch-load CustomerName by BatchId -> MenuVersionId -> Customer
         var distinctBatchIds = rows.Select(r => r.BatchId).DistinctBy(Convert.ToHexString).ToList();
-        var batchHexSet = distinctBatchIds.Select(Convert.ToHexString).ToHashSet(StringComparer.Ordinal);
-        var batches = inMemory
-            ? (await context.Reconciliationbatches.AsNoTracking()
-                .Select(b => new { b.BatchId, b.MenuVersionId })
-                .ToListAsync(token))
-                .Where(b => batchHexSet.Contains(Convert.ToHexString(b.BatchId)))
-                .ToList()
-            : await context.Reconciliationbatches.AsNoTracking()
-                .Where(b => distinctBatchIds.Contains(b.BatchId))
-                .Select(b => new { b.BatchId, b.MenuVersionId })
-                .ToListAsync(token);
+        var batches = await context.Reconciliationbatches.AsNoTracking()
+            .Where(b => distinctBatchIds.Contains(b.BatchId))
+            .Select(b => new { b.BatchId, b.MenuVersionId })
+            .ToListAsync(token);
 
         var customerByBatchHex = new Dictionary<string, string?>(StringComparer.Ordinal);
         if (batches.Count > 0)
         {
             var mvIds = batches.Select(b => b.MenuVersionId).DistinctBy(Convert.ToHexString).ToList();
-            var mvHexSet = mvIds.Select(Convert.ToHexString).ToHashSet(StringComparer.Ordinal);
-            var menuVersions = inMemory
-                ? (await context.Menuversions.AsNoTracking()
-                    .Include(mv => mv.Customer)
-                    .ToListAsync(token))
-                    .Where(mv => mvHexSet.Contains(Convert.ToHexString(mv.MenuVersionId)))
-                    .ToDictionary(mv => Convert.ToHexString(mv.MenuVersionId), mv => mv.Customer?.CustomerName, StringComparer.Ordinal)
-                : await context.Menuversions.AsNoTracking()
-                    .Where(mv => mvIds.Contains(mv.MenuVersionId))
-                    .Select(mv => new { mv.MenuVersionId, CustomerName = mv.Customer != null ? mv.Customer.CustomerName : null })
-                    .ToDictionaryAsync(mv => Convert.ToHexString(mv.MenuVersionId), mv => mv.CustomerName, StringComparer.Ordinal, token);
+            var menuVersions = await context.Menuversions.AsNoTracking()
+                .Where(mv => mvIds.Contains(mv.MenuVersionId))
+                .Select(mv => new { mv.MenuVersionId, CustomerName = mv.Customer != null ? mv.Customer.CustomerName : null })
+                .ToDictionaryAsync(mv => Convert.ToHexString(mv.MenuVersionId), mv => mv.CustomerName, StringComparer.Ordinal, token);
 
             foreach (var b in batches)
             {
@@ -193,52 +181,39 @@ internal sealed class MrxTransactionHistoryQuery(IpcManagementContext context)
 
         // 2. Batch-load earliest Issue.CreatedAt per (ReconciliationBatchId, IssueDate) & latest AuditLog.Reason for issue lines
         var issueRows = rows.Where(r => !r.IsReturn).ToList();
-        var minIssueCreatedAtByBatchDate = new Dictionary<(string BatchHex, DateOnly Date), DateTime>();
+        var earliestIssueByBatchDate = new Dictionary<(string BatchHex, DateOnly Date), (DateTime CreatedAt, string IssueHex)>();
         var issueReasonByLineHex = new Dictionary<string, string?>(StringComparer.Ordinal);
 
         if (issueRows.Count > 0)
         {
             var issueBatchIds = issueRows.Select(r => r.BatchId).DistinctBy(Convert.ToHexString).ToList();
-            var issueBatchHexSet = issueBatchIds.Select(Convert.ToHexString).ToHashSet(StringComparer.Ordinal);
             var issueDates = issueRows.Select(r => r.Date).Distinct().ToList();
 
-            var batchIssues = inMemory
-                ? (await context.Inventoryissues.AsNoTracking()
-                    .Where(i => i.ReconciliationBatchId != null && issueDates.Contains(i.IssueDate))
-                    .Select(i => new { BatchId = i.ReconciliationBatchId!, i.IssueDate, i.CreatedAt })
-                    .ToListAsync(token))
-                    .Where(i => issueBatchHexSet.Contains(Convert.ToHexString(i.BatchId)))
-                    .ToList()
-                : await context.Inventoryissues.AsNoTracking()
-                    .Where(i => i.ReconciliationBatchId != null
-                        && issueBatchIds.Contains(i.ReconciliationBatchId)
-                        && issueDates.Contains(i.IssueDate))
-                    .Select(i => new { BatchId = i.ReconciliationBatchId!, i.IssueDate, i.CreatedAt })
-                    .ToListAsync(token);
+            var batchIssues = await context.Inventoryissues.AsNoTracking()
+                .Where(i => i.ReconciliationBatchId != null
+                    && issueBatchIds.Contains(i.ReconciliationBatchId)
+                    && issueDates.Contains(i.IssueDate))
+                .Select(i => new { BatchId = i.ReconciliationBatchId!, i.IssueDate, i.CreatedAt, i.IssueId })
+                .ToListAsync(token);
 
             foreach (var group in batchIssues.GroupBy(i => (Convert.ToHexString(i.BatchId), i.IssueDate)))
             {
-                minIssueCreatedAtByBatchDate[group.Key] = group.Min(i => i.CreatedAt);
+                var earliest = group
+                    .Select(i => (i.CreatedAt, IssueHex: Convert.ToHexString(i.IssueId)))
+                    .OrderBy(x => x.CreatedAt)
+                    .ThenBy(x => x.IssueHex, StringComparer.Ordinal)
+                    .First();
+                earliestIssueByBatchDate[group.Key] = earliest;
             }
 
             var issueLineIds = issueRows.Select(r => r.LineId).DistinctBy(Convert.ToHexString).ToList();
-            var issueLineHexSet = issueLineIds.Select(Convert.ToHexString).ToHashSet(StringComparer.Ordinal);
-            var audits = inMemory
-                ? (await context.Auditlogs.AsNoTracking()
-                    .Where(a => a.EntityId != null
-                        && a.EntityName == nameof(InventoryIssueLine)
-                        && a.FieldName == nameof(InventoryIssueLine.IssuedQty))
-                    .Select(a => new { EntityId = a.EntityId!, a.ChangedAt, a.Reason })
-                    .ToListAsync(token))
-                    .Where(a => issueLineHexSet.Contains(Convert.ToHexString(a.EntityId)))
-                    .ToList()
-                : await context.Auditlogs.AsNoTracking()
-                    .Where(a => a.EntityId != null
-                        && a.EntityName == nameof(InventoryIssueLine)
-                        && a.FieldName == nameof(InventoryIssueLine.IssuedQty)
-                        && issueLineIds.Contains(a.EntityId))
-                    .Select(a => new { EntityId = a.EntityId!, a.ChangedAt, a.Reason })
-                    .ToListAsync(token);
+            var audits = await context.Auditlogs.AsNoTracking()
+                .Where(a => a.EntityId != null
+                    && a.EntityName == nameof(InventoryIssueLine)
+                    && a.FieldName == nameof(InventoryIssueLine.IssuedQty)
+                    && issueLineIds.Contains(a.EntityId))
+                .Select(a => new { EntityId = a.EntityId!, a.ChangedAt, a.Reason })
+                .ToListAsync(token);
 
             foreach (var group in audits.GroupBy(a => Convert.ToHexString(a.EntityId), StringComparer.Ordinal))
             {
@@ -256,13 +231,17 @@ internal sealed class MrxTransactionHistoryQuery(IpcManagementContext context)
             string? reason;
             if (row.IsReturn)
             {
-                transactionType = "PHYSICAL_RETURN";
+                transactionType = string.Equals(row.ReturnType, "WASTE", StringComparison.OrdinalIgnoreCase)
+                    ? "WASTE"
+                    : "PHYSICAL_RETURN";
                 reason = row.StaticReason;
             }
             else
             {
-                var hasEarlierIssue = minIssueCreatedAtByBatchDate.TryGetValue((batchHex, row.Date), out var minCreated)
-                    && minCreated < row.CreatedAt;
+                var rowIssueHex = row.IssueId is null ? string.Empty : Convert.ToHexString(row.IssueId);
+                var hasEarlierIssue = earliestIssueByBatchDate.TryGetValue((batchHex, row.Date), out var earliest)
+                    && (earliest.CreatedAt < row.CreatedAt
+                        || (earliest.CreatedAt == row.CreatedAt && !string.Equals(earliest.IssueHex, rowIssueHex, StringComparison.Ordinal)));
                 transactionType = hasEarlierIssue ? "SUPPLEMENTAL_ISSUE" : "INITIAL_ISSUE";
                 issueReasonByLineHex.TryGetValue(Convert.ToHexString(row.LineId), out reason);
             }
@@ -292,6 +271,8 @@ internal sealed class MrxTransactionHistoryQuery(IpcManagementContext context)
     private sealed class BaseRow
     {
         public bool IsReturn { get; init; }
+        public string? ReturnType { get; init; }
+        public byte[]? IssueId { get; init; }
         public string DocumentCode { get; init; } = string.Empty;
         public DateOnly Date { get; init; }
         public byte[] BatchId { get; init; } = [];

@@ -44,33 +44,15 @@ public sealed class PurchaseSupplierDecisionService : IPurchaseSupplierDecisionS
             throw new ArgumentException("Mã tham chiếu không hợp lệ.");
         }
 
-        var lineQuery = _context.Purchaserequestlines
+        var line = await _context.Purchaserequestlines
             .AsNoTracking()
             .Include(item => item.PurchaseRequest)
             .Include(item => item.Ingredient)
-            .Include(item => item.Unit);
-        PurchaseRequestLine? line;
-        if (string.Equals(
-                _context.Database.ProviderName,
-                "Microsoft.EntityFrameworkCore.InMemory",
-                StringComparison.Ordinal))
-        {
-            var trackedAndStored = _context.ChangeTracker.Entries<PurchaseRequestLine>()
-                .Select(entry => entry.Entity)
-                .Concat(await lineQuery.ToListAsync(cancellationToken))
-                .DistinctBy(item => PurchaseSupplierDecisionPolicy.BuildKey(item.PurchaseRequestLineId));
-            line = trackedAndStored.FirstOrDefault(item =>
-
-                item.PurchaseRequestId.SequenceEqual(purchaseRequestId) &&
-                item.PurchaseRequestLineId.SequenceEqual(purchaseRequestLineId));
-        }
-        else
-        {
-            line = await lineQuery.FirstOrDefaultAsync(item =>
+            .Include(item => item.Unit)
+            .FirstOrDefaultAsync(item =>
                 item.PurchaseRequestId == purchaseRequestId &&
                 item.PurchaseRequestLineId == purchaseRequestLineId,
                 cancellationToken);
-        }
 
         if (line is null)
         {
@@ -78,39 +60,17 @@ public sealed class PurchaseSupplierDecisionService : IPurchaseSupplierDecisionS
         }
 
         var asOfDate = line.PurchaseRequest.PurchaseForDate;
-        var isInMemoryProvider = string.Equals(
-            _context.Database.ProviderName,
-            "Microsoft.EntityFrameworkCore.InMemory",
-            StringComparison.Ordinal);
-        var quotationQuery = _context.Supplierquotations
+        var queriedQuotations = await _context.Supplierquotations
             .AsNoTracking()
             .Include(item => item.Supplier)
-            .AsQueryable();
-        if (!isInMemoryProvider)
-        {
-            quotationQuery = quotationQuery.Where(item =>
+            .Where(item =>
                 item.IngredientId == line.IngredientId &&
                 item.IsActive != false &&
                 item.Supplier.IsActive != false &&
                 item.UnitPrice > 0 &&
                 item.EffectiveFrom <= asOfDate &&
-                (item.EffectiveTo == null || item.EffectiveTo >= asOfDate));
-        }
-
-        var queriedQuotations = (isInMemoryProvider
-
-                ? _context.ChangeTracker.Entries<SupplierQuotation>()
-                    .Select(entry => entry.Entity)
-                    .Concat(await quotationQuery.ToListAsync(cancellationToken))
-                    .DistinctBy(item => PurchaseSupplierDecisionPolicy.BuildKey(item.QuotationId))
-                : await quotationQuery.ToListAsync(cancellationToken))
-            .Where(item =>
-                item.IngredientId.SequenceEqual(line.IngredientId) &&
-                item.IsActive != false &&
-                item.Supplier.IsActive != false &&
-                item.UnitPrice > 0 &&
-                item.EffectiveFrom <= asOfDate &&
-                (item.EffectiveTo == null || item.EffectiveTo >= asOfDate));
+                (item.EffectiveTo == null || item.EffectiveTo >= asOfDate))
+            .ToListAsync(cancellationToken);
         var quotations = queriedQuotations
             .OrderBy(item => item.UnitPrice)
             .ThenByDescending(item => item.EffectiveFrom)
@@ -139,35 +99,18 @@ public sealed class PurchaseSupplierDecisionService : IPurchaseSupplierDecisionS
             };
         }
 
-        var receiptLineQuery = _context.Inventoryreceiptlines
+        var queriedReceiptLines = await _context.Inventoryreceiptlines
             .AsNoTracking()
             .Include(item => item.Receipt)
                 .ThenInclude(receipt => receipt.Supplier)
             .Include(item => item.Unit)
-            .AsQueryable();
-        if (!isInMemoryProvider)
-        {
-            receiptLineQuery = receiptLineQuery.Where(item =>
+            .Where(item =>
                 item.IngredientId == line.IngredientId &&
                 item.Quantity > 0 &&
                 item.UnitPrice > 0 &&
                 item.Receipt.ReceiptDate <= asOfDate &&
-                item.Receipt.Supplier.IsActive != false);
-
-        }
-
-        var queriedReceiptLines = (isInMemoryProvider
-                ? _context.ChangeTracker.Entries<InventoryReceiptLine>()
-                    .Select(entry => entry.Entity)
-                    .Concat(await receiptLineQuery.ToListAsync(cancellationToken))
-                    .DistinctBy(item => PurchaseSupplierDecisionPolicy.BuildKey(item.ReceiptLineId))
-                : await receiptLineQuery.ToListAsync(cancellationToken))
-            .Where(item =>
-                item.IngredientId.SequenceEqual(line.IngredientId) &&
-                item.Quantity > 0 &&
-                item.UnitPrice > 0 &&
-                item.Receipt.ReceiptDate <= asOfDate &&
-                item.Receipt.Supplier.IsActive != false);
+                item.Receipt.Supplier.IsActive != false)
+            .ToListAsync(cancellationToken);
         var receiptLines = queriedReceiptLines
             .OrderByDescending(item => item.Receipt.ReceiptDate)
             .ThenByDescending(item => item.Receipt.CreatedAt)
@@ -269,31 +212,15 @@ public sealed class PurchaseSupplierDecisionService : IPurchaseSupplierDecisionS
         return await _transactionRunner.ExecuteAsync(
             async token =>
             {
-                var lineQuery = _context.Purchaserequestlines
-            .Include(item => item.PurchaseRequest)
-            .Include(item => item.SupplierDecisions)
-            .Include(item => item.Ingredient)
-            .Include(item => item.Unit)
-            .AsQueryable();
-                PurchaseRequestLine? line;
-                if (string.Equals(
-                        _context.Database.ProviderName,
-                        "Microsoft.EntityFrameworkCore.InMemory",
-                        StringComparison.Ordinal))
-                {
-                    line = _context.ChangeTracker.Entries<PurchaseRequestLine>()
-                        .Select(entry => entry.Entity)
-                        .FirstOrDefault(item =>
-                            item.PurchaseRequestId.SequenceEqual(purchaseRequestId) &&
-                            item.PurchaseRequestLineId.SequenceEqual(purchaseRequestLineId));
-                }
-                else
-                {
-                    line = await lineQuery.FirstOrDefaultAsync(item =>
+                var line = await _context.Purchaserequestlines
+                    .Include(item => item.PurchaseRequest)
+                    .Include(item => item.SupplierDecisions)
+                    .Include(item => item.Ingredient)
+                    .Include(item => item.Unit)
+                    .FirstOrDefaultAsync(item =>
                         item.PurchaseRequestId == purchaseRequestId &&
                         item.PurchaseRequestLineId == purchaseRequestLineId,
-                        token);
-                }
+                        cancellationToken);
 
                 if (line is null)
                 {
@@ -380,10 +307,9 @@ public sealed class PurchaseSupplierDecisionService : IPurchaseSupplierDecisionS
                 {
                     currentDecision.Status = "SUPERSEDED";
                     currentDecision.CurrentDecisionKey = null;
-                    currentDecision.SupersededByDecisionId = decisionId;
+                    currentDecision.SupersededByDecisionId = currentDecision.PurchaseLineSupplierDecisionId;
                     currentDecision.ConcurrencyVersion++;
                     await _context.SaveChangesAsync(token);
-
                 }
 
                 var decision = new PurchaseLineSupplierDecision
@@ -420,6 +346,11 @@ public sealed class PurchaseSupplierDecisionService : IPurchaseSupplierDecisionS
                 line.IsLegacySupplierSnapshot = false;
                 line.SupplierDecisions.Add(decision);
                 _context.Purchaselinesupplierdecisions.Add(decision);
+                if (currentDecision is not null)
+                {
+                    await _context.SaveChangesAsync(token);
+                    currentDecision.SupersededByDecisionId = decisionId;
+                }
 
                 await UpsertPriceExceptionAsync(
                     decision,

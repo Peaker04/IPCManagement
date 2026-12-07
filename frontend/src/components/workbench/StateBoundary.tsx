@@ -4,6 +4,7 @@ import { AlertCircle, AlertTriangle, Boxes, FileClock, FileCheck, FileSpreadshee
 import { Button } from '../ui/button';
 import { WorkbenchSkeleton, type SkeletonGeometry } from './WorkbenchSkeleton';
 import { LOADING_INDICATOR_DELAY_MS, useDeferredSkeleton } from '../../hooks/useDeferredSkeleton';
+import { formatDisplayErrorMessage } from '../../utils/errorMessages';
 
 export type EmptyScenario =
   | 'true-empty'
@@ -280,7 +281,7 @@ export function StateBoundary({
   // 4. Error State (Non-destructive when existing data is available; excludes 404 which is an Empty State)
   // Recoverable refresh errors use the stable content region below.
   if (error && !hasExistingData && !isResourceNotFound && !isLineageMissing409) {
-    const message = typeof error === 'string' ? error : error.message || 'Đã xảy ra lỗi khi tải dữ liệu.';
+    const message = formatDisplayErrorMessage(error);
 
     if (scope === 'widget') {
       return (
@@ -289,9 +290,9 @@ export function StateBoundary({
             <AlertCircle size={14} className="text-rose-600 shrink-0" aria-hidden="true" />
             <span>Không thể tải khối dữ liệu</span>
           </div>
-          <p className="text-[11px] text-slate-500 mb-2 max-w-xs">{message}</p>
+          <p className="text-xs text-slate-500 mb-2 max-w-xs">{message}</p>
           {onRetry && (
-            <Button variant="outline" size="xs" onClick={onRetry} className="h-6 px-2 text-[11px] bg-white">
+            <Button variant="outline" size="xs" onClick={onRetry} className="h-6 px-2 text-xs bg-white">
               Thử lại
             </Button>
           )}
@@ -301,11 +302,11 @@ export function StateBoundary({
 
     return (
       <div role="alert" className={clsx('flex-1 min-h-0 w-full flex flex-col items-center justify-center p-8 bg-white text-center', className)}>
-        <div aria-hidden="true" className="w-12 h-12 rounded-lg bg-rose-50 border border-rose-200 flex items-center justify-center mb-3 text-rose-500">
+        <div aria-hidden="true" className="w-12 h-12 rounded-lg bg-rose-50 border border-rose-200 flex items-center justify-center mb-3 text-rose-600">
           <AlertCircle size={24} strokeWidth={1.75} />
         </div>
         <h3 className="text-sm font-semibold text-slate-900 mb-1">Không thể tải dữ liệu</h3>
-        <p className="text-xs text-slate-500 max-w-md mb-4">{message}</p>
+        <p className="text-xs text-slate-600 max-w-md mb-4 leading-relaxed">{message}</p>
         {onRetry && (
           <Button variant="outline" size="sm" onClick={onRetry}>
             Thử lại
@@ -333,9 +334,9 @@ export function StateBoundary({
         <div className={clsx('p-3.5 rounded border border-slate-200 bg-slate-50/50 flex flex-col items-center justify-center text-center min-h-[96px] w-full', className)}>
           {createElement(emptyIconComponent, { size: 18, className: 'text-slate-400 mb-1', 'aria-hidden': true })}
           <p className="text-xs font-medium text-slate-700">{content.title}</p>
-          {description && <p className="text-[11px] text-slate-400 max-w-xs mb-2">{description}</p>}
+          {description && <p className="text-xs text-slate-500 max-w-xs mb-2">{description}</p>}
           {content.action && effectiveOnAction && (
-            <Button variant="outline" size="xs" onClick={effectiveOnAction} className="h-6 px-2 text-[11px] bg-white">
+            <Button variant="outline" size="xs" onClick={effectiveOnAction} className="h-6 px-2 text-xs bg-white">
               {content.action}
             </Button>
           )}
@@ -371,7 +372,7 @@ export function StateBoundary({
     'px-4 py-2 text-xs bg-rose-50 border-rose-200 text-rose-800 flex items-center justify-between shrink-0',
     recoverableNoticePlacement === 'bottom' ? 'border-t' : 'border-b',
   )}>
-    <span><strong>Không thể tải dữ liệu</strong>: <span>{typeof error === 'string' ? error : error.message || 'Đã xảy ra lỗi khi tải dữ liệu.'}</span></span>
+    <span><strong>Không thể tải dữ liệu</strong>: <span>{formatDisplayErrorMessage(error)}</span></span>
     {onRetry && <Button variant="outline" size="xs" disabled={isFetching && recoverableNoticePlacement === 'top'}
       aria-disabled={isFetching || undefined} onClick={() => { if (!isFetching) onRetry(); }} className="h-6 px-2 text-xs">{isFetching ? 'Đang thử lại…' : 'Thử lại'}</Button>}
   </div>;

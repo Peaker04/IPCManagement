@@ -18,16 +18,11 @@ internal static class MrxAuditJournalQuery
     internal static async Task<(IReadOnlyList<Item> Items, IReadOnlyDictionary<string, Material> Materials, int Total)> PageAsync(
         IpcManagementContext context, IQueryable<AuditLog> scoped, byte[] batchId, PagedRequestDto page, CancellationToken token)
     {
-        var inMemory = context.Database.ProviderName == "Microsoft.EntityFrameworkCore.InMemory";
-        var batchKey = Convert.ToHexString(batchId);
-        var inventory = context.Inventoryissues.AsNoTracking();
-        var issuesQuery = inMemory
-            ? inventory.Where(issue => issue.ReconciliationBatchId != null && Convert.ToHexString(issue.ReconciliationBatchId) == batchKey)
-            : inventory.Where(issue => issue.ReconciliationBatchId == batchId);
+        var issuesQuery = context.Inventoryissues.AsNoTracking()
+            .Where(issue => issue.ReconciliationBatchId == batchId);
         var issues = await issuesQuery.Select(issue => new Issue(issue.IssueId, issue.IssueCode, issue.IssueDate, issue.CreatedAt, issue.IssuedBy)).ToListAsync(token);
         var issueById = issues.ToDictionary(issue => Convert.ToHexString(issue.Id), StringComparer.Ordinal);
-        var lines = inMemory ? await LoadInMemoryLinesAsync(context, issueById.Keys.ToHashSet(StringComparer.Ordinal), token)
-            : await (from line in context.Inventoryissuelines.AsNoTracking()
+        var lines = await (from line in context.Inventoryissuelines.AsNoTracking()
                            join issue in issuesQuery on line.IssueId equals issue.IssueId
                            join ingredient in context.Ingredients on line.IngredientId equals ingredient.IngredientId into ingredients
                            from ingredient in ingredients.DefaultIfEmpty()
@@ -96,10 +91,7 @@ internal static class MrxAuditJournalQuery
         var skip = Math.Min(ordered.Count, (long)(page.PageNumber - 1) * page.PageSize);
         var selected = ordered.Skip((int)skip).Take(page.PageSize).ToList();
         var eventIds = selected.SelectMany(group => group.Keys).Select(key => key.AuditId).ToList();
-        var eventKeys = inMemory ? eventIds.Select(Convert.ToHexString).ToHashSet(StringComparer.Ordinal) : null;
-        var selectedEvents = inMemory
-            ? scoped.Where(log => eventKeys!.Contains(Convert.ToHexString(log.AuditId)))
-            : scoped.Where(log => eventIds.Contains(log.AuditId));
+        var selectedEvents = scoped.Where(log => eventIds.Contains(log.AuditId));
         var events = eventIds.Count == 0 ? [] : await selectedEvents.ToListAsync(token);
         var byAuditId = events.ToDictionary(log => Convert.ToHexString(log.AuditId), StringComparer.Ordinal);
         var items = selected.Select(group => new Item(
@@ -147,15 +139,4 @@ internal static class MrxAuditJournalQuery
             });
         }
     }
-
-    private static Task<List<Line>> LoadInMemoryLinesAsync(IpcManagementContext context, HashSet<string> issueKeys, CancellationToken token)
-        => (from line in context.Inventoryissuelines.AsNoTracking()
-            where issueKeys.Contains(Convert.ToHexString(line.IssueId))
-            join ingredient in context.Ingredients on Convert.ToHexString(line.IngredientId) equals Convert.ToHexString(ingredient.IngredientId) into ingredients
-            from ingredient in ingredients.DefaultIfEmpty()
-            join unit in context.Units on Convert.ToHexString(line.UnitId) equals Convert.ToHexString(unit.UnitId) into units
-            from unit in units.DefaultIfEmpty()
-            select new Line(line.IssueLineId, line.IssueId, line.ReconciliationBatchLineId, line.ReconciliationBatchDailyLineId, line.IssuedQty,
-                new Material(ingredient == null ? null : ingredient.IngredientName,
-                    ingredient == null ? null : ingredient.IngredientCode, unit == null ? null : unit.UnitName))).ToListAsync(token);
 }

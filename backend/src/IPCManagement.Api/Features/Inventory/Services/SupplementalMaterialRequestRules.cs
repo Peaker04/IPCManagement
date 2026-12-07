@@ -88,12 +88,6 @@ internal static class SupplementalMaterialRequestRules
             ? PendingStatus
             : status?.Trim().ToUpperInvariant() ?? PendingStatus;
 
-    internal static bool IsInMemory(IpcManagementContext context)
-        => string.Equals(
-            context.Database.ProviderName,
-            "Microsoft.EntityFrameworkCore.InMemory",
-            StringComparison.Ordinal);
-
     internal static bool IsOpenIssueLineUniqueViolation(DbUpdateException exception)
     {
         for (var inner = exception.InnerException; inner is not null; inner = inner.InnerException)

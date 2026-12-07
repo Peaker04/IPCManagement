@@ -42,7 +42,7 @@ export function MrxCookingDishListBranch({ groups, emptyFilterState }: MrxCookin
   const selected = groups.find(group => group.key === selectedKey) ?? groups[0];
   if (printing) return <div>{groups.map(group => <CookingDishDetail key={group.key} group={group} />)}</div>;
   return <SplitView
-    masterWidthClass="w-full lg:w-5/12"
+    masterWidthClass="w-full lg:w-4/12"
     hasActiveDetail={Boolean(selectedKey && groups.some(group => group.key === selectedKey))}
     onBackToMaster={() => setSelectedKey(null)}
     master={groups.length > 0 ? <div>{groups.map(group => <section key={group.key} aria-label={`Món ${group.dishName} · ${group.menuVariant}`} className="border-b border-slate-200">
@@ -68,11 +68,11 @@ export function MrxCookingDishListBranch({ groups, emptyFilterState }: MrxCookin
 function CookingIngredientHeader() {
   return <thead className="sticky top-0 z-20 bg-slate-100 border-b border-slate-200">
     <tr className="text-xs font-semibold text-slate-600">
-      <th className="sticky left-0 z-30 h-8 px-3 text-left w-[22%] bg-slate-100" scope="col">Nguyên liệu</th>
-      <th className="h-8 px-3 text-center w-[16%]" scope="col">ĐVT</th>
-      <th className="h-8 px-3 text-right w-[20%]" scope="col">Định mức / suất</th>
-      <th className="h-8 px-3 text-right w-[16%]" scope="col">Hao hụt (%)</th>
-      <th className="h-8 px-3 text-right w-[26%]" scope="col">Tổng lượng cần</th>
+      <th className="sticky left-0 z-30 h-8 px-3 text-left w-[30%] bg-slate-100" scope="col">Nguyên liệu</th>
+      <th className="h-8 px-2 text-center w-[11%]" scope="col">ĐVT</th>
+      <th className="h-8 px-2.5 text-right w-[20%]" scope="col">Định mức / suất</th>
+      <th className="h-8 px-2.5 text-right w-[14%]" scope="col">Hao hụt (%)</th>
+      <th className="h-8 px-3 text-right w-[25%]" scope="col">Tổng lượng cần</th>
     </tr>
   </thead>;
 }
@@ -85,7 +85,7 @@ function CookingDishEmptyDetail() {
           <span className="text-xs font-semibold text-slate-600">Chi tiết nguyên liệu theo món</span>
         </div>
         <div className="mrx-cooking-ingredients flex-1 min-h-0 overflow-x-auto">
-          <table className="w-full h-full min-w-[760px] text-sm border-collapse table-fixed">
+          <table className="w-full h-full min-w-[600px] text-sm border-collapse table-fixed">
             <CookingIngredientHeader />
             <tbody className="divide-y divide-slate-100">
               <tr className="h-full" aria-hidden="true"><td colSpan={5} className="h-full" /></tr>
@@ -123,24 +123,24 @@ function CookingDishDetail({ group }: { group: DishGroup }) {
 
           {/* Ingredients Table */}
           <div className="mrx-cooking-ingredients overflow-x-auto" role="region" aria-label="Bảng định mức nguyên liệu" tabIndex={0}>
-            <table className="w-full min-w-[760px] text-sm border-collapse table-fixed">
+            <table className="w-full min-w-[600px] text-sm border-collapse table-fixed">
               <CookingIngredientHeader />
               <tbody className="divide-y divide-slate-100">
                 {group.rows.map((row, idx) => (
-                  <tr key={`${row.ingredientCode}-${idx}`} className="h-9 hover:bg-slate-50/60">
-                    <td className="sticky left-0 bg-white px-3 wrap-anywhere text-sm text-slate-900">
-                      <span className="font-medium">{row.ingredientName}</span>
-                      {row.ingredientCode?.trim() && <span className="ml-1.5 text-xs font-mono text-slate-400">
-                        <IdentifierText value={row.ingredientCode} />
+                  <tr key={`${row.ingredientCode}-${idx}`} className="h-10 hover:bg-slate-50/60">
+                    <td className="sticky left-0 bg-white px-3 py-1 wrap-anywhere text-sm text-slate-900">
+                      <span className="block font-medium leading-tight">{row.ingredientName}</span>
+                      {row.ingredientCode?.trim() && <span className="block text-xs font-mono text-slate-400">
+                        <IdentifierText value={row.ingredientCode} className="py-0 leading-4" />
                       </span>}
                     </td>
-                    <td className="px-3 wrap-anywhere text-center font-mono text-xs text-slate-600">
+                    <td className="px-2 wrap-anywhere text-center font-mono text-xs text-slate-600">
                       {row.unitName || 'Chưa rõ đơn vị'}
                     </td>
-                    <td className="px-3 text-right font-mono text-sm tabular-nums text-slate-800" title={row.quantityUnavailableReasonCode ? 'Thiếu bằng chứng quy đổi đóng băng; tổng lượng cần vẫn theo nguồn đã lưu.' : undefined}>
+                    <td className="px-2.5 text-right font-mono text-sm tabular-nums text-slate-800" title={row.quantityUnavailableReasonCode ? 'Thiếu bằng chứng quy đổi đóng băng; tổng lượng cần vẫn theo nguồn đã lưu.' : undefined}>
                       <Num value={row.bomQuantityPerServing} format="rate" />
                     </td>
-                    <td className="px-3 text-right font-mono text-xs tabular-nums text-slate-500">
+                    <td className="px-2.5 text-right font-mono text-xs tabular-nums text-slate-500">
                       <Num value={row.wasteRatePercent} format="rate" suffix={row.wasteRatePercent != null ? '%' : ''} />
                     </td>
                     <td className="px-3 text-right font-mono text-sm font-bold tabular-nums text-slate-900">

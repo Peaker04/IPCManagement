@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react';
 import { ReconciliationHeaderBranch } from '../features/reconciliation/branches/ReconciliationHeaderBranch';
 import { MrxBatchHeaderBranch } from '../features/weekly-menu/branches/MrxBatchHeaderBranch';
 import { MrxDailyHeaderBranch } from '../features/warehouse/branches/MrxDailyHeaderBranch';
+import { TelemetrySubbar } from '../components/workbench/TelemetrySubbar';
 import type { MrxBatch, MrxBatchSummary } from '../api/mrxApi';
 
 describe('Zero-Jitter Header Geometry & Reserved Badge Anchors', () => {
@@ -84,12 +85,6 @@ describe('Zero-Jitter Header Geometry & Reserved Badge Anchors', () => {
         isRefreshing={false}
         onRefresh={vi.fn()}
         onOpenImport={vi.fn()}
-        onOpenDishes={vi.fn()}
-        isAdmin={false}
-        changeInboxCount={0}
-        onOpenReviewRequest={vi.fn()}
-        hasSourceLines={false}
-        onOpenSourceChange={vi.fn()}
         primaryAction={null}
       />
     );
@@ -103,7 +98,7 @@ describe('Zero-Jitter Header Geometry & Reserved Badge Anchors', () => {
       <MrxDailyHeaderBranch
         batches={[{
           batchId: 'b1', status: 'IN_PROGRESS', version: 1, createdAt: '2026-09-21T00:00:00Z',
-          customerId: 'c1', customerCode: 'DAV', customerName: 'Draxlmaier', weekStartDate: '2026-09-21', weekEndDate: '2026-09-27',
+          customerId: 'c1', customerCode: 'DAV', customerName: 'Draxlmaier', weekStartDate: '2026-09-21', weekEndDate: '2026-09-26',
         } satisfies MrxBatchSummary]}
         activeBatchId="b1"
         onSelectBatch={vi.fn()}
@@ -178,5 +173,33 @@ describe('Zero-Jitter Header Geometry & Reserved Badge Anchors', () => {
     const slot = container.querySelector('.min-w-\\[110px\\]');
     expect(slot?.querySelector('.animate-in')).toBeNull();
     expect(screen.queryByText('Chờ hoàn tất xuất kho các ngày')).not.toBeInTheDocument();
+  });
+
+  it('TelemetrySubbar omits border-l when telemetryPills is absent and preserves divider when present', () => {
+    const { container, rerender } = render(
+      <TelemetrySubbar
+        responsive
+        leftControls={<span>Tiêu đề</span>}
+        telemetryPills={null}
+        rightActions={<button type="button">Tải Excel</button>}
+      />
+    );
+
+    const actionWrapNoPills = screen.getByRole('button', { name: 'Tải Excel' }).parentElement!;
+    expect(actionWrapNoPills).not.toHaveClass('border-l');
+    expect(actionWrapNoPills.parentElement).toHaveClass('ml-auto');
+    expect(container.firstElementChild).not.toHaveClass('mrx-tools-subbar');
+
+    rerender(
+      <TelemetrySubbar
+        responsive
+        leftControls={<span>Tiêu đề</span>}
+        telemetryPills={<span>Tổng: 3</span>}
+        rightActions={<button type="button">Tải Excel</button>}
+      />
+    );
+
+    const actionWrapWithPills = screen.getByRole('button', { name: 'Tải Excel' }).parentElement!;
+    expect(actionWrapWithPills).toHaveClass('border-l');
   });
 });

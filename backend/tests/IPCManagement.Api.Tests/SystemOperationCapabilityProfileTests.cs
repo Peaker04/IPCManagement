@@ -86,13 +86,14 @@ public sealed class SystemOperationCapabilityProfileTests
     public async Task Controller_get_publishes_capabilities_inside_the_authenticated_snapshot_envelope()
     {
         await using var context = CreateContext();
+        var actor = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureUser(context);
         context.Systemoperationmodes.Add(new SystemOperationMode
         {
             Id = 1,
             Mode = SystemOperationEligibility.MaterialReconciliation,
             Version = 3,
             UpdatedAt = DateTime.UtcNow,
-            UpdatedBy = Guid.NewGuid().ToByteArray()
+            UpdatedBy = actor.UserId
         });
         await context.SaveChangesAsync();
         var runner = new ImmediateTransactionRunner();
@@ -120,6 +121,7 @@ public sealed class SystemOperationCapabilityProfileTests
     public async Task Get_and_successful_change_return_capabilities_for_resulting_mode()
     {
         await using var context = CreateContext();
+        var actor = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureUser(context);
         var updatedAt = DateTime.UtcNow.AddMinutes(-5);
         context.Systemoperationmodes.Add(new SystemOperationMode
         {
@@ -127,7 +129,7 @@ public sealed class SystemOperationCapabilityProfileTests
             Mode = SystemOperationEligibility.Default,
             Version = 1,
             UpdatedAt = updatedAt,
-            UpdatedBy = Guid.NewGuid().ToByteArray()
+            UpdatedBy = actor.UserId
         });
         await context.SaveChangesAsync();
         var service = new SystemOperationModeService(
@@ -142,7 +144,7 @@ public sealed class SystemOperationCapabilityProfileTests
                 ExpectedVersion: 1,
                 Confirmed: true,
                 Reason: null),
-            Guid.NewGuid().ToString());
+            GuidHelper.ToGuidString(actor.UserId));
 
         Assert.Equal(ExpectedDefaultNavigation, before.Capabilities.Navigation);
         Assert.Equal(33, before.Capabilities.PageTabs.Sum(group => group.Value.Count));
@@ -157,10 +159,5 @@ public sealed class SystemOperationCapabilityProfileTests
     }
 
     private static IpcManagementContext CreateContext()
-    {
-        var options = new DbContextOptionsBuilder<IpcManagementContext>()
-            .UseInMemoryDatabase($"system-operation-capabilities-{Guid.NewGuid():N}")
-            .Options;
-        return new IpcManagementContext(options);
-    }
+        => IPCManagement.Api.Tests.Infrastructure.SqliteRelationalTestDatabase.CreateSingleContext();
 }

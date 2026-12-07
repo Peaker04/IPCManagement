@@ -16,31 +16,21 @@ public sealed class ReconciliationKitchenExportService(IpcManagementContext cont
     public async Task<ReconciliationKitchenCookingExportDto?> GetAsync(string batchId, CancellationToken token = default)
     {
         var id = ReconciliationBatchService.RequiredId(batchId);
-        var inMemory = string.Equals(context.Database.ProviderName, "Microsoft.EntityFrameworkCore.InMemory", StringComparison.Ordinal);
-        var batch = inMemory
-            ? (await context.Reconciliationbatches.AsNoTracking().ToListAsync(token)).SingleOrDefault(item => item.BatchId.SequenceEqual(id))
-            : await context.Reconciliationbatches.AsNoTracking().SingleOrDefaultAsync(item => item.BatchId == id, token);
+        var batch = await context.Reconciliationbatches.AsNoTracking().SingleOrDefaultAsync(item => item.BatchId == id, token);
         if (batch is null) return null;
         var extras = await ReconciliationApprovedSupplementalQuery.LoadAsync(context, [id], token);
         var extraDailyIds = extras.Select(x => Convert.ToHexString(x.DemandMaterial.DailyLineId)).ToHashSet(StringComparer.Ordinal);
 
-        var dailyLines = inMemory
-            ? (await context.Reconciliationbatchdailylines.AsNoTracking().ToListAsync(token)).Where(item => item.BatchId.SequenceEqual(id)).ToList()
-            : await context.Reconciliationbatchdailylines.AsNoTracking().Where(item => item.BatchId == id).ToListAsync(token);
+        var dailyLines = await context.Reconciliationbatchdailylines.AsNoTracking().Where(item => item.BatchId == id).ToListAsync(token);
         dailyLines = dailyLines.Where(item => item.RequiredQuantity > 0 || extraDailyIds.Contains(Convert.ToHexString(item.DailyLineId))).ToList();
         if (dailyLines.Count == 0)
             throw new InvalidOperationException("LEGACY_DAILY_LINEAGE_MISSING: Lô chưa có dữ liệu nấu ăn đóng băng theo ngày.");
         var dailyById = dailyLines.ToDictionary(item => Convert.ToHexString(item.DailyLineId), StringComparer.Ordinal);
         var dailyIds = dailyLines.Select(item => item.DailyLineId).ToList();
-        var contributors = inMemory
-            ? (await context.Reconciliationbatchcontributors.AsNoTracking().ToListAsync(token))
-                .Where(item => item.InvalidatedAt == null
-                    && item.DailyLineId is not null
-                    && dailyIds.Any(idValue => idValue.SequenceEqual(item.DailyLineId))).ToList()
-            : await context.Reconciliationbatchcontributors.AsNoTracking()
-                .Where(item => item.InvalidatedAt == null
-                    && item.DailyLineId != null
-                    && dailyIds.Contains(item.DailyLineId)).ToListAsync(token);
+        var contributors = await context.Reconciliationbatchcontributors.AsNoTracking()
+            .Where(item => item.InvalidatedAt == null
+                && item.DailyLineId != null
+                && dailyIds.Contains(item.DailyLineId)).ToListAsync(token);
         var quantitiesByDay = contributors.GroupBy(item => Convert.ToHexString(item.DailyLineId!))
             .ToDictionary(group => group.Key, group => group.Sum(item => item.SourceQuantity), StringComparer.Ordinal);
         if (contributors.Count == 0 || dailyLines.Any(line => !quantitiesByDay.TryGetValue(Convert.ToHexString(line.DailyLineId), out var quantity)
@@ -55,10 +45,8 @@ public sealed class ReconciliationKitchenExportService(IpcManagementContext cont
             throw new InvalidOperationException("KITCHEN_FROZEN_LINEAGE_MISSING: Lô chưa có đủ món, ca, số suất và định lượng BOM đóng băng để xuất phiếu nấu.");
 
         var weeklyLineIds = dailyLines.Select(item => item.BatchLineId).Distinct(ByteArrayComparer.Instance).ToList();
-        var weeklyLines = inMemory
-            ? await context.Reconciliationbatchlines.ToListAsync(token)
-            : await context.Reconciliationbatchlines.AsNoTracking().Include(item => item.Ingredient).Include(item => item.CanonicalUnit)
-                .Where(item => weeklyLineIds.Contains(item.BatchLineId)).ToListAsync(token);
+        var weeklyLines = await context.Reconciliationbatchlines.AsNoTracking().Include(item => item.Ingredient).Include(item => item.CanonicalUnit)
+            .Where(item => weeklyLineIds.Contains(item.BatchLineId)).ToListAsync(token);
         var weeklyById = weeklyLines.ToDictionary(item => Convert.ToHexString(item.BatchLineId), StringComparer.Ordinal);
         var extraByDishMaterial = extras.ToLookup(x => (Daily: Convert.ToHexString(x.DemandMaterial.DailyLineId),
             Dish: Convert.ToHexString(x.DemandDish.DishId), Shift: x.DemandDish.ShiftName, Variant: x.DemandDish.MenuVariant));
@@ -141,18 +129,12 @@ public sealed class ReconciliationKitchenExportService(IpcManagementContext cont
     private async Task<(string CustomerLabel, DateOnly WeekStart, int MenuVersion, string CustomerId, string CustomerCode)> GetDocumentScopeAsync(string batchId, CancellationToken token)
     {
         var id = ReconciliationBatchService.RequiredId(batchId);
-        var inMemory = context.Database.ProviderName == "Microsoft.EntityFrameworkCore.InMemory";
-        var batch = inMemory
-            ? (await context.Reconciliationbatches.AsNoTracking().ToListAsync(token)).SingleOrDefault(item => item.BatchId.SequenceEqual(id))
-            : await context.Reconciliationbatches.AsNoTracking().SingleOrDefaultAsync(item => item.BatchId == id, token);
+        var batch = await context.Reconciliationbatches.AsNoTracking().SingleOrDefaultAsync(item => item.BatchId == id, token);
         if (batch is null) throw new InvalidOperationException("KITCHEN_FROZEN_LINEAGE_MISSING: Không tìm thấy lô cho tài liệu phiếu nấu.");
-        var query = context.Menuversions.AsNoTracking();
-        var version = inMemory
-            ? (await query.ToListAsync(token)).SingleOrDefault(item => item.MenuVersionId.SequenceEqual(batch.MenuVersionId))
-            : await query.Include(item => item.Customer).SingleOrDefaultAsync(item => item.MenuVersionId == batch.MenuVersionId, token);
-        var customer = inMemory && version is not null
-            ? (await context.Customers.AsNoTracking().ToListAsync(token)).SingleOrDefault(item => item.CustomerId.SequenceEqual(version.CustomerId))
-            : version?.Customer;
+        var version = await context.Menuversions.AsNoTracking()
+            .Include(item => item.Customer)
+            .SingleOrDefaultAsync(item => item.MenuVersionId == batch.MenuVersionId, token);
+        var customer = version?.Customer;
         if (version is null || customer is null || string.IsNullOrWhiteSpace(customer.CustomerCode) || string.IsNullOrWhiteSpace(customer.CustomerName))
             throw new InvalidOperationException("KITCHEN_FROZEN_LINEAGE_MISSING: Thiếu khách hàng hoặc tuần nguồn cho tài liệu phiếu nấu.");
         return ($"{customer.CustomerCode} - {customer.CustomerName}", version.WeekStartDate, version.VersionNo,
@@ -238,14 +220,20 @@ public sealed class ReconciliationKitchenExportService(IpcManagementContext cont
         return documents;
     }
 
+    private static DateOnly ResolveWeekEnd(IReadOnlyList<ReconciliationKitchenCookingRowDto> rows, DateOnly weekStart) =>
+        weekStart.AddDays(rows.Any(r => !ServiceCalendar.IsServiceDay(r.ServiceDate))
+            ? 6
+            : ServiceCalendar.ServiceDaysPerWeek - 1);
+
     public static byte[] BuildCsv(IReadOnlyList<ReconciliationKitchenCookingRowDto> rows, string customerLabel, DateOnly weekStart)
     {
+        var weekEnd = ResolveWeekEnd(rows, weekStart);
         var csv = new StringBuilder();
         csv.AppendLine("Ngày,Thứ,Ca,Thực đơn,Món,Số suất,Nguyên liệu,Đơn vị,Định lượng BOM / suất,Hao hụt (%),Tổng lượng cần cho món,Khách hàng,Tuần bắt đầu,Tuần kết thúc");
         foreach (var row in rows)
             csv.AppendJoin(',', Csv(row.ServiceDate.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)), Csv(row.Weekday), Csv(row.ShiftName), Csv(row.MenuVariant), Csv(row.DishName),
                 row.Servings.ToString(CultureInfo.InvariantCulture), Csv(row.IngredientName), Csv(row.UnitName), Rate(row.BomQuantityPerServing),
-                row.WasteRatePercent is null ? string.Empty : Number(row.WasteRatePercent.Value), Number(row.TotalRequiredQuantity), Csv(customerLabel), Csv(weekStart.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)), Csv(weekStart.AddDays(6).ToString("dd/MM/yyyy", CultureInfo.InvariantCulture))).Append("\r\n");
+                row.WasteRatePercent is null ? string.Empty : Number(row.WasteRatePercent.Value), Number(row.TotalRequiredQuantity), Csv(customerLabel), Csv(weekStart.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)), Csv(weekEnd.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture))).Append("\r\n");
         return Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv.ToString())).ToArray();
     }
 
@@ -290,6 +278,7 @@ public sealed class ReconciliationKitchenExportService(IpcManagementContext cont
 
     private static string BuildWorksheet(IReadOnlyList<ReconciliationKitchenCookingRowDto> rows, string customerLabel, DateOnly weekStart)
     {
+        var weekEnd = ResolveWeekEnd(rows, weekStart);
         string[] headers = ["Ngày", "Thứ", "Ca", "Thực đơn", "Món", "Số suất", "Nguyên liệu", "Đơn vị", "Định lượng BOM / suất", "Hao hụt (%)", "Tổng lượng cần cho món", "Khách hàng", "Tuần bắt đầu", "Tuần kết thúc"];
         var xml = new StringBuilder("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="1" width="13" customWidth="1"/><col min="2" max="4" width="14" customWidth="1"/><col min="5" max="5" width="28" customWidth="1"/><col min="6" max="6" width="10" customWidth="1"/><col min="7" max="7" width="28" customWidth="1"/><col min="8" max="8" width="10" customWidth="1"/><col min="9" max="11" width="20" customWidth="1"/><col min="12" max="12" width="28" customWidth="1"/><col min="13" max="14" width="16" customWidth="1"/></cols><sheetData>""");
         AppendXlsxRow(xml, 1, headers, true);
@@ -301,7 +290,7 @@ public sealed class ReconciliationKitchenExportService(IpcManagementContext cont
                 row.ServiceDate.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture), row.Weekday, row.ShiftName, row.MenuVariant, row.DishName,
                 row.Servings.ToString(CultureInfo.InvariantCulture), row.IngredientName, row.UnitName, Rate(row.BomQuantityPerServing),
                 row.WasteRatePercent is null ? string.Empty : Number(row.WasteRatePercent.Value), Number(row.TotalRequiredQuantity),
-                customerLabel, weekStart.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture), weekStart.AddDays(6).ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)
+                customerLabel, weekStart.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture), weekEnd.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)
             ], false);
         }
         return xml.Append($"</sheetData><autoFilter ref=\"A1:N{rows.Count + 1}\"/></worksheet>").ToString();

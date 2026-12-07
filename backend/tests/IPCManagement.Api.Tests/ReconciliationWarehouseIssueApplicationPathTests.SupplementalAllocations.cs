@@ -33,7 +33,7 @@ public sealed partial class ReconciliationWarehouseIssueApplicationPathTests
         fixture.Request.Lines[0].RequestedQty = 0.5m;
         fixture.Request.Lines[0].IssuedQty = 0.5m;
         fixture.Request.Lines[0].VarianceReason = "Bù phần thiếu từ client cũ";
-        fixture.Request.Lines[0].Allocations = null;
+        fixture.Request.Lines[0].Allocations = [];
         await service.CreateAsync(fixture.Request, fixture.ActorId);
         var runner = new EfTransactionRunner(db, fixture.RequestContext, new SystemOperationModeGuard(db));
         var batches = new ReconciliationBatchService(db, runner, fixture.RequestContext);

@@ -2548,6 +2548,14 @@ namespace IPCManagement.Api.Migrations
                         .HasColumnType("longtext")
                         .HasColumnName("impactSnapshotJson");
 
+                    b.Property<string>("OriginMode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(40)
+                        .HasColumnType("varchar(40)")
+                        .HasDefaultValue("DEFAULT")
+                        .HasColumnName("originMode");
+
                     b.Property<string>("Reason")
                         .IsRequired()
                         .HasColumnType("text")
@@ -2583,6 +2591,8 @@ namespace IPCManagement.Api.Migrations
                     b.HasIndex("ExecutedBy");
 
                     b.HasIndex("ReviewedBy");
+
+                    b.HasIndex(new[] { "OriginMode", "Status" }, "ixMenuAmendmentsOriginModeStatus");
 
                     b.HasIndex(new[] { "CustomerId", "WeekStartDate", "Status" }, "ixMenuAmendmentsScopeStatus");
 

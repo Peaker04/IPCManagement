@@ -60,15 +60,12 @@ it('five queued role logins capture their own immediate submit response without 
       reload: async () => {},
       fill: async (selector: string, value: string) => { if (selector === 'input[type="text"]') username = value; },
       waitForResponse: (matches: (response: Response) => boolean, options: { timeout: number }) => {
-        const promise = new Promise<Response>((resolve, reject) => {
+        return new Promise<Response>((resolve, reject) => {
           const timer = setTimeout(() => reject(new Error('Response timeout while login is still queued')), options.timeout);
           onResponse = response => {
             if (matches(response)) { clearTimeout(timer); resolve(response); }
           };
         });
-        // The transport owns rejection observation even while the consumer is awaiting its queue slot.
-        void promise.catch(() => {});
-        return promise;
       },
       click: async () => {
         submissions.push({ username, at: Date.now() });

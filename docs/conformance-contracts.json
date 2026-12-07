@@ -1637,7 +1637,8 @@
         "ReconciliationSupplementalDemands.List",
         "ReconciliationSupplementalDemands.Get",
         "ReconciliationSupplementalDemands.Fulfillment",
-        "ReconciliationSupplementalDemands.DishOptions"
+        "ReconciliationSupplementalDemands.DishOptions",
+        "MrxHistoricalPurpose.List"
       ],
       "backend": {
         "controller": "backend/src/IPCManagement.Api/Features/Reconciliation/Controllers/ReconciliationSupplementalDemandsController.cs",
@@ -1683,7 +1684,8 @@
         "ReconciliationSupplementalDemands.Create",
         "ReconciliationSupplementalDemands.Update",
         "ReconciliationSupplementalDemands.Submit",
-        "ReconciliationSupplementalDemands.Cancel"
+        "ReconciliationSupplementalDemands.Cancel",
+        "MrxHistoricalPurpose.Propose"
       ],
       "backend": {
         "controller": "backend/src/IPCManagement.Api/Features/Reconciliation/Controllers/ReconciliationSupplementalDemandsController.cs",
@@ -1870,7 +1872,9 @@
       ],
       "actionIds": [
         "Ingredients.GetAll",
-        "Ingredients.GetById"
+        "Ingredients.GetById",
+        "Ingredients.GetMrxSupplierGroups",
+        "Ingredients.GetMrxSupplierGroupHistory"
       ],
       "backend": {
         "controller": "backend/src/IPCManagement.Api/Features/Catalog/Controllers/IngredientsController.cs",
@@ -1982,6 +1986,7 @@
         "DishCatalogDiagnostics.GetBomCoverage",
         "DishCatalogDiagnostics.GetBomValidation",
         "DishBomImports.DownloadBomTemplate",
+        "DishBomImports.DownloadMrxBomTemplate",
         "DishCatalogDiagnostics.GetMenuImportHistory",
         "DishCatalogDiagnostics.GetSampleImportStatus"
       ],
@@ -2027,7 +2032,9 @@
         "SampleData.PreviewPurchaseHistory",
         "SampleData.ApplyPurchaseHistory",
         "DishBomImports.PreviewBomImport",
-        "DishBomImports.CommitBomImport"
+        "DishBomImports.CommitBomImport",
+        "DishBomImports.PreviewMrxBomImport",
+        "DishBomImports.CommitMrxBomImport"
       ],
       "backend": {
         "controller": "backend/src/IPCManagement.Api/Features/SampleData/Controllers/SampleDataController.cs",
@@ -2620,6 +2627,7 @@
         "ReconciliationBatches.WarehouseDaily",
         "ReconciliationSourceDeltas.List",
         "ReconciliationWeeklyMenu.Get",
+        "MrxWeeklyBomCoverage.Get",
         "ReconciliationPreparation.Get",
         "ReconciliationPreparation.GetWorkbookPreview",
         "ReconciliationPreparation.ExportWorkbook"
@@ -2664,6 +2672,7 @@
         "ReconciliationKitchenCooking.Get",
         "ReconciliationKitchenCooking.Csv",
         "ReconciliationKitchenCooking.Xlsx",
+        "ReconciliationKitchenCooking.ScopedXlsx",
         "ReconciliationReports.Get",
         "ReconciliationReports.Export",
         "ReconciliationReports.GetOperationalSummary",
@@ -3410,7 +3419,8 @@
         "ingredient and unit master data"
       ],
       "actionIds": [
-        "Ingredients.Update"
+        "Ingredients.Update",
+        "Ingredients.UpdateMrxSupplierGroup"
       ],
       "backend": {
         "controller": "backend/src/IPCManagement.Api/Features/Catalog/Controllers/IngredientsController.cs",

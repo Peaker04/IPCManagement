@@ -132,10 +132,7 @@ public class WarehousePurchaseReceivingTests
     [Fact]
     public void PackageSnapshot_model_enforces_complete_positive_conversion_triple()
     {
-        var options = new DbContextOptionsBuilder<IpcManagementContext>()
-            .UseInMemoryDatabase($"warehouse-package-snapshot-{Guid.NewGuid():N}")
-            .Options;
-        using var context = new IpcManagementContext(options);
+        using var context = Infrastructure.SqliteRelationalTestDatabase.CreateSingleContext();
         var model = context.GetService<IDesignTimeModel>().Model;
 
         var receiptLine = model.FindEntityType(typeof(InventoryReceiptLine));
@@ -268,7 +265,7 @@ public class WarehousePurchaseReceivingTests
             CommandId = "receipt-void-command-1",
             ExpectedVersion = draft.ConcurrencyVersion,
             Reason = "Remediation: duplicate draft created by interrupted receipt runner."
-        }, Guid.NewGuid().ToString());
+        }, fixture.CreateActor());
 
         voided.ReceiptStatus.Should().Be("VOIDED");
         voided.QualityStatus.Should().Be("VOIDED");
@@ -322,7 +319,7 @@ public class WarehousePurchaseReceivingTests
     {
         await using var fixture = await ReceivingFixture.CreateAsync();
         var service = fixture.CreateService();
-        var warehouseInspectorId = Guid.NewGuid().ToString();
+        var warehouseInspectorId = fixture.CreateActor();
 
         var draft = await InvokeRecordAsync(service, fixture.CreateRequest("receipt-post-1", 4m), fixture.UserId);
         var line = fixture.Context.Inventoryreceiptlines.Should().ContainSingle().Subject;
@@ -348,7 +345,7 @@ public class WarehousePurchaseReceivingTests
             .Should().Be(warehouseInspectorId);
         fixture.Context.Stockmovements.Should().BeEmpty("quality is not a stock writer");
 
-        var managerId = Guid.NewGuid().ToString();
+        var managerId = fixture.CreateActor("MANAGER");
         var approval = new InventoryReceiptApprovalHandler(fixture.Context);
         var approved = await approval.HandleAsync(draft.ReceiptId, new ApprovalRequest
         {
@@ -359,7 +356,7 @@ public class WarehousePurchaseReceivingTests
 
         var stalePost = () => InvokePostAsync(service, draft.ReceiptId,
             new ReceiptPostRequest { CommandId = "receipt-post-stale-version", ExpectedVersion = 1 },
-            Guid.NewGuid().ToString());
+            fixture.CreateActor());
         await stalePost.Should().ThrowAsync<BusinessRuleException>()
             .WithMessage("*đã thay đổi*ghi sổ kho*");
         fixture.Context.Stockmovements.Should().BeEmpty();
@@ -374,7 +371,7 @@ public class WarehousePurchaseReceivingTests
         await fixture.Context.SaveChangesAsync();
         var cancelledPost = () => InvokePostAsync(service, draft.ReceiptId,
             new ReceiptPostRequest { CommandId = "receipt-post-cancelled-order", ExpectedVersion = 2 },
-            Guid.NewGuid().ToString());
+            fixture.CreateActor());
         await cancelledPost.Should().ThrowAsync<BusinessRuleException>().WithMessage("*đã hủy*");
         fixture.Context.Stockmovements.Should().BeEmpty();
         sourceOrder.Status.Should().Be("CANCELLED");
@@ -383,8 +380,8 @@ public class WarehousePurchaseReceivingTests
         sourceOrder.Status = "ORDERED";
         await fixture.Context.SaveChangesAsync();
         var postRequest = new ReceiptPostRequest { CommandId = "receipt-post-command-1", ExpectedVersion = 2 };
-        var posted = await InvokePostAsync(service, draft.ReceiptId, postRequest, Guid.NewGuid().ToString());
-        var replay = await InvokePostAsync(service, draft.ReceiptId, postRequest, Guid.NewGuid().ToString());
+        var posted = await InvokePostAsync(service, draft.ReceiptId, postRequest, fixture.CreateActor());
+        var replay = await InvokePostAsync(service, draft.ReceiptId, postRequest, fixture.CreateActor());
 
         posted.ReceiptStatus.Should().Be("POSTED");
         posted.QualityStatus.Should().Be("PARTIALLY_ACCEPTED");
@@ -406,9 +403,9 @@ public class WarehousePurchaseReceivingTests
         var service = fixture.CreateService();
         var draft = await InvokeRecordAsync(service, fixture.CreateRequest("receipt-correction", 4m), fixture.UserId);
         var sourceLine = fixture.Context.Inventoryreceiptlines.Should().ContainSingle().Subject;
-        var inspectorId = Guid.NewGuid().ToString();
-        var managerId = Guid.NewGuid().ToString();
-        var adminId = Guid.NewGuid().ToString();
+        var inspectorId = fixture.CreateActor();
+        var managerId = fixture.CreateActor("MANAGER");
+        var adminId = fixture.CreateActor("ADMIN");
 
         await InvokeAcceptQualityAsync(service, draft.ReceiptId, new ReceiptQualityDecisionRequest
         {
@@ -439,7 +436,7 @@ public class WarehousePurchaseReceivingTests
             }]
         };
         var correction = await InvokeCreateCorrectionAsync(service, draft.ReceiptId, request, adminId);
-        var replay = await InvokeCreateCorrectionAsync(service, draft.ReceiptId, request, Guid.NewGuid().ToString());
+        var replay = await InvokeCreateCorrectionAsync(service, draft.ReceiptId, request, fixture.CreateActor());
 
         correction.Status.Should().Be("POSTED");
         replay.CorrectionId.Should().Be(correction.CorrectionId);
@@ -479,8 +476,8 @@ public class WarehousePurchaseReceivingTests
     {
         await using var fixture = await ReceivingFixture.CreateAsync();
         var service = fixture.CreateService();
-        var inspectorId = Guid.NewGuid().ToString();
-        var managerId = Guid.NewGuid().ToString();
+        var inspectorId = fixture.CreateActor();
+        var managerId = fixture.CreateActor("MANAGER");
         var draft = await InvokeRecordAsync(service, fixture.CreateRequest("receipt-full-reject", 4m), fixture.UserId);
         var line = fixture.Context.Inventoryreceiptlines.Should().ContainSingle().Subject;
 
@@ -517,7 +514,7 @@ public class WarehousePurchaseReceivingTests
 
         var postRejected = () => InvokePostAsync(service, draft.ReceiptId,
             new ReceiptPostRequest { CommandId = "receipt-post-rejected", ExpectedVersion = 1 },
-            Guid.NewGuid().ToString());
+            fixture.CreateActor());
         await postRejected.Should().ThrowAsync<BusinessRuleException>()
             .WithMessage("*đã duyệt*ghi sổ kho*");
         fixture.Context.Stockmovements.Should().BeEmpty();
@@ -528,7 +525,7 @@ public class WarehousePurchaseReceivingTests
     {
         await using var fixture = await ReceivingFixture.CreateAsync();
         var service = fixture.CreateService();
-        var warehouseInspectorId = Guid.NewGuid().ToString();
+        var warehouseInspectorId = fixture.CreateActor();
         var draft = await InvokeRecordAsync(service, fixture.CreateRequest("receipt-forbidden-1", 4m), fixture.UserId);
         var line = fixture.Context.Inventoryreceiptlines.Should().ContainSingle().Subject;
 
@@ -594,7 +591,7 @@ public class WarehousePurchaseReceivingTests
                     Reason = "Cần kiểm tra lại chứng từ lô"
                 }
             ]
-        }, Guid.NewGuid().ToString());
+        }, fixture.CreateActor());
 
         var request = new ReceiptReworkRequest
         {
@@ -612,7 +609,7 @@ public class WarehousePurchaseReceivingTests
         fixture.Context.Stockmovements.Should().BeEmpty();
         fixture.Context.Currentstocks.Should().BeEmpty();
 
-        var replay = await InvokeReworkAsync(service, draft.ReceiptId, request, Guid.NewGuid().ToString());
+        var replay = await InvokeReworkAsync(service, draft.ReceiptId, request, fixture.CreateActor());
         replay.ReceiptStatus.Should().Be("DRAFT");
         replay.ConcurrencyVersion.Should().Be(2);
 
@@ -835,10 +832,7 @@ public class WarehousePurchaseReceivingTests
 
         public static async Task<ReceivingFixture> CreateAsync()
         {
-            var options = new DbContextOptionsBuilder<IpcManagementContext>()
-                .UseInMemoryDatabase($"warehouse-receiving-{Guid.NewGuid():N}")
-                .Options;
-            var context = new IpcManagementContext(options);
+            var context = Infrastructure.SqliteRelationalTestDatabase.CreateSingleContext();
 
             var userId = Guid.NewGuid().ToString();
             var warehouseId = Guid.NewGuid().ToString();
@@ -873,7 +867,7 @@ public class WarehousePurchaseReceivingTests
                 WarehouseId = warehouseIdBytes,
                 WarehouseCode = "WH-RECEIVE",
                 WarehouseName = "Kho nhận",
-                WarehouseType = "INGREDIENT"
+                WarehouseType = "KHAC"
             };
             var supplier = new Supplier
             {
@@ -895,6 +889,10 @@ public class WarehousePurchaseReceivingTests
                 Unit = unit,
                 Warehouse = warehouse
             };
+            context.AddRange(unit, warehouse, supplier, ingredient);
+            Infrastructure.RelationalTestSeedExtensions.EnsureUser(context, userIdBytes);
+            var mrLine = Infrastructure.RelationalTestSeedExtensions.EnsureMaterialRequestLine(
+                context, ingredientId: ingredientIdBytes, unitId: unitIdBytes);
             var purchaseRequest = new PurchaseRequest
             {
                 PurchaseRequestId = purchaseRequestIdBytes,
@@ -908,7 +906,7 @@ public class WarehousePurchaseReceivingTests
             {
                 PurchaseRequestLineId = purchaseRequestLineIdBytes,
                 PurchaseRequestId = purchaseRequestIdBytes,
-                MaterialRequestLineId = GuidHelper.NewId(),
+                MaterialRequestLineId = mrLine.RequestLineId,
                 IngredientId = ingredientIdBytes,
                 SupplierId = supplierIdBytes,
                 UnitId = unitIdBytes,
@@ -950,7 +948,7 @@ public class WarehousePurchaseReceivingTests
                 Unit = unit
             });
 
-            context.AddRange(unit, warehouse, supplier, ingredient, purchaseRequest, purchaseRequestLine, order);
+            context.AddRange(purchaseRequest, purchaseRequestLine, order);
             await context.SaveChangesAsync();
             context.ChangeTracker.Clear();
 
@@ -1032,6 +1030,14 @@ public class WarehousePurchaseReceivingTests
                     }
                 ]
             };
+
+        public string CreateActor(string roleCode = "WAREHOUSE")
+        {
+            var id = GuidHelper.NewId();
+            Infrastructure.RelationalTestSeedExtensions.EnsureUser(Context, id, roleCode: roleCode);
+            Context.SaveChanges();
+            return GuidHelper.ToGuidString(id);
+        }
 
         public ValueTask DisposeAsync() => Context.DisposeAsync();
     }

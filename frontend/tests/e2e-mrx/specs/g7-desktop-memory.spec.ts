@@ -83,11 +83,36 @@ test('@G7-Memory thirty comparable route/dialog/Escape cycles with settled post-
   fs.mkdirSync(privateDirectory, { recursive: true });
   const cdp = await adminPage.context().newCDPSession(adminPage);
   await cdp.send('HeapProfiler.enable');
-  const checkpoints: { cycle: number; metrics: { documents: number; nodes: number; jsEventListeners: number }; heap: { usedSize: number; totalSize: number }; detachedNames: Record<string, number>; failedRequests: number; snapshotBytes: number }[] = [];
+  const checkpoints: { cycle: number; metrics: { documents: number; nodes: number; jsEventListeners: number }; heap: { usedSize: number; totalSize: number }; detachedNames: Record<string, number>; failedRequests: number; abortedRequests: number; snapshotBytes: number }[] = [];
+  let currentCycle = -3;
   let failedRequests = 0;
-  adminPage.on('requestfailed', () => { failedRequests++; });
+  let abortedRequests = 0;
+  const failedRequestDetails: { cycle: number; method: string; url: string; errorText: string }[] = [];
+  const abortedRequestDetails: { cycle: number; method: string; url: string; errorText: string }[] = [];
+  const httpErrorResponses: { cycle: number; method: string; url: string; status: number }[] = [];
+  adminPage.on('requestfailed', (request) => {
+    const errorText = request.failure()?.errorText ?? 'unknown';
+    const detail = { cycle: currentCycle, method: request.method(), url: request.url(), errorText };
+    if (errorText === 'net::ERR_ABORTED') {
+      abortedRequests++;
+      abortedRequestDetails.push(detail);
+      return;
+    }
+    failedRequests++;
+    failedRequestDetails.push(detail);
+  });
+  adminPage.on('response', (response) => {
+    if (response.status() >= 400 && response.url().includes('/api/')) {
+      httpErrorResponses.push({
+        cycle: currentCycle,
+        method: response.request().method(),
+        url: response.url(),
+        status: response.status(),
+      });
+    }
+  });
   await adminPage.goto(weeklyUrl);
-  await expect(adminPage.getByRole('button', { name: 'Nhập Excel', exact: true })).toBeVisible();
+  await expect(adminPage.getByRole('button', { name: /^(Nhập Excel|Nhập thực đơn mới)$/ })).toBeVisible();
   await expect(adminPage.getByRole('textbox', { name: 'Tuần MRX bắt đầu' })).toHaveValue(scope.serviceDate.split('-').reverse().join('/'));
   await adminPage.waitForLoadState('networkidle');
   const timeOrigin = await adminPage.evaluate(() => performance.timeOrigin);
@@ -120,12 +145,13 @@ test('@G7-Memory thirty comparable route/dialog/Escape cycles with settled post-
       }
     }
     expect(await adminPage.evaluate(() => performance.timeOrigin)).toBe(timeOrigin);
-    checkpoints.push({ cycle, metrics, heap, detachedNames: names, failedRequests, snapshotBytes: ownedSnapshot.bytes });
-    write('memory-checkpoints.json', { checkpoints, limitation: 'Same-document SPA route/filter/modal/Escape cycles only; no export cancellation, exhaustive retaining-path or managed-allocation certification. Raw snapshots retained in run-user-only private diagnostics.' });
+    checkpoints.push({ cycle, metrics, heap, detachedNames: names, failedRequests, abortedRequests, snapshotBytes: ownedSnapshot.bytes });
+    write('memory-checkpoints.json', { checkpoints, failedRequestDetails, abortedRequestDetails, httpErrorResponses, limitation: 'Same-document SPA route/filter/modal/Escape cycles only; no export cancellation, exhaustive retaining-path or managed-allocation certification. Raw snapshots retained in run-user-only private diagnostics.' });
     console.log(`[MEMORY] ${cycle}/30 settled same-document cycles, private post-GC snapshot recorded.`);
   };
   // Warm up the same modal and route before comparable checkpoints.
   for (let cycle = -2; cycle <= 30; cycle++) {
+    currentCycle = cycle;
     if (cycle >= 0 && cycle % 10 === 0) await checkpoint(cycle);
     if (cycle === 30) break;
     const reconciliationGroup = adminPage.getByRole('button', { name: 'Đối soát nguyên liệu', exact: true });
@@ -133,16 +159,21 @@ test('@G7-Memory thirty comparable route/dialog/Escape cycles with settled post-
     await adminPage.getByRole('link', { name: 'Rà soát dòng ngày', exact: true }).click();
     await expect(adminPage.getByRole('heading', { name: 'Đối soát nguyên liệu', exact: true })).toBeVisible();
     await adminPage.waitForTimeout(3000);
-    await adminPage.getByRole('textbox', { name: 'Tìm kiếm nguyên liệu đối soát' }).fill('Bí');
+    const searchToggle = adminPage.getByRole('button', { name: 'Mở tìm kiếm nguyên liệu', exact: true });
+    await expect(searchToggle).toBeVisible();
+    await searchToggle.click();
+    const searchInput = adminPage.getByRole('textbox', { name: 'Tìm kiếm nguyên liệu đối soát' });
+    await searchInput.fill('Bí');
     await adminPage.waitForTimeout(3000);
-    await adminPage.getByRole('textbox', { name: 'Tìm kiếm nguyên liệu đối soát' }).clear();
+    await searchInput.clear();
+    await searchInput.press('Escape');
     await adminPage.waitForTimeout(3000);
     const weeklyGroup = adminPage.getByRole('button', { name: 'Thực đơn tuần', exact: true });
     if (await weeklyGroup.getAttribute('aria-expanded') !== 'true') await weeklyGroup.click();
     await adminPage.getByRole('link', { name: 'Chuẩn bị lô đối soát', exact: true }).click();
     await expect(adminPage.getByRole('textbox', { name: 'Tuần MRX bắt đầu' })).toHaveValue(scope.serviceDate.split('-').reverse().join('/'));
     await adminPage.waitForTimeout(3000);
-    await adminPage.getByRole('button', { name: 'Nhập Excel', exact: true }).click();
+    await adminPage.getByRole('button', { name: /^(Nhập Excel|Nhập thực đơn mới)$/ }).click();
     await expect(adminPage.getByRole('dialog')).toBeVisible();
     await adminPage.waitForTimeout(3000);
     await adminPage.keyboard.press('Escape');
@@ -151,5 +182,28 @@ test('@G7-Memory thirty comparable route/dialog/Escape cycles with settled post-
     await adminPage.waitForTimeout(3000);
   }
   expect(checkpoints.map((item) => item.cycle)).toEqual([0,10,20,30]);
+  const firstCheckpoint = checkpoints[0];
+  const lastCheckpoint = checkpoints[checkpoints.length - 1];
+  const sumDetached = (names: Record<string, number>) => Object.values(names).reduce((acc, value) => acc + value, 0);
+  expect(failedRequestDetails, 'G7-Memory must complete with 0 non-aborted failed network requests').toEqual([]);
+  expect(httpErrorResponses, 'G7-Memory must complete with 0 HTTP >=400 /api/ responses').toEqual([]);
+  expect(lastCheckpoint.abortedRequests - firstCheckpoint.abortedRequests, 'G7-Memory must have 0 aborted requests across cycles 0..30').toBe(0);
+  expect(failedRequests, 'G7-Memory must complete 30 cycles with 0 non-aborted failed network requests').toBe(0);
+  expect(
+    lastCheckpoint.heap.usedSize - firstCheckpoint.heap.usedSize,
+    'G7-Memory post-GC heap growth across 30 cycles exceeded leak budget',
+  ).toBeLessThanOrEqual(Math.max(16 * 1024 * 1024, Math.round(firstCheckpoint.heap.usedSize * 0.5)));
+  expect(
+    lastCheckpoint.metrics.nodes - firstCheckpoint.metrics.nodes,
+    'G7-Memory DOM node count grew across 30 settled cycles',
+  ).toBeLessThanOrEqual(50);
+  expect(
+    lastCheckpoint.metrics.jsEventListeners - firstCheckpoint.metrics.jsEventListeners,
+    'G7-Memory JS event listener count grew across 30 settled cycles',
+  ).toBeLessThanOrEqual(30);
+  expect(
+    sumDetached(lastCheckpoint.detachedNames) - sumDetached(firstCheckpoint.detachedNames),
+    'G7-Memory detached DOM node count grew across 30 settled cycles',
+  ).toBeLessThanOrEqual(25);
   await cdp.detach();
 });

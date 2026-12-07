@@ -79,7 +79,7 @@ public sealed class EfTransactionRunner : IEfTransactionRunner
 
         if (!_context.Database.IsRelational())
         {
-            return await operation(cancellationToken);
+            throw new InvalidOperationException("EfTransactionRunner requires a relational database provider.");
         }
 
         // A composed application command owns the transaction and its commit receipt.

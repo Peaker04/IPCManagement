@@ -17,6 +17,7 @@ import { InlineBanner } from '../../components/ui/inline-banner';
 import { getMrxShiftLabel, getMrxDishSlotLabel } from '../../constants/mrxConstants';
 import type { SkeletonGeometry } from '../../components/workbench/WorkbenchSkeleton';
 import { isWeekStartDate, toVietnameseDate } from '../../utils/dates';
+import { formatUnitName } from '../../utils/formatters';
 import { useMrxQuantityInspection } from './hooks/useMrxQuantityInspection';
 import { useUrlSearchDraft } from '../../hooks/useUrlSearchDraft';
 import { MrxShiftDishesModal } from './MrxShiftDishesModal';
@@ -29,7 +30,7 @@ function MaterialsTable({ rows }: { rows: readonly MrxMaterialInspection[] }) {
   const selected = rows.find(row => materialKey(row) === selectedKey);
   const columns: ColumnDef<MrxMaterialInspection>[] = [
     { id: 'name', header: 'Nguyên liệu', width: '48%', cell: row => <div><span className="whitespace-normal break-words">{row.ingredientName}</span><div><IdentifierText value={row.ingredientCode} /></div></div> },
-    { id: 'unit', header: 'ĐVT', width: '24%', minWidth: '120px', cell: row => <span className="whitespace-normal break-words">{row.canonicalUnitName || 'Chưa rõ đơn vị'}</span> },
+    { id: 'unit', header: 'ĐVT', width: '24%', minWidth: '120px', cell: row => <span className="whitespace-normal break-words">{row.canonicalUnitName ? formatUnitName(row.canonicalUnitName) : 'Chưa rõ đơn vị'}</span> },
     { id: 'required', header: 'Lượng cần', width: '28%', align: 'right', cell: row => <Num value={row.requiredQuantity} format="plain" decimals={6} /> },
   ];
   type Contribution = MrxMaterialInspection['contributions'][number];
@@ -37,8 +38,8 @@ function MaterialsTable({ rows }: { rows: readonly MrxMaterialInspection[] }) {
     { id: 'date', header: 'Ngày / ca', width: '140px', cell: row => <>{toVietnameseDate(row.serviceDate)}<div className="text-xs">{getMrxShiftLabel(row.shift)}</div></> },
     { id: 'dish', header: 'Món', width: '200px', cell: row => <span className="whitespace-normal">{row.dishName}<span className="block text-xs text-slate-500">{getMrxDishSlotLabel(row.dishSlot)}</span></span> },
     { id: 'servings', header: 'Suất món', width: '120px', align: 'right', cell: row => <Num value={row.finalServings} /> },
-    { id: 'rate', header: 'Định mức / suất', width: '170px', align: 'right', cell: row => <Num value={row.material.grossQuantityPerServing} format="rate" suffix={` ${row.material.sourceUnitName || 'Chưa rõ đơn vị'}`} /> },
-    { id: 'quantity', header: 'Lượng cần', width: '160px', align: 'right', cell: row => <Num value={row.material.requiredQuantity} format="plain" decimals={6} suffix={` ${row.material.canonicalUnitName || 'Chưa rõ đơn vị'}`} /> },
+    { id: 'rate', header: 'Định mức / suất', width: '170px', align: 'right', cell: row => <Num value={row.material.grossQuantityPerServing} format="rate" suffix={` ${row.material.sourceUnitName ? formatUnitName(row.material.sourceUnitName) : 'Chưa rõ đơn vị'}`} /> },
+    { id: 'quantity', header: 'Lượng cần', width: '160px', align: 'right', cell: row => <Num value={row.material.requiredQuantity} format="plain" decimals={6} suffix={` ${row.material.canonicalUnitName ? formatUnitName(row.material.canonicalUnitName) : 'Chưa rõ đơn vị'}`} /> },
   ];
   return <SplitView
     masterWidthClass="w-full lg:w-5/12"
@@ -55,7 +56,7 @@ function PlansTable({ rows }: { rows: readonly MrxPlanInspection[] }) {
     shift: getMrxShiftLabel(row.line.shift), menuName: row.line.menuName, servings: row.line.finalServings,
     dishes: row.line.dishes.map(dish => dish.dishName),
     dishesDetails: row.line.dishes.map(dish => ({ ...dish, materials: dish.materials.map(material => ({
-      ...material, canonicalUnitName: material.canonicalUnitName || 'Chưa rõ đơn vị',
+      ...material, canonicalUnitName: material.canonicalUnitName ? formatUnitName(material.canonicalUnitName) : 'Chưa rõ đơn vị',
     })) })),
     materialsCount: row.line.dishes.reduce((sum, dish) => sum + dish.materials.length, 0),
   });

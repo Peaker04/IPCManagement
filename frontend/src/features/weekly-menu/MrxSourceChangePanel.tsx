@@ -21,10 +21,12 @@ interface MrxSourceChangePanelProps {
   onSubmit: () => void | Promise<void>;
   isSubmitting: boolean;
   reloadRequired?: boolean;
+  hasConflict?: boolean;
+  onReload?: () => void | Promise<unknown>;
   error?: Error | null;
 }
 
-export function MrxSourceChangePanel({ initialEntry = false, previewResult, actorRole, changedLinesCount, reason, onReasonChange, onBack, onPreview, onApply, onSubmit, isSubmitting, reloadRequired = false, error }: MrxSourceChangePanelProps) {
+export function MrxSourceChangePanel({ initialEntry = false, previewResult, actorRole, changedLinesCount, reason, onReasonChange, onBack, onPreview, onApply, onSubmit, isSubmitting, reloadRequired = false, hasConflict = false, onReload, error }: MrxSourceChangePanelProps) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const canApply = actorRole === 'ADMIN' || actorRole === 'MANAGER';
@@ -49,7 +51,15 @@ export function MrxSourceChangePanel({ initialEntry = false, previewResult, acto
         {onBack && <Button variant="outline" size="sm" disabled={isSubmitting} onClick={onBack}>Quay lại thực đơn</Button>}
       </div>
       <div className="min-h-0 flex-1 space-y-4 overflow-auto p-4">
-        {error && <InlineBanner variant="error">{error.message}</InlineBanner>}
+        {error && (
+          <InlineBanner
+            variant={hasConflict ? 'conflict' : 'error'}
+            actionLabel={hasConflict && onReload ? 'Tải lại ngày khóa' : undefined}
+            onAction={hasConflict && onReload ? () => void onReload() : undefined}
+          >
+            {error.message}
+          </InlineBanner>
+        )}
         {previewResult?.lockedDates.length ? (
           <InlineBanner variant="warning">Ngày đã xuất kho, không thể sửa: {previewResult.lockedDates.map(toVietnameseDate).join(', ')}</InlineBanner>
         ) : null}
@@ -88,7 +98,7 @@ export function MrxSourceChangePanel({ initialEntry = false, previewResult, acto
               <h3 className="py-3 text-xs font-semibold text-slate-700">Chi tiết định lượng nguyên liệu ({previewResult.materialImpact.length})</h3>
               <table className="w-full min-w-[640px] border-separate border-spacing-0 text-xs">
                 <thead className="sticky top-0 z-20 bg-slate-50 text-slate-700"><tr><th className="sticky left-0 z-30 h-10 border-b border-slate-200 bg-slate-50 px-3 text-left">Nguyên liệu</th><th className="h-10 border-b border-slate-200 px-3 text-left">Ngày</th><th className="h-10 border-b border-slate-200 px-3 text-left">ĐVT</th><th className="h-10 border-b border-slate-200 px-3 text-right">Trước</th><th className="h-10 border-b border-slate-200 px-3 text-right">Sau</th><th className="h-10 border-b border-slate-200 px-3 text-right">Chênh lệch</th></tr></thead>
-                <tbody>{previewResult.materialImpact.map((item) => <tr key={`${item.serviceDate}-${item.ingredientCode}`} className="h-10"><th scope="row" className="sticky left-0 z-10 border-b border-slate-100 bg-white px-3 text-left font-medium">{item.ingredientName}</th><td className="border-b border-slate-100 px-3 whitespace-nowrap">{toVietnameseDate(item.serviceDate)}</td><td className="border-b border-slate-100 px-3">{item.unitName}</td><td className="border-b border-slate-100 px-3 text-right"><Num value={item.previousQuantity} decimals={6} /></td><td className="border-b border-slate-100 px-3 text-right"><Num value={item.newQuantity} decimals={6} /></td><td className="border-b border-slate-100 px-3 text-right"><Num value={item.newQuantity - item.previousQuantity} decimals={6} /></td></tr>)}</tbody>
+                <tbody>{previewResult.materialImpact.map((item) => <tr key={`${item.serviceDate}-${item.ingredientCode}-${item.unitName}`} className="h-10"><th scope="row" className="sticky left-0 z-10 border-b border-slate-100 bg-white px-3 text-left font-medium">{item.ingredientName}</th><td className="border-b border-slate-100 px-3 whitespace-nowrap">{toVietnameseDate(item.serviceDate)}</td><td className="border-b border-slate-100 px-3">{item.unitName}</td><td className="border-b border-slate-100 px-3 text-right"><Num value={item.previousQuantity} decimals={6} /></td><td className="border-b border-slate-100 px-3 text-right"><Num value={item.newQuantity} decimals={6} /></td><td className="border-b border-slate-100 px-3 text-right"><Num value={Math.round((item.newQuantity - item.previousQuantity) * 1_000_000) / 1_000_000} decimals={6} /></td></tr>)}</tbody>
               </table>
             </section>}
           </>
@@ -108,7 +118,15 @@ export function MrxSourceChangePanel({ initialEntry = false, previewResult, acto
         </div>
       )}
       <Modal isOpen={confirmOpen && !reloadRequired} closeDisabled={isSubmitting} onClose={() => { if (!isSubmitting) setConfirmOpen(false); }} title="Xác nhận áp dụng thay đổi" footer={<><Button variant="outline" size="sm" disabled={isSubmitting} onClick={() => setConfirmOpen(false)}>Quay lại</Button><Button size="sm" disabled={isSubmitting} onClick={async () => { if (await onApply() !== false) setConfirmOpen(false); }}>{isSubmitting ? 'Đang áp dụng…' : 'Xác nhận áp dụng'}</Button></>}>
-        {error && <InlineBanner variant="error">{error.message}</InlineBanner>}
+        {error && (
+          <InlineBanner
+            variant={hasConflict ? 'conflict' : 'error'}
+            actionLabel={hasConflict && onReload ? 'Tải lại ngày khóa' : undefined}
+            onAction={hasConflict && onReload ? () => void onReload() : undefined}
+          >
+            {error.message}
+          </InlineBanner>
+        )}
         <p className="text-sm text-slate-700">Áp dụng thay đổi cho {affectedDays} ngày, {affectedMaterials} nguyên liệu?</p>
       </Modal>
     </section>

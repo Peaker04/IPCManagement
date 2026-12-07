@@ -153,7 +153,7 @@ function ReconciliationIssueDetailDialog({
 
                             </div>
                           </td>
-                          <td className="p-2.5">{line.currentMrxSupplierGroupLabel ?? '—'}</td>
+                          <td className="p-2.5">{line.currentMrxSupplierGroupLabel ?? 'Chưa phân nhóm'}</td>
                           <td className="p-2.5 text-center font-mono text-slate-600">{line.unitName || 'Chưa rõ đơn vị'}</td>
                           <td className="p-2.5 text-right whitespace-nowrap font-mono text-slate-700">
                             <Num value={line.requestedQty} format="plain" decimals={6} />

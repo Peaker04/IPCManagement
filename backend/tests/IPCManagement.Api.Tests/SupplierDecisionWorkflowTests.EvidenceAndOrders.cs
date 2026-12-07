@@ -63,7 +63,7 @@ public partial class SupplierDecisionWorkflowTests
             IngredientCode = "ING-OTHER",
             IngredientName = "Other ingredient",
             UnitId = line.UnitId,
-            WarehouseId = GuidHelper.NewId(),
+            WarehouseId = line.Ingredient.WarehouseId,
             ReferencePrice = 10m,
             IsActive = true,
             Unit = line.Unit
@@ -539,8 +539,12 @@ public partial class SupplierDecisionWorkflowTests
     {
         await using var context = CreateContext();
         var fixture = SeedApprovedPurchaseRequestForOrders(context);
-        fixture.Decisions.Single(decision => decision.ProposedUnitPrice == 120m)
-            .Purchasepriceexceptions.Single().Status = "PENDING";
+        var pendingException = fixture.Decisions.Single(decision => decision.ProposedUnitPrice == 120m)
+            .Purchasepriceexceptions.Single();
+        pendingException.Status = "PENDING";
+        pendingException.DecidedBy = null;
+        pendingException.DecisionReason = null;
+        pendingException.DecidedAt = null;
         await context.SaveChangesAsync();
 
         var act = () => CreatePurchaseOrderService(context).CreateFromApprovedRequestAsync(
@@ -555,17 +559,15 @@ public partial class SupplierDecisionWorkflowTests
     [Fact]
     public async Task PurchaseOrder_sequential_and_concurrent_retries_return_stable_ids_without_duplicates()
     {
-        var options = new DbContextOptionsBuilder<IpcManagementContext>()
-            .UseInMemoryDatabase($"purchase-order-retry-{Guid.NewGuid():N}")
-            .Options;
+        await using var db = Infrastructure.SqliteRelationalTestDatabase.Create();
         string requestId;
-        await using (var seedContext = new IpcManagementContext(options))
+        await using (var seedContext = db.CreateContext())
         {
             var fixture = SeedApprovedPurchaseRequestForOrders(seedContext);
             await seedContext.SaveChangesAsync();
             requestId = GuidHelper.ToGuidString(fixture.Request.PurchaseRequestId);
         }
-        await using (var setupVerificationContext = new IpcManagementContext(options))
+        await using (var setupVerificationContext = db.CreateContext())
         {
             (await setupVerificationContext.Purchaserequestlines.CountAsync()).Should().Be(2);
             (await setupVerificationContext.Purchaselinesupplierdecisions.CountAsync()).Should().Be(2);
@@ -576,12 +578,12 @@ public partial class SupplierDecisionWorkflowTests
                 .Should().OnlyContain(id => id == requestId);
         }
 
-        await using var creationContext = new IpcManagementContext(options);
+        await using var creationContext = db.CreateContext();
         var created = await CreatePurchaseOrderService(creationContext)
             .CreateFromApprovedRequestAsync(requestId, UserId);
 
-        await using var firstContext = new IpcManagementContext(options);
-        await using var secondContext = new IpcManagementContext(options);
+        await using var firstContext = db.CreateContext();
+        await using var secondContext = db.CreateContext();
         var results = await Task.WhenAll(
             CreatePurchaseOrderService(firstContext).CreateFromApprovedRequestAsync(requestId, UserId),
             CreatePurchaseOrderService(secondContext).CreateFromApprovedRequestAsync(requestId, UserId));
@@ -591,7 +593,7 @@ public partial class SupplierDecisionWorkflowTests
         results[0].Select(order => order.PurchaseOrderId)
             .Should().BeEquivalentTo(results[1].Select(order => order.PurchaseOrderId));
 
-        await using var verificationContext = new IpcManagementContext(options);
+        await using var verificationContext = db.CreateContext();
         (await verificationContext.Purchaseorders.CountAsync()).Should().Be(2);
         (await verificationContext.Purchaseorderlines.CountAsync()).Should().Be(2);
 
@@ -614,6 +616,8 @@ public partial class SupplierDecisionWorkflowTests
         var current = fixture.Decisions.Single(decision => decision.ProposedUnitPrice == 110m);
         current.Status = "SUPERSEDED";
         current.CurrentDecisionKey = null;
+        current.SupersededByDecisionId = current.PurchaseLineSupplierDecisionId;
+        await context.SaveChangesAsync();
         var replacement = new PurchaseLineSupplierDecision
         {
             PurchaseLineSupplierDecisionId = GuidHelper.NewId(),
@@ -635,8 +639,9 @@ public partial class SupplierDecisionWorkflowTests
             CurrentDecisionKey = current.PurchaseRequestLineId,
             PurchaseRequestLine = current.PurchaseRequestLine
         };
-        current.SupersededByDecisionId = replacement.PurchaseLineSupplierDecisionId;
         context.Purchaselinesupplierdecisions.Add(replacement);
+        await context.SaveChangesAsync();
+        current.SupersededByDecisionId = replacement.PurchaseLineSupplierDecisionId;
         await context.SaveChangesAsync();
 
         var act = () => service.CreateFromApprovedRequestAsync(requestId, UserId);

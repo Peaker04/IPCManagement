@@ -34,7 +34,7 @@ public sealed partial class ReconciliationWarehouseIssueApplicationPathTests
         var unitId = GuidHelper.NewId();
         var warehouseId = GuidHelper.NewId();
         var unit = new Unit { UnitId = unitId, UnitCode = "KG", UnitName = "kg", BaseUnitCode = "KG", ConvertRateToBase = 1 };
-        var warehouseEntity = new Warehouse { WarehouseId = warehouseId, WarehouseCode = "WH", WarehouseName = "Kho", WarehouseType = "MAIN", IsOperationalActive = true };
+        var warehouseEntity = new Warehouse { WarehouseId = warehouseId, WarehouseCode = "WH", WarehouseName = "Kho", WarehouseType = "KHAC", IsOperationalActive = true };
         var ingredient = new Ingredient { IngredientId = ingredientId, IngredientCode = "ING-01", IngredientName = "Nguyên liệu", UnitId = unitId, WarehouseId = warehouseId, Unit = unit, Warehouse = warehouseEntity, IsActive = true };
         context.Units.Add(unit);
         context.Warehouses.Add(warehouseEntity);
@@ -55,11 +55,12 @@ public sealed partial class ReconciliationWarehouseIssueApplicationPathTests
                 }
             ]
         };
+        var (mv, ib) = Infrastructure.RelationalTestSeedExtensions.EnsureReconciliationBatchParents(context, actor, serviceDate);
         context.Reconciliationbatches.Add(new ReconciliationBatch
         {
             BatchId = batchId,
-            MenuVersionId = GuidHelper.NewId(),
-            QuantityImportBatchId = GuidHelper.NewId(),
+            MenuVersionId = mv.MenuVersionId,
+            QuantityImportBatchId = ib.ImportBatchId,
             Status = "READY",
             Version = 2,
             CreatedBy = actor,
@@ -346,10 +347,13 @@ public sealed partial class ReconciliationWarehouseIssueApplicationPathTests
         var batch = await context.Reconciliationbatches.SingleAsync();
         var daily = await context.Reconciliationbatchdailylines.SingleAsync();
         var deltaId = GuidHelper.NewId();
+        var appliedMv = Infrastructure.RelationalTestSeedExtensions.EnsureMenuVersion(context, createdBy: fixture.Actor, weekStartDate: daily.ServiceDate);
+        var amendment = new MenuAmendment { MenuAmendmentId = GuidHelper.NewId(), CustomerId = appliedMv.CustomerId, WeekStartDate = daily.ServiceDate, OriginMode = "MATERIAL_RECONCILIATION", Reason = "Tăng định lượng", Status = "EXECUTED", ImpactSnapshotJson = "{}", CreatedBy = fixture.Actor, CreatedAt = DateTime.UtcNow };
+        context.Menuamendments.Add(amendment);
         context.Reconciliationsourcerevisions.Add(new ReconciliationSourceRevision
         {
-            SourceRevisionId = GuidHelper.NewId(), MenuAmendmentId = GuidHelper.NewId(), BatchId = batch.BatchId,
-            PreviousMenuVersionId = batch.MenuVersionId, AppliedMenuVersionId = GuidHelper.NewId(), RevisionNumber = 1,
+            SourceRevisionId = GuidHelper.NewId(), MenuAmendmentId = amendment.MenuAmendmentId, BatchId = batch.BatchId,
+            PreviousMenuVersionId = batch.MenuVersionId, AppliedMenuVersionId = appliedMv.MenuVersionId, RevisionNumber = 1,
             Status = "APPLIED", Reason = "Tăng định lượng", AppliedBy = fixture.Actor, AppliedAt = DateTime.UtcNow,
             Deltas = [new ReconciliationSourceDelta
             {
@@ -527,9 +531,10 @@ public sealed partial class ReconciliationWarehouseIssueApplicationPathTests
         var secondBatchId = GuidHelper.NewId();
         var secondLineId = GuidHelper.NewId();
         var secondDailyLineId = GuidHelper.NewId();
+        var (mv2, ib2) = Infrastructure.RelationalTestSeedExtensions.EnsureReconciliationBatchParents(context, fixture.Actor, fixture.Request.IssueDate);
         context.Reconciliationbatches.Add(new ReconciliationBatch
         {
-            BatchId = secondBatchId, MenuVersionId = GuidHelper.NewId(), QuantityImportBatchId = GuidHelper.NewId(),
+            BatchId = secondBatchId, MenuVersionId = mv2.MenuVersionId, QuantityImportBatchId = ib2.ImportBatchId,
             Status = "TRANSFERRED", Version = 3, CreatedBy = fixture.Actor, CreatedAt = DateTime.UtcNow,
             Lines =
             [
@@ -582,19 +587,29 @@ public sealed partial class ReconciliationWarehouseIssueApplicationPathTests
         var warehouseId = GuidHelper.NewId();
         var actor = GuidHelper.NewId();
         var unit = new Unit { UnitId = unitId, UnitCode = "KG", UnitName = "kg", BaseUnitCode = "KG", ConvertRateToBase = 1 };
-        var warehouse = new Warehouse { WarehouseId = warehouseId, WarehouseCode = "WH", WarehouseName = "Kho", WarehouseType = "MAIN", IsOperationalActive = true };
+        Infrastructure.RelationalTestSeedExtensions.EnsureUser(context, actor);
+        var warehouse = new Warehouse { WarehouseId = warehouseId, WarehouseCode = "WH", WarehouseName = "Kho", WarehouseType = "KHAC", IsOperationalActive = true };
         var ingredient = new Ingredient { IngredientId = ingredientId, IngredientCode = "ING-01", IngredientName = "Nguyên liệu", UnitId = unitId, WarehouseId = warehouseId, Unit = unit, Warehouse = warehouse, IsActive = true };
+        var otherIngredientId = GuidHelper.NewId();
+        var otherIngredient = new Ingredient { IngredientId = otherIngredientId, IngredientCode = "ING-02", IngredientName = "Nguyên liệu 2", UnitId = unitId, WarehouseId = warehouseId, Unit = unit, Warehouse = warehouse, IsActive = true };
         var sourceLine = new ReconciliationBatchLine
         {
             BatchLineId = lineId, BatchId = batchId, IngredientId = ingredientId, CanonicalUnitId = unitId,
             RequiredQuantity = 10m, FrozenTolerance = 0.1m, ToleranceSourceKind = "SYSTEM_DEFAULT",
             ToleranceSourceVersion = "1", Version = 1, Ingredient = ingredient, CanonicalUnit = unit
         };
+        var otherLine = new ReconciliationBatchLine
+        {
+            BatchLineId = otherLineId, BatchId = batchId, IngredientId = otherIngredientId, CanonicalUnitId = unitId,
+            RequiredQuantity = 99m, FrozenTolerance = 0.1m, ToleranceSourceKind = "SYSTEM_DEFAULT",
+            ToleranceSourceVersion = "1", Version = 1
+        };
+        var (mvP, ibP) = Infrastructure.RelationalTestSeedExtensions.EnsureReconciliationBatchParents(context, actor);
         var batch = new ReconciliationBatch
         {
-            BatchId = batchId, MenuVersionId = GuidHelper.NewId(), QuantityImportBatchId = GuidHelper.NewId(),
+            BatchId = batchId, MenuVersionId = mvP.MenuVersionId, QuantityImportBatchId = ibP.ImportBatchId,
             Status = "IN_PROGRESS", Version = 4, CreatedBy = actor, CreatedAt = DateTime.UtcNow,
-            Lines = [sourceLine]
+            Lines = [sourceLine, otherLine]
         };
         var firstIssue = new InventoryIssue
         {
@@ -646,7 +661,7 @@ public sealed partial class ReconciliationWarehouseIssueApplicationPathTests
             SourceIssueLineId = firstLine.IssueLineId, Quantity = 2m, Return = pendingReturn, SourceIssueLine = firstLine,
             Ingredient = ingredient, Unit = unit
         });
-        context.AddRange(unit, warehouse, ingredient, batch, sourceLine, firstIssue, secondIssue, receivedReturn, pendingReturn);
+        context.AddRange(unit, warehouse, ingredient, otherIngredient, batch, sourceLine, firstIssue, secondIssue, receivedReturn, pendingReturn);
         await context.SaveChangesAsync();
 
         var issued = ReconciliationBatchService.ProjectNetIssuedQuantities(
@@ -738,9 +753,10 @@ public sealed partial class ReconciliationWarehouseIssueApplicationPathTests
         var fixture = await CreateReconciliationIssueFixtureAsync(context);
         var foreignBatchId = GuidHelper.NewId();
         var foreignLineId = GuidHelper.NewId();
+        var (mvF, ibF) = Infrastructure.RelationalTestSeedExtensions.EnsureReconciliationBatchParents(context, fixture.Actor, fixture.Request.IssueDate);
         context.Reconciliationbatches.Add(new ReconciliationBatch
         {
-            BatchId = foreignBatchId, MenuVersionId = GuidHelper.NewId(), QuantityImportBatchId = GuidHelper.NewId(),
+            BatchId = foreignBatchId, MenuVersionId = mvF.MenuVersionId, QuantityImportBatchId = ibF.ImportBatchId,
             Status = "TRANSFERRED", Version = 3, CreatedBy = fixture.Actor, CreatedAt = DateTime.UtcNow,
             Lines =
             [
@@ -1013,21 +1029,16 @@ public sealed partial class ReconciliationWarehouseIssueApplicationPathTests
         var ingredientId = GuidHelper.NewId();
         var unitId = GuidHelper.NewId();
         var warehouseId = GuidHelper.NewId();
-        var role = new Role { RoleId = GuidHelper.NewId(), RoleCode = "WAREHOUSE", RoleName = "Thủ kho" };
-        var user = new User
-        {
-            UserId = actor, FullName = "Relational warehouse actor", Username = $"warehouse-{Guid.NewGuid():N}",
-            PasswordHash = "fixture", RoleId = role.RoleId, Role = role, IsActive = true, CreatedAt = DateTime.UtcNow
-        };
         var unit = new Unit { UnitId = unitId, UnitCode = "KG", UnitName = "kg", BaseUnitCode = "KG", ConvertRateToBase = 1 };
-        var warehouse = new Warehouse { WarehouseId = warehouseId, WarehouseCode = "WH-R", WarehouseName = "Relational warehouse", WarehouseType = "MAIN", IsOperationalActive = true };
+        var warehouse = new Warehouse { WarehouseId = warehouseId, WarehouseCode = "WH-R", WarehouseName = "Relational warehouse", WarehouseType = "KHAC", IsOperationalActive = true };
         var ingredient = new Ingredient { IngredientId = ingredientId, IngredientCode = "ING-R", IngredientName = "Relational ingredient", UnitId = unitId, WarehouseId = warehouseId, Unit = unit, Warehouse = warehouse, IsActive = true };
-        context.AddRange(role, user, unit, warehouse, ingredient,
+        var (mvR, ibR) = Infrastructure.RelationalTestSeedExtensions.EnsureReconciliationBatchParents(context, actor, serviceDate);
+        context.AddRange(unit, warehouse, ingredient,
             new CurrentStock { WarehouseId = warehouseId, IngredientId = ingredientId, UnitId = unitId, CurrentQty = 20 },
             new SystemOperationMode { Id = 1, Mode = SystemOperationEligibility.MaterialReconciliation, Version = 7, UpdatedAt = DateTime.UtcNow, UpdatedBy = actor },
             new ReconciliationBatch
             {
-                BatchId = batchId, MenuVersionId = GuidHelper.NewId(), QuantityImportBatchId = GuidHelper.NewId(),
+                BatchId = batchId, MenuVersionId = mvR.MenuVersionId, QuantityImportBatchId = ibR.ImportBatchId,
                 Status = "TRANSFERRED", Version = 3, CreatedBy = actor, CreatedAt = DateTime.UtcNow,
                 Lines =
                 [
@@ -1242,14 +1253,15 @@ public sealed partial class ReconciliationWarehouseIssueApplicationPathTests
         var unitId = GuidHelper.NewId();
         var warehouseId = GuidHelper.NewId();
         var unit = new Unit { UnitId = unitId, UnitCode = "KG", UnitName = "kg", BaseUnitCode = "KG", ConvertRateToBase = 1 };
-        var warehouseEntity = new Warehouse { WarehouseId = warehouseId, WarehouseCode = "WH", WarehouseName = "Kho", WarehouseType = "MAIN", IsOperationalActive = true };
+        var warehouseEntity = new Warehouse { WarehouseId = warehouseId, WarehouseCode = "WH", WarehouseName = "Kho", WarehouseType = "KHAC", IsOperationalActive = true };
         var ingredient = new Ingredient { IngredientId = ingredientId, IngredientCode = "ING-TDD", IngredientName = "Nguyên liệu", UnitId = unitId, WarehouseId = warehouseId, Unit = unit, Warehouse = warehouseEntity, IsActive = true };
+        var (mv, ib) = Infrastructure.RelationalTestSeedExtensions.EnsureReconciliationBatchParents(context, actor, serviceDate);
         context.AddRange(unit, warehouseEntity, ingredient,
             new CurrentStock { WarehouseId = warehouseId, IngredientId = ingredientId, UnitId = unitId, CurrentQty = 20 },
             new SystemOperationMode { Id = 1, Mode = SystemOperationEligibility.MaterialReconciliation, Version = 7, UpdatedAt = DateTime.UtcNow, UpdatedBy = actor },
             new ReconciliationBatch
             {
-                BatchId = batchId, MenuVersionId = GuidHelper.NewId(), QuantityImportBatchId = GuidHelper.NewId(),
+                BatchId = batchId, MenuVersionId = mv.MenuVersionId, QuantityImportBatchId = ib.ImportBatchId,
                 Status = "TRANSFERRED", Version = 3, CreatedBy = actor, CreatedAt = DateTime.UtcNow,
                 Lines =
                 [
@@ -1317,7 +1329,8 @@ public sealed partial class ReconciliationWarehouseIssueApplicationPathTests
         var unitId = GuidHelper.NewId();
         var warehouseId = GuidHelper.NewId();
         var unit = new Unit { UnitId = unitId, UnitCode = "KG", UnitName = "kg", BaseUnitCode = "KG", ConvertRateToBase = 1 };
-        var warehouse = new Warehouse { WarehouseId = warehouseId, WarehouseCode = "WH", WarehouseName = "Kho", WarehouseType = "MAIN", IsOperationalActive = true };
+        Infrastructure.RelationalTestSeedExtensions.EnsureUser(context, actor);
+        var warehouse = new Warehouse { WarehouseId = warehouseId, WarehouseCode = "WH", WarehouseName = "Kho", WarehouseType = "KHAC", IsOperationalActive = true };
         var ingredient = new Ingredient { IngredientId = ingredientId, IngredientCode = "ING-DEFAULT", IngredientName = "Nguyên liệu", UnitId = unitId, WarehouseId = warehouseId, Unit = unit, Warehouse = warehouse, IsActive = true };
         var materialRequest = new MaterialRequest
         {
@@ -1482,10 +1495,5 @@ public sealed partial class ReconciliationWarehouseIssueApplicationPathTests
         decimal RequiredQuantity, decimal FrozenTolerance, string ToleranceSourceKind, string ToleranceSourceVersion, long Version, string Contributors);
 
     private static IpcManagementContext CreateContext()
-    {
-        var options = new DbContextOptionsBuilder<IpcManagementContext>()
-            .UseInMemoryDatabase($"phase30-tracer-{Guid.NewGuid():N}")
-            .Options;
-        return new IpcManagementContext(options);
-    }
+        => Infrastructure.SqliteRelationalTestDatabase.CreateSingleContext();
 }

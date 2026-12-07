@@ -91,26 +91,11 @@ public sealed class ReconciliationActualService(
             protection.OperationKey, protection.ExpectedVersion,
             async operationToken =>
             {
-                var inMemory = string.Equals(context.Database.ProviderName, "Microsoft.EntityFrameworkCore.InMemory", StringComparison.Ordinal);
-                ReconciliationBatchDailyLine? dailyLine;
-                string batchStatus;
-                if (inMemory)
-                {
-                    dailyLine = (await context.Reconciliationbatchdailylines.ToListAsync(operationToken))
-                        .SingleOrDefault(line => line.DailyLineId.SequenceEqual(dailyLineBytes));
-                    if (dailyLine is null) throw new KeyNotFoundException();
-                    var weeklyLine = (await context.Reconciliationbatchlines.ToListAsync(operationToken))
-                        .Single(line => line.BatchLineId.SequenceEqual(dailyLine.BatchLineId));
-                    batchStatus = (await context.Reconciliationbatches.ToListAsync(operationToken))
-                        .Single(batch => batch.BatchId.SequenceEqual(weeklyLine.BatchId)).Status;
-                }
-                else
-                {
-                    dailyLine = await context.Reconciliationbatchdailylines.Include(line => line.BatchLine).ThenInclude(line => line.Batch)
-                        .SingleOrDefaultAsync(line => line.DailyLineId == dailyLineBytes, operationToken);
-                    if (dailyLine is null) throw new KeyNotFoundException();
-                    batchStatus = dailyLine.BatchLine.Batch.Status;
-                }
+                var dailyLine = await context.Reconciliationbatchdailylines
+                    .Include(line => line.BatchLine).ThenInclude(line => line.Batch)
+                    .SingleOrDefaultAsync(line => line.DailyLineId == dailyLineBytes, operationToken);
+                if (dailyLine is null) throw new KeyNotFoundException();
+                var batchStatus = dailyLine.BatchLine.Batch.Status;
                 if (batchStatus != "IN_PROGRESS")
                     throw new InvalidOperationException("Chỉ lô đang đối chiếu mới được cập nhật hướng xử lý theo ngày.");
                 var netIssueFacts = await new ReconciliationNetIssueProjection(context)
@@ -124,39 +109,36 @@ public sealed class ReconciliationActualService(
                 if (lineStatus.QuantityStatus != "OVER_ISSUED")
                     throw new BusinessRuleException("Chỉ dòng xuất vượt định mức mới được xử lý chênh lệch; xuất thiếu phải được xuất bổ sung.");
 
-                var current = inMemory
-                    ? (await context.Reconciliationdailydispositions.ToListAsync(operationToken))
-                        .SingleOrDefault(item => item.InvalidatedAt == null && item.DailyLineId.SequenceEqual(dailyLineBytes))
-                    : await context.Reconciliationdailydispositions.SingleOrDefaultAsync(
-                        item => item.InvalidatedAt == null && item.DailyLineId == dailyLineBytes,
-                        operationToken);
+                var current = await context.Reconciliationdailydispositions.SingleOrDefaultAsync(
+                    item => item.InvalidatedAt == null && item.DailyLineId == dailyLineBytes,
+                    operationToken);
+                var currentIsStaleOrBlank = current is not null
+                    && !ReconciliationDailyIssuePolicy.IsActiveDispositionValid(current.Reason, current.DisposedAt, netIssue.LatestReturnReceivedAt);
                 if (current is null && request.ExpectedVersion.HasValue)
                     throw new DbUpdateConcurrencyException("Hướng xử lý theo ngày đã thay đổi.");
                 var nextVersion = (await context.Reconciliationdailydispositions
                     .Where(item => item.DailyLineId == dailyLineBytes)
                     .MaxAsync(item => (long?)item.Version, operationToken) ?? 0) + 1;
                 var now = DateTime.UtcNow;
+                string? oldAuditValue = null;
                 if (current is not null)
                 {
-                    if (current.Version != request.ExpectedVersion) throw new DbUpdateConcurrencyException("Hướng xử lý theo ngày đã thay đổi.");
-                    if (context.Database.IsRelational())
-                    {
-                        var changed = await context.Reconciliationdailydispositions
-                            .Where(item => item.DispositionId == current.DispositionId
-                                && item.Version == request.ExpectedVersion && item.InvalidatedAt == null)
-                            .ExecuteUpdateAsync(setters => setters
-                                .SetProperty(item => item.InvalidatedAt, now)
-                                .SetProperty(item => item.InvalidatedBy, actor)
-                                .SetProperty(item => item.InvalidationReason, "Decision corrected."), operationToken);
-                        if (changed != 1) throw new DbUpdateConcurrencyException("Hướng xử lý theo ngày đã thay đổi.");
-                        context.Entry(current).State = EntityState.Detached;
-                    }
-                    else
-                    {
-                        current.InvalidatedAt = now;
-                        current.InvalidatedBy = actor;
-                        current.InvalidationReason = "Decision corrected.";
-                    }
+                    if (!currentIsStaleOrBlank && current.Version != request.ExpectedVersion)
+                        throw new DbUpdateConcurrencyException("Hướng xử lý theo ngày đã thay đổi.");
+                    if (currentIsStaleOrBlank && request.ExpectedVersion.HasValue && current.Version != request.ExpectedVersion)
+                        throw new DbUpdateConcurrencyException("Hướng xử lý theo ngày đã thay đổi.");
+                    oldAuditValue = $"{current.Category}|{current.Reason}|v{current.Version}";
+                    var invalidReason = currentIsStaleOrBlank ? "Stale or blank disposition replaced." : "Decision corrected.";
+                    var expectedCurrVer = current.Version;
+                    var changed = await context.Reconciliationdailydispositions
+                        .Where(item => item.DispositionId == current.DispositionId
+                            && item.Version == expectedCurrVer && item.InvalidatedAt == null)
+                        .ExecuteUpdateAsync(setters => setters
+                            .SetProperty(item => item.InvalidatedAt, now)
+                            .SetProperty(item => item.InvalidatedBy, actor)
+                            .SetProperty(item => item.InvalidationReason, invalidReason), operationToken);
+                    if (changed != 1) throw new DbUpdateConcurrencyException("Hướng xử lý theo ngày đã thay đổi.");
+                    context.Entry(current).State = EntityState.Detached;
                 }
                 current = new ReconciliationDailyDisposition
                 {
@@ -164,6 +146,19 @@ public sealed class ReconciliationActualService(
                     Reason = request.Reason.Trim(), Version = nextVersion, DisposedBy = actor, DisposedAt = now
                 };
                 context.Reconciliationdailydispositions.Add(current);
+                context.Auditlogs.Add(new AuditLog
+                {
+                    AuditId = GuidHelper.NewId(),
+                    ChangedAt = now,
+                    ChangedBy = actor,
+                    BusinessArea = "RECONCILIATION",
+                    EntityName = nameof(ReconciliationDailyDisposition),
+                    EntityId = current.DispositionId,
+                    FieldName = "Disposition",
+                    OldValue = oldAuditValue,
+                    NewValue = $"{current.Category}|{current.Reason}|v{current.Version}",
+                    Reason = current.Reason
+                });
                 resultingVersion = current.Version;
                 await context.SaveChangesAsync(operationToken);
                 return true;
@@ -191,6 +186,10 @@ public sealed class ReconciliationActualService(
             {
                 var line = await context.Reconciliationbatchlines.Include(x => x.Batch).SingleOrDefaultAsync(x => x.BatchLineId == lineBytes, operationToken) ?? throw new KeyNotFoundException();
                 if (line.Batch.Status != "IN_PROGRESS") throw new InvalidOperationException("Chỉ lô đang đối chiếu mới được cập nhật hướng xử lý.");
+                var hasDailyLineage = await context.Reconciliationbatchdailylines.AsNoTracking()
+                    .AnyAsync(item => item.BatchId == line.BatchId, operationToken);
+                if (hasDailyLineage)
+                    throw new BusinessRuleException("Lô có dòng đối chiếu theo ngày; vui lòng cập nhật hướng xử lý trên từng dòng ngày.");
                 var issueRows = await context.Inventoryissuelines.AsNoTracking()
                     .Where(x => x.ReconciliationBatchLineId == lineBytes)
                     .Select(x => new { x.IssueLineId, x.ReconciliationBatchLineId, x.IssuedQty })
@@ -218,24 +217,15 @@ public sealed class ReconciliationActualService(
                 if (current is not null)
                 {
                     if (current.Version != request.ExpectedVersion) throw new DbUpdateConcurrencyException("Hướng xử lý đã thay đổi.");
-                    if (context.Database.IsRelational())
-                    {
-                        var changed = await context.Reconciliationdispositions
-                            .Where(item => item.DispositionId == current.DispositionId
-                                && item.Version == request.ExpectedVersion && item.InvalidatedAt == null)
-                            .ExecuteUpdateAsync(setters => setters
-                                .SetProperty(item => item.InvalidatedAt, now)
-                                .SetProperty(item => item.InvalidatedBy, actor)
-                                .SetProperty(item => item.InvalidationReason, "Decision corrected."), operationToken);
-                        if (changed != 1) throw new DbUpdateConcurrencyException("Hướng xử lý đã thay đổi.");
-                        context.Entry(current).State = EntityState.Detached;
-                    }
-                    else
-                    {
-                        current.InvalidatedAt = now;
-                        current.InvalidatedBy = actor;
-                        current.InvalidationReason = "Decision corrected.";
-                    }
+                    var changed = await context.Reconciliationdispositions
+                        .Where(item => item.DispositionId == current.DispositionId
+                            && item.Version == request.ExpectedVersion && item.InvalidatedAt == null)
+                        .ExecuteUpdateAsync(setters => setters
+                            .SetProperty(item => item.InvalidatedAt, now)
+                            .SetProperty(item => item.InvalidatedBy, actor)
+                            .SetProperty(item => item.InvalidationReason, "Decision corrected."), operationToken);
+                    if (changed != 1) throw new DbUpdateConcurrencyException("Hướng xử lý đã thay đổi.");
+                    context.Entry(current).State = EntityState.Detached;
                 }
                 current = new ReconciliationDisposition
                 {
@@ -243,6 +233,18 @@ public sealed class ReconciliationActualService(
                     Reason = request.Reason.Trim(), Version = nextVersion, DisposedBy = actor, DisposedAt = now
                 };
                 context.Reconciliationdispositions.Add(current);
+                context.Auditlogs.Add(new AuditLog
+                {
+                    AuditId = GuidHelper.NewId(),
+                    ChangedAt = now,
+                    ChangedBy = actor,
+                    BusinessArea = "RECONCILIATION",
+                    EntityName = nameof(ReconciliationDisposition),
+                    EntityId = current.DispositionId,
+                    FieldName = "Disposition",
+                    NewValue = $"{current.Category}|{current.Reason}|v{current.Version}",
+                    Reason = current.Reason
+                });
                 resultingVersion = current.Version;
                 await context.SaveChangesAsync(operationToken);
                 return true;

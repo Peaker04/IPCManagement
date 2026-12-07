@@ -15,7 +15,7 @@ function guidToDotNetHex(value: string): string {
 }
 
 test.describe('@G1-Golden MRX Golden Path Lifecycle (Horizontal & Vertical)', () => {
-  test.setTimeout(180_000);
+  test.setTimeout(300_000);
   test('Chuỗi Golden Path liên hoàn: Lập lô -> Đóng băng -> Bàn giao -> Kho xuất -> Bếp xem phiếu -> Manager khóa sổ', async ({
     dieuphoiPage,
     thukhoPage,
@@ -198,6 +198,7 @@ test.describe('@G1-Golden MRX Golden Path Lifecycle (Horizontal & Vertical)', ()
     await managerPage.bringToFront();
     await managerPage.goto(`/reconciliation?batchId=${createdBatchId}`);
     await expect(managerPage.getByRole('heading', { name: 'Đối soát nguyên liệu', exact: true })).toBeVisible();
+    await expect(managerPage.getByRole('button', { name: 'Chốt đối soát tuần', exact: true })).toBeVisible();
     await evidenceStep(managerPage, scope, 'manager-open-completion', 'MANAGER', async () => {
       await managerPage.getByRole('button', { name: 'Chốt đối soát tuần', exact: true }).click();
       await expect(managerPage.getByRole('dialog')).toContainText(`Tuần bắt đầu ${scope.weekStartDate.split('-').reverse().join('/')}`);
@@ -215,7 +216,7 @@ test.describe('@G1-Golden MRX Golden Path Lifecycle (Horizontal & Vertical)', ()
     }, { batchId: createdBatchId });
     await evidenceStep(managerPage, scope, 'manager-reload-completed', 'MANAGER', async () => {
       await managerPage.reload();
-      await expect(managerPage.locator('header').getByText('Hoàn tất', { exact: true })).toBeVisible();
+      await expect(managerPage.locator('header').getByText('Đã chốt sổ · Chỉ xem', { exact: true })).toBeVisible();
       await expect(managerPage.getByRole('button', { name: 'Chốt đối soát tuần', exact: true })).toHaveCount(0);
     }, { batchId: createdBatchId });
     await managerPage.screenshot({ path: path.join(evidence, '09-manager-completed-reloaded.png') });

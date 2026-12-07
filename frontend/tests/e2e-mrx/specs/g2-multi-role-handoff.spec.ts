@@ -84,13 +84,12 @@ test('@G2-Admission five actual identities use server MRX authority; Manager is 
           responses.push({ endpoint: new URL(response.url()).pathname, status: response.status(), timeToHeadersMs: timing.responseStart });
         };
         page.on('response', collect);
-        let readiness = 'OBSERVED';
+        const readiness = 'OBSERVED';
         try {
           await page.bringToFront();
           await page.goto(route);
           await expect(page.getByRole('heading').first()).toBeVisible();
-          try { await expect(page.locator('body')).not.toContainText('Đang tải'); }
-          catch { readiness = 'NEEDS_EVIDENCE_LOADING'; }
+          await expect(page.locator('body')).not.toContainText('Đang tải');
           if (role === 'admin' && route.endsWith('view=bom')) {
             const firstCode = await page.getByRole('row').nth(1).getByRole('cell').first().innerText();
             const pagination = page.getByRole('navigation', { name: 'Phân trang định mức BOM', exact: true });
@@ -141,11 +140,17 @@ test('@G2-Admission five actual identities use server MRX authority; Manager is 
 test.describe('@G2-RBAC Multi-Role Handoff & Security Boundaries', () => {
   test('Bếp trưởng bị chặn không thể truy cập trạm Kho (RoleGuard redirect to /forbidden)', async ({ beptruongPage }) => {
     await beptruongPage.goto('/warehouse?view=mrx-daily');
-    await beptruongPage.waitForTimeout(1500);
-
-    // Bếp trưởng không có quyền Kho -> RoleGuard lập tức đá về /forbidden
-    expect(beptruongPage.url()).toContain('/forbidden');
+    await expect(beptruongPage).toHaveURL(/\/forbidden(?:\?|$)/);
     await expect(beptruongPage.getByRole('heading', { name: /Truy cập bị từ chối/i })).toBeVisible();
+    const deniedStatuses = await beptruongPage.evaluate(async () => {
+      const headers = { Authorization: `Bearer ${localStorage.getItem('ipc_v3_token')}`, 'X-Operational-Mode': 'MATERIAL_RECONCILIATION' };
+      const [tx, varReg] = await Promise.all([
+        fetch('/api/reconciliation/reports/transactions-history', { headers }),
+        fetch('/api/reconciliation/reports/variance-register', { headers }),
+      ]);
+      return [tx.status, varReg.status];
+    });
+    expect(deniedStatuses.every(status => status === 403)).toBe(true);
 
     // Nhưng Bếp trưởng truy cập đúng trạm Bếp /chef thì hợp lệ
     await beptruongPage.goto('/chef?view=mrx-cooking');
@@ -155,11 +160,14 @@ test.describe('@G2-RBAC Multi-Role Handoff & Security Boundaries', () => {
 
   test('Thủ kho bị chặn không thể truy cập trạm Thực đơn MRX (RoleGuard redirect to /forbidden)', async ({ thukhoPage }) => {
     await thukhoPage.goto('/weekly-menu?view=mrx-batch');
-    await thukhoPage.waitForTimeout(1500);
-
-    // Thủ kho không có quyền Thực đơn -> RoleGuard đá về /forbidden
-    expect(thukhoPage.url()).toContain('/forbidden');
+    await expect(thukhoPage).toHaveURL(/\/forbidden(?:\?|$)/);
     await expect(thukhoPage.getByRole('heading', { name: /Truy cập bị từ chối/i })).toBeVisible();
+    const deniedCategories = await thukhoPage.evaluate(async () => {
+      const headers = { Authorization: `Bearer ${localStorage.getItem('ipc_v3_token')}`, 'X-Operational-Mode': 'MATERIAL_RECONCILIATION' };
+      const res = await fetch('/api/reconciliation/lines/disposition-categories', { headers });
+      return res.status;
+    });
+    expect(deniedCategories).toBe(403);
 
     // Nhưng Thủ kho truy cập đúng trạm Kho /warehouse thì hợp lệ
     await thukhoPage.goto('/warehouse?view=mrx-daily');

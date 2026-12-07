@@ -1,3 +1,4 @@
+import { invalidateMrxCaches } from './mrxCacheInvalidation';
 import { apiClient } from './client';
 
 export interface PagedResult<T> {
@@ -138,11 +139,13 @@ export const adminApi = {
     const query = buildPagedQuery({ pageNumber, pageSize: 5 });
     return apiClient<PagedResult<MrxSupplierGroupChange>>(`/ingredients/${encodeURIComponent(id)}/mrx-supplier-group/history${query}`, { cache: 'no-store', signal });
   },
-  updateMrxSupplierGroup(id: string, input: { expectedCode: string | null; code: string | null }): Promise<MrxSupplierGroup> {
-    return apiClient<MrxSupplierGroup>(`/ingredients/${encodeURIComponent(id)}/mrx-supplier-group`, {
+  async updateMrxSupplierGroup(id: string, input: { expectedCode: string | null; code: string | null }): Promise<MrxSupplierGroup> {
+    const result = await apiClient<MrxSupplierGroup>(`/ingredients/${encodeURIComponent(id)}/mrx-supplier-group`, {
       method: 'PUT',
       body: JSON.stringify(input),
     });
+    invalidateMrxCaches();
+    return result;
   },
   updateIngredient(id: string, input: UpdateIngredientInput): Promise<IngredientItem> {
     return apiClient<IngredientItem>(`/ingredients/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(input) });

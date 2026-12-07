@@ -3,6 +3,7 @@ using IPCManagement.Api.Data;
 using IPCManagement.Api.Features.Reconciliation.Services;
 using IPCManagement.Api.Helpers;
 using IPCManagement.Api.Models.Entities;
+using IPCManagement.Api.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 
 namespace IPCManagement.Api.Tests;
@@ -77,38 +78,72 @@ public sealed class ReconciliationNetIssueProjectionTests
         result[Convert.ToHexString(dailyLineId)].NetIssuedQuantity.Should().Be(1m);
     }
 
-    private static IpcManagementContext CreateContext()
-    {
-        var options = new DbContextOptionsBuilder<IpcManagementContext>()
-            .UseInMemoryDatabase($"mrx-net-issue-{Guid.NewGuid():N}")
-            .Options;
-        return new IpcManagementContext(options);
-    }
+    private static IpcManagementContext CreateContext() => SqliteRelationalTestDatabase.CreateSingleContext();
 
     private static InventoryIssueLine AddIssue(
         IpcManagementContext context,
         byte[] dailyLineId,
         decimal issuedQuantity)
     {
+        var actor = context.EnsureUser();
+        var ingredient = context.EnsureIngredient();
+        var dailyLine = context.Reconciliationbatchdailylines.Local.FirstOrDefault(d => d.DailyLineId.SequenceEqual(dailyLineId))
+            ?? context.Reconciliationbatchdailylines.Find(dailyLineId);
+        byte[] batchId;
+        byte[] batchLineId;
+        if (dailyLine is null)
+        {
+            var menuVersion = context.EnsureMenuVersion(createdBy: actor.UserId);
+            var importBatch = context.EnsureQuantityImportBatch(menuVersionId: menuVersion.MenuVersionId, importedBy: actor.UserId);
+            batchId = GuidHelper.NewId();
+            batchLineId = GuidHelper.NewId();
+            var batch = new ReconciliationBatch
+            {
+                BatchId = batchId, MenuVersionId = menuVersion.MenuVersionId, QuantityImportBatchId = importBatch.ImportBatchId,
+                Status = "IN_PROGRESS", Version = 1, CreatedBy = actor.UserId, CreatedAt = DateTime.UtcNow
+            };
+            var batchLine = new ReconciliationBatchLine
+            {
+                BatchLineId = batchLineId, BatchId = batchId, Batch = batch, IngredientId = ingredient.IngredientId,
+                CanonicalUnitId = ingredient.UnitId, RequiredQuantity = 10m, ToleranceSourceKind = "SYSTEM_DEFAULT",
+                ToleranceSourceVersion = "1", Version = 1
+            };
+            dailyLine = new ReconciliationBatchDailyLine
+            {
+                DailyLineId = dailyLineId, BatchLineId = batchLineId, BatchId = batchId, IngredientId = ingredient.IngredientId,
+                CanonicalUnitId = ingredient.UnitId, ServiceDate = new DateOnly(2026, 7, 20), RequiredQuantity = 10m, Version = 1, BatchLine = batchLine
+            };
+            batchLine.DailyLines.Add(dailyLine);
+            batch.Lines.Add(batchLine);
+            context.Reconciliationbatches.Add(batch);
+        }
+        else
+        {
+            batchId = dailyLine.BatchId;
+            batchLineId = dailyLine.BatchLineId;
+        }
+
         var issue = new InventoryIssue
         {
             IssueId = GuidHelper.NewId(),
             IssueCode = $"ISS-{Guid.NewGuid():N}",
             IssueDate = new DateOnly(2026, 7, 20),
-            WarehouseId = GuidHelper.NewId(),
-            ReconciliationBatchId = GuidHelper.NewId(),
-            IssuedBy = GuidHelper.NewId(),
+            WarehouseId = ingredient.WarehouseId,
+            ReconciliationBatchId = batchId,
+            IssuedBy = actor.UserId,
             CreatedAt = DateTime.UtcNow
         };
         var line = new InventoryIssueLine
         {
             IssueLineId = GuidHelper.NewId(),
             IssueId = issue.IssueId,
-            IngredientId = GuidHelper.NewId(),
-            UnitId = GuidHelper.NewId(),
+            IngredientId = dailyLine.IngredientId,
+            UnitId = dailyLine.CanonicalUnitId,
             RequestedQty = issuedQuantity,
             IssuedQty = issuedQuantity,
+            ReconciliationBatchLineId = batchLineId,
             ReconciliationBatchDailyLineId = dailyLineId,
+            ReconciliationServiceDate = issue.IssueDate,
             Issue = issue
         };
         issue.Inventoryissuelines.Add(line);
@@ -122,6 +157,7 @@ public sealed class ReconciliationNetIssueProjectionTests
         decimal quantity,
         bool received)
     {
+        var actor = context.EnsureUser(source.Issue.IssuedBy);
         var inventoryReturn = new InventoryReturn
         {
             ReturnId = GuidHelper.NewId(),
@@ -130,9 +166,9 @@ public sealed class ReconciliationNetIssueProjectionTests
             ReturnType = "RETURN",
             WarehouseId = source.Issue.WarehouseId,
             IssueId = source.IssueId,
-            CreatedBy = GuidHelper.NewId(),
+            CreatedBy = actor.UserId,
             CreatedAt = DateTime.UtcNow,
-            ReceivedBy = received ? GuidHelper.NewId() : null,
+            ReceivedBy = received ? actor.UserId : null,
             ReceivedAt = received ? DateTime.UtcNow : null,
             Issue = source.Issue
         };

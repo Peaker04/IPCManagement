@@ -4,32 +4,48 @@ using IPCManagement.Api.Features.Planning.Controllers;
 using IPCManagement.Api.Features.SampleData.Controllers;
 using IPCManagement.Api.Security;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace IPCManagement.Api.Tests;
 
 public sealed class WeeklyMenuLifecyclePa2RegistrySourceTests
 {
     [Fact]
-    public void Backend_permission_and_lifecycle_sources_used_by_pa2_registry_are_still_present()
+    public void Registered_authorization_policies_bind_coordination_roles_without_weakening()
     {
-        ReadWorkspaceFile("backend/src/IPCManagement.Api/Program.cs")
-            .Should().Contain("options.AddPolicy(AuthorizationPolicies.CoordinationAccess, policy =>");
-        ReadWorkspaceFile("backend/src/IPCManagement.Api/Program.cs")
-            .Should().Contain("RequireRole(AuthorizationPolicies.CoordinationRoles)");
-        ReadWorkspaceFile("backend/src/IPCManagement.Api/Program.cs")
-            .Should().Contain("options.AddPolicy(AuthorizationPolicies.DemandGenerateAccess, policy =>");
-        ReadWorkspaceFile("backend/src/IPCManagement.Api/Program.cs")
-            .Should().Contain("RequireRole(AuthorizationPolicies.CoordinationRoles)");
-        ReadWorkspaceFile("backend/src/IPCManagement.Api/Security/AuthorizationPolicies.cs")
-            .Should().Contain("public static readonly string[] CoordinationRoles");
-        ReadWorkspaceLine("backend/src/IPCManagement.Api/Features/Coordination/Services/MealQuantityPlanService.cs", 181)
-            .Should().Contain("if (request.Complete && schedules.Any(schedule =>");
-        ReadWorkspaceLine("backend/src/IPCManagement.Api/Features/Coordination/Services/MealQuantityPlanService.cs", 182)
-            .Should().Contain("!string.Equals(schedule.Status, \"ACTIVE\"");
-        ReadWorkspaceLine("backend/src/IPCManagement.Api/Features/Coordination/Services/MenuScheduleService.cs", 167)
-            .Should().Contain("var status = MenuSchedulePolicy.NormalizeMenuScheduleStatus(request.Status)");
-        ReadWorkspaceLine("backend/src/IPCManagement.Api/Features/Coordination/Services/MenuScheduleService.cs", 206)
-            .Should().Contain("if (!string.Equals(version.Status, status, StringComparison.OrdinalIgnoreCase))");
+        var programPath = Path.Combine(FindWorkspaceRoot(), "backend", "src", "IPCManagement.Api", "Program.cs");
+        var tree = CSharpSyntaxTree.ParseText(File.ReadAllText(programPath), path: programPath);
+        var addPolicyCalls = tree.GetRoot()
+            .DescendantNodes()
+            .OfType<InvocationExpressionSyntax>()
+            .Where(invocation =>
+                invocation.Expression is MemberAccessExpressionSyntax access &&
+                access.Name.Identifier.Text == "AddPolicy" &&
+                invocation.ArgumentList.Arguments.Count >= 2)
+            .ToList();
+
+        foreach (var policyConst in new[]
+        {
+            "AuthorizationPolicies.CoordinationAccess",
+            "AuthorizationPolicies.DemandGenerateAccess",
+        })
+        {
+            var policyInvocation = addPolicyCalls.Single(call =>
+                call.ArgumentList.Arguments[0].Expression.ToString() == policyConst);
+            var roleRequirementInvocations = policyInvocation.ArgumentList.Arguments[1]
+                .DescendantNodes()
+                .OfType<InvocationExpressionSyntax>()
+                .Where(inner =>
+                    inner.Expression is MemberAccessExpressionSyntax access &&
+                    access.Name.Identifier.Text == "RequireRole")
+                .ToList();
+
+            roleRequirementInvocations.Should().ContainSingle(
+                $"{policyConst} phải gắn chính xác một RequireRole(...)");
+            roleRequirementInvocations[0].ArgumentList.Arguments.ToString()
+                .Should().Contain("AuthorizationPolicies.CoordinationRoles");
+        }
     }
 
     [Fact]
@@ -56,20 +72,6 @@ public sealed class WeeklyMenuLifecyclePa2RegistrySourceTests
             .Single(attribute => attribute.Policy is not null)
             .Policy!;
 
-    private static string ReadWorkspaceLine(string relativePath, int lineNumber)
-    {
-        var workspaceRoot = FindWorkspaceRoot();
-        var path = Path.Combine(workspaceRoot, relativePath.Replace('/', Path.DirectorySeparatorChar));
-        return File.ReadAllLines(path)[lineNumber - 1];
-    }
-
-    private static string ReadWorkspaceFile(string relativePath)
-    {
-        var workspaceRoot = FindWorkspaceRoot();
-        var path = Path.Combine(workspaceRoot, relativePath.Replace('/', Path.DirectorySeparatorChar));
-        return File.ReadAllText(path);
-    }
-
     private static string FindWorkspaceRoot()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
@@ -79,6 +81,6 @@ public sealed class WeeklyMenuLifecyclePa2RegistrySourceTests
         }
 
         return directory?.FullName
-            ?? throw new InvalidOperationException("Không tìm thấy workspace root cho PA-2 source assertions.");
+            ?? throw new InvalidOperationException("Không tìm thấy workspace root cho PA-2 policy assertions.");
     }
 }

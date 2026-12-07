@@ -122,9 +122,10 @@ export function useOperationalRecovery<TData, TFilter>({
 }: OperationalRecoveryOptions<TData, TFilter>): OperationalRecoveryResult<TData, TFilter> {
   const cached = serverStateCache.get<TData>(cacheByFilters ? `${queryKey}:${JSON.stringify(initialFilters)}` : queryKey)?.data;
   const [data, setData] = useState<TData | null>(() => cached ?? null);
-  const [dataKey, setDataKey] = useState(queryKey);
+  const [dataSignature, setDataSignature] = useState(() => `${queryKey}:${JSON.stringify(initialFilters)}`);
   const [localFilters, setFilters] = useState<TFilter>(() => initialFilters);
   const filters = activeFilters ?? localFilters;
+  const filterSignature = JSON.stringify(filters);
   const [isLoading, setIsLoading] = useState<boolean>(() => !cached);
   const [isFetching, setIsFetching] = useState<boolean>(false);
   const [error, setError] = useState<Error | null>(null);
@@ -168,9 +169,10 @@ export function useOperationalRecovery<TData, TFilter>({
       try {
         const result = await fetchCurrent(currentFilters, controller.signal);
         if (isCurrent()) {
+          const nextSig = `${key}:${JSON.stringify(currentFilters)}`;
           setData(result);
-          setDataKey(key);
-          serverStateCache.set(cacheByFilters ? `${key}:${JSON.stringify(currentFilters)}` : key, result);
+          setDataSignature(nextSig);
+          serverStateCache.set(cacheByFilters ? nextSig : key, result);
         }
       } catch (err: unknown) {
         if (isCurrent()) {
@@ -233,7 +235,7 @@ export function useOperationalRecovery<TData, TFilter>({
     }
   }
 
-  const isPreviousData = data !== null && dataKey !== queryKey;
+  const isPreviousData = data !== null && dataSignature !== `${queryKey}:${filterSignature}`;
   return {
     data,
     filters,

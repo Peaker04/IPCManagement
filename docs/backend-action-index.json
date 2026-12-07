@@ -778,6 +778,22 @@
       ]
     },
     {
+      "actionId": "DishBomImports.CommitMrxBomImport",
+      "controller": "DishBomImportsController",
+      "sourceMethod": "CommitMrxBomImportAsync",
+      "source": "backend/src/IPCManagement.Api/Features/Catalog/Controllers/DishBomImportsController.cs",
+      "httpMethod": "POST",
+      "route": "api/Dishes/mrx/bom-import/commit",
+      "policies": [
+        "AUTHENTICATED",
+        "CatalogAccess"
+      ],
+      "requestTypes": [],
+      "responseTypes": [
+        "BomImportCommitResultDto"
+      ]
+    },
+    {
       "actionId": "DishBomImports.DownloadBomTemplate",
       "controller": "DishBomImportsController",
       "sourceMethod": "DownloadBomTemplateAsync",
@@ -792,12 +808,42 @@
       "responseTypes": []
     },
     {
+      "actionId": "DishBomImports.DownloadMrxBomTemplate",
+      "controller": "DishBomImportsController",
+      "sourceMethod": "DownloadMrxBomTemplateAsync",
+      "source": "backend/src/IPCManagement.Api/Features/Catalog/Controllers/DishBomImportsController.cs",
+      "httpMethod": "GET",
+      "route": "api/Dishes/mrx/bom-template",
+      "policies": [
+        "AUTHENTICATED",
+        "CatalogReadAccess"
+      ],
+      "requestTypes": [],
+      "responseTypes": []
+    },
+    {
       "actionId": "DishBomImports.PreviewBomImport",
       "controller": "DishBomImportsController",
       "sourceMethod": "PreviewBomImportAsync",
       "source": "backend/src/IPCManagement.Api/Features/Catalog/Controllers/DishBomImportsController.cs",
       "httpMethod": "POST",
       "route": "api/Dishes/bom-import/preview",
+      "policies": [
+        "AUTHENTICATED",
+        "CatalogAccess"
+      ],
+      "requestTypes": [],
+      "responseTypes": [
+        "BomImportPreviewDto"
+      ]
+    },
+    {
+      "actionId": "DishBomImports.PreviewMrxBomImport",
+      "controller": "DishBomImportsController",
+      "sourceMethod": "PreviewMrxBomImportAsync",
+      "source": "backend/src/IPCManagement.Api/Features/Catalog/Controllers/DishBomImportsController.cs",
+      "httpMethod": "POST",
+      "route": "api/Dishes/mrx/bom-import/preview",
       "policies": [
         "AUTHENTICATED",
         "CatalogAccess"
@@ -1046,6 +1092,37 @@
       ]
     },
     {
+      "actionId": "Ingredients.GetMrxSupplierGroupHistory",
+      "controller": "IngredientsController",
+      "sourceMethod": "GetMrxSupplierGroupHistoryAsync",
+      "source": "backend/src/IPCManagement.Api/Features/Catalog/Controllers/IngredientsController.cs",
+      "httpMethod": "GET",
+      "route": "api/ingredients/{id}/mrx-supplier-group/history",
+      "policies": [
+        "CatalogAccess"
+      ],
+      "requestTypes": [],
+      "responseTypes": [
+        "PagedResponseDto",
+        "MrxSupplierGroupChangeDto"
+      ]
+    },
+    {
+      "actionId": "Ingredients.GetMrxSupplierGroups",
+      "controller": "IngredientsController",
+      "sourceMethod": "GetMrxSupplierGroups",
+      "source": "backend/src/IPCManagement.Api/Features/Catalog/Controllers/IngredientsController.cs",
+      "httpMethod": "GET",
+      "route": "api/ingredients/mrx-supplier-groups",
+      "policies": [
+        "CatalogAccess"
+      ],
+      "requestTypes": [],
+      "responseTypes": [
+        "MrxSupplierGroupDto"
+      ]
+    },
+    {
       "actionId": "Ingredients.Update",
       "controller": "IngredientsController",
       "sourceMethod": "UpdateAsync",
@@ -1060,6 +1137,23 @@
       ],
       "responseTypes": [
         "IngredientDto"
+      ]
+    },
+    {
+      "actionId": "Ingredients.UpdateMrxSupplierGroup",
+      "controller": "IngredientsController",
+      "sourceMethod": "UpdateMrxSupplierGroupAsync",
+      "source": "backend/src/IPCManagement.Api/Features/Catalog/Controllers/IngredientsController.cs",
+      "httpMethod": "PUT",
+      "route": "api/ingredients/{id}/mrx-supplier-group",
+      "policies": [
+        "CatalogAccess"
+      ],
+      "requestTypes": [
+        "UpdateMrxSupplierGroupRequest"
+      ],
+      "responseTypes": [
+        "MrxSupplierGroupDto"
       ]
     },
     {
@@ -1639,6 +1733,45 @@
       "responseTypes": [
         "MenuScheduleDto"
       ]
+    },
+    {
+      "actionId": "MrxHistoricalPurpose.List",
+      "controller": "MrxHistoricalPurposeController",
+      "sourceMethod": "List",
+      "source": "backend/src/IPCManagement.Api/Features/Reconciliation/Controllers/MrxHistoricalPurposeController.cs",
+      "httpMethod": "GET",
+      "route": "api/reconciliation/historical-purpose/batches/{batchId}",
+      "policies": [
+        "ReconciliationSupplementalDemandWriteAccess"
+      ],
+      "requestTypes": [],
+      "responseTypes": []
+    },
+    {
+      "actionId": "MrxHistoricalPurpose.Propose",
+      "controller": "MrxHistoricalPurposeController",
+      "sourceMethod": "Propose",
+      "source": "backend/src/IPCManagement.Api/Features/Reconciliation/Controllers/MrxHistoricalPurposeController.cs",
+      "httpMethod": "POST",
+      "route": "api/reconciliation/historical-purpose",
+      "policies": [
+        "ReconciliationSupplementalDemandWriteAccess"
+      ],
+      "requestTypes": [],
+      "responseTypes": []
+    },
+    {
+      "actionId": "MrxWeeklyBomCoverage.Get",
+      "controller": "MrxWeeklyBomCoverageController",
+      "sourceMethod": "GetAsync",
+      "source": "backend/src/IPCManagement.Api/Features/Catalog/Controllers/MrxWeeklyBomCoverageController.cs",
+      "httpMethod": "GET",
+      "route": "api/reconciliation/weekly-menu/bom-coverage",
+      "policies": [
+        "CoordinationAccess"
+      ],
+      "requestTypes": [],
+      "responseTypes": []
     },
     {
       "actionId": "OperationalApprovals.Decide",
@@ -2365,7 +2498,7 @@
       "route": "api/reconciliation/batches/{id}/dishes",
       "policies": [
         "AUTHENTICATED",
-        "ReconciliationWarehouseReadAccess"
+        "ReconciliationFrozenBomReadAccess"
       ],
       "requestTypes": [],
       "responseTypes": [
@@ -2559,6 +2692,20 @@
       ]
     },
     {
+      "actionId": "ReconciliationKitchenCooking.ScopedXlsx",
+      "controller": "ReconciliationKitchenCookingController",
+      "sourceMethod": "ScopedXlsx",
+      "source": "backend/src/IPCManagement.Api/Features/Reconciliation/Controllers/ReconciliationKitchenCookingController.cs",
+      "httpMethod": "GET",
+      "route": "api/reconciliation/batches/{id}/kitchen-cooking/api/reconciliation/kitchen-cooking/xlsx",
+      "policies": [
+        "AUTHENTICATED",
+        "ReconciliationKitchenAccess"
+      ],
+      "requestTypes": [],
+      "responseTypes": []
+    },
+    {
       "actionId": "ReconciliationKitchenCooking.Xlsx",
       "controller": "ReconciliationKitchenCookingController",
       "sourceMethod": "Xlsx",
@@ -2693,7 +2840,7 @@
       "route": "api/reconciliation/reports/audit-trail/csv",
       "policies": [
         "AUTHENTICATED",
-        "ReconciliationReadAccess"
+        "ReconciliationRegisterReadAccess"
       ],
       "requestTypes": [],
       "responseTypes": []
@@ -2707,7 +2854,7 @@
       "route": "api/reconciliation/reports/completed-register/csv",
       "policies": [
         "AUTHENTICATED",
-        "ReconciliationReadAccess"
+        "ReconciliationRegisterReadAccess"
       ],
       "requestTypes": [],
       "responseTypes": []
@@ -2721,7 +2868,7 @@
       "route": "api/reconciliation/reports/transactions-history/csv",
       "policies": [
         "AUTHENTICATED",
-        "ReconciliationReadAccess"
+        "ReconciliationTransactionHistoryAccess"
       ],
       "requestTypes": [],
       "responseTypes": []
@@ -2735,7 +2882,7 @@
       "route": "api/reconciliation/reports/variance-register/csv",
       "policies": [
         "AUTHENTICATED",
-        "ReconciliationReadAccess"
+        "ReconciliationRegisterReadAccess"
       ],
       "requestTypes": [],
       "responseTypes": []
@@ -2765,7 +2912,7 @@
       "route": "api/reconciliation/reports/audit-trail",
       "policies": [
         "AUTHENTICATED",
-        "ReconciliationReadAccess"
+        "ReconciliationRegisterReadAccess"
       ],
       "requestTypes": [],
       "responseTypes": [
@@ -2781,7 +2928,7 @@
       "route": "api/reconciliation/reports/completed-register",
       "policies": [
         "AUTHENTICATED",
-        "ReconciliationReadAccess"
+        "ReconciliationRegisterReadAccess"
       ],
       "requestTypes": [],
       "responseTypes": [
@@ -2830,7 +2977,7 @@
       "route": "api/reconciliation/reports/transactions-history",
       "policies": [
         "AUTHENTICATED",
-        "ReconciliationReadAccess"
+        "ReconciliationTransactionHistoryAccess"
       ],
       "requestTypes": [],
       "responseTypes": [
@@ -2847,7 +2994,7 @@
       "route": "api/reconciliation/reports/variance-register",
       "policies": [
         "AUTHENTICATED",
-        "ReconciliationReadAccess"
+        "ReconciliationRegisterReadAccess"
       ],
       "requestTypes": [],
       "responseTypes": [
@@ -2863,7 +3010,7 @@
       "route": "api/reconciliation/reports/audit-trail/xlsx",
       "policies": [
         "AUTHENTICATED",
-        "ReconciliationReadAccess"
+        "ReconciliationRegisterReadAccess"
       ],
       "requestTypes": [],
       "responseTypes": []
@@ -2877,7 +3024,7 @@
       "route": "api/reconciliation/reports/completed-register/xlsx",
       "policies": [
         "AUTHENTICATED",
-        "ReconciliationReadAccess"
+        "ReconciliationRegisterReadAccess"
       ],
       "requestTypes": [],
       "responseTypes": []
@@ -2891,7 +3038,7 @@
       "route": "api/reconciliation/reports/transactions-history/xlsx",
       "policies": [
         "AUTHENTICATED",
-        "ReconciliationReadAccess"
+        "ReconciliationTransactionHistoryAccess"
       ],
       "requestTypes": [],
       "responseTypes": []
@@ -2905,7 +3052,7 @@
       "route": "api/reconciliation/reports/variance-register/xlsx",
       "policies": [
         "AUTHENTICATED",
-        "ReconciliationReadAccess"
+        "ReconciliationRegisterReadAccess"
       ],
       "requestTypes": [],
       "responseTypes": []

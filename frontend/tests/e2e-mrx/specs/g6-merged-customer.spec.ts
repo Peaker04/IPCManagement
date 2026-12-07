@@ -376,11 +376,14 @@ test('@G6-Merged-Customer shared customer UI and four-slot dish editing preserve
   const beforeChef = { batch: batchState(), frozen: frozenState(), stocks: [...new Set(cooking.rows.map((r) => r.ingredientCode))].map((code) => dbVerifier.query(`SELECT CAST(cs.currentQty AS CHAR) AS qty FROM currentstock cs JOIN ingredients i ON i.ingredientId=cs.ingredientId WHERE i.ingredientCode='${code.replace(/'/g,"''")}' ORDER BY HEX(cs.warehouseId);`)) };
   const exports: Record<string, string[][]> = {};
   const weekEnd = new Date(`${scope.weekStartDate}T00:00:00Z`);
-  weekEnd.setUTCDate(weekEnd.getUTCDate() + 6);
+  weekEnd.setUTCDate(weekEnd.getUTCDate() + 5);
   for (const format of ['csv','xlsx'] as const) {
     const downloaded = beptruongPage.waitForEvent('download', { timeout: 15_000 }).catch(() => null);
     const responsePromise = beptruongPage.context().waitForEvent('response', { predicate: (r) => r.url().endsWith(`/batches/${batchId}/kitchen-cooking/${format}`), timeout: 15_000 });
-    if (format === 'csv') await beptruongPage.getByRole('button', { name: 'Tải CSV cả lô', exact: true }).click();
+    if (format === 'csv') {
+      await beptruongPage.getByRole('button', { name: 'Tải / In', exact: true }).click();
+      await beptruongPage.getByRole('button', { name: 'Tải CSV cả lô', exact: true }).click();
+    }
     else await downloadRetainedMrxWorkbook(beptruongPage, `/api/reconciliation/batches/${batchId}/kitchen-cooking/xlsx`);
     const response = await responsePromise;
     expect(response.status(), 'Chef export must authenticate the real download, not open a login/error page').toBe(200);
@@ -424,6 +427,9 @@ test('@G6-Merged-Customer shared customer UI and four-slot dish editing preserve
   const visibleIssueCodes = new Set<string>();
   for (let pageNumber = 1; pageNumber <= 10; pageNumber++) {
     await expect(managerPage.getByRole('table')).toBeVisible();
+    const pagination = managerPage.getByRole('navigation', { name: 'Phân trang giao dịch kho' });
+    await expect(pagination).not.toHaveAttribute('aria-busy', 'true');
+    await expect(pagination).toContainText(`Trang ${pageNumber}/`);
     for (const code of await managerPage.getByRole('table').getByRole('button', { name: /^ISS-/ }).allTextContents()) visibleIssueCodes.add(code.trim());
     const next = managerPage.getByRole('button', { name: 'Trang sau', exact: true });
     if (!(await next.isEnabled())) break;

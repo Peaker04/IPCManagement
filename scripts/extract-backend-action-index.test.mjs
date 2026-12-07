@@ -61,7 +61,8 @@ test('applies route and authentication metadata from a sibling partial controlle
 test('keeps the checked-in Backend action index byte-stable', () => {
   const repoRoot = join(import.meta.dirname, '..');
   const expected = `${JSON.stringify(buildBackendActionIndex(repoRoot), null, 2)}\n`;
-  assert.equal(readFileSync(join(repoRoot, 'docs/backend-action-index.json'), 'utf8'), expected);
+  const actual = readFileSync(join(repoRoot, 'docs/backend-action-index.json'), 'utf8').replaceAll('\r\n', '\n');
+  assert.equal(actual, expected);
 });
 
 test('extracts multiline controller actions without inventing business semantics', () => {

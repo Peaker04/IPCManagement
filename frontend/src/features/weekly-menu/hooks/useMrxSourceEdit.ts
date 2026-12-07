@@ -24,8 +24,17 @@ function createDraft(scope: MrxEditScope): MrxSourceDraft {
   }]))]));
 }
 
+function mergeDraftWithScope(previousDraft: MrxSourceDraft, nextScope: MrxEditScope): MrxSourceDraft {
+  const fresh = createDraft(nextScope);
+  return Object.fromEntries(nextScope.days.map((day) => [
+    day.serviceDate,
+    day.isLocked || !previousDraft[day.serviceDate] ? fresh[day.serviceDate] : previousDraft[day.serviceDate],
+  ]));
+}
+
 export function useMrxSourceEdit(scope: { customerId: string; weekStartDate: string; enabled?: boolean; isParentTransitioning?: boolean; sourceVersionKey?: string }) {
-  const scopeKey = `${scope.customerId}:${scope.weekStartDate}:${scope.sourceVersionKey ?? ''}`;
+  const customerWeekKey = `${scope.customerId}:${scope.weekStartDate}`;
+  const scopeKey = `${customerWeekKey}:${scope.sourceVersionKey ?? ''}`;
   const editScopeCacheKey = `mrx_edit_scope_${scope.customerId}_${scope.weekStartDate}_${scope.sourceVersionKey ?? ''}`;
   const cachedScopeEntry = scope.enabled !== false && scope.customerId && scope.weekStartDate
     ? serverStateCache.get<MrxEditScope>(editScopeCacheKey)
@@ -43,6 +52,7 @@ export function useMrxSourceEdit(scope: { customerId: string; weekStartDate: str
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [reloadRequired, setReloadRequired] = useState(false);
+  const [hasConflict, setHasConflict] = useState(false);
   if (!scope.isParentTransitioning && initialCachedScope && loadedScopeKey !== scopeKey) {
     setEditScope(initialCachedScope);
     setLoadedScopeKey(scopeKey);
@@ -63,6 +73,11 @@ export function useMrxSourceEdit(scope: { customerId: string; weekStartDate: str
 
   const readController = useRef<AbortController | null>(null);
   const verifiedScopeKey = useRef('');
+  const loadedCustomerWeekRef = useRef(initialCachedScope ? customerWeekKey : '');
+  const rawEditScopeRef = useRef(rawEditScope);
+  useEffect(() => {
+    rawEditScopeRef.current = rawEditScope;
+  }, [rawEditScope]);
   const load = useCallback(async (knownDishes: DishItem[] = []) => {
     if (scope.enabled === false || scope.isParentTransitioning || !scope.customerId || !scope.weekStartDate) return false;
     readController.current?.abort();
@@ -103,13 +118,16 @@ export function useMrxSourceEdit(scope: { customerId: string; weekStartDate: str
       if (signal.aborted) return false;
       serverStateCache.set(editScopeCacheKey, nextScope);
       verifiedScopeKey.current = scopeKey;
+      const preserveOpenDays = Boolean(rawEditScopeRef.current && loadedCustomerWeekRef.current === customerWeekKey);
+      loadedCustomerWeekRef.current = customerWeekKey;
       setEditScope(nextScope);
       setLoadedScopeKey(scopeKey);
-      setDraft(createDraft(nextScope));
+      setDraft((prev) => (preserveOpenDays ? mergeDraftWithScope(prev, nextScope) : createDraft(nextScope)));
       setDishOptions(available.filter((dish) => dish.isActive));
       setPreviewResult(null);
       setError(null);
       setReadError(null);
+      setHasConflict(false);
       setLockedHighlight([]);
       setReloadRequired(false);
       return true;
@@ -132,7 +150,7 @@ export function useMrxSourceEdit(scope: { customerId: string; weekStartDate: str
         setIsLoading(false);
       }
     }
-  }, [editScopeCacheKey, scope.customerId, scope.enabled, scope.isParentTransitioning, scope.weekStartDate, scopeKey]);
+  }, [customerWeekKey, editScopeCacheKey, scope.customerId, scope.enabled, scope.isParentTransitioning, scope.weekStartDate, scopeKey]);
 
   useEffect(() => {
     let ignore = false;
@@ -224,6 +242,7 @@ export function useMrxSourceEdit(scope: { customerId: string; weekStartDate: str
     } catch (cause) {
       const translated = toMrxErrorMessage(cause);
       setError(new Error(translated.message));
+      setHasConflict(cause instanceof ApiError && cause.status === 409);
       setLockedHighlight(translated.lockedDates);
       return null;
     } finally {
@@ -264,5 +283,5 @@ export function useMrxSourceEdit(scope: { customerId: string; weekStartDate: str
     return load();
   }, [load]);
 
-  return { missingServingsCount: missingServings.length, firstMissingServing: missingServings[0] ?? null, editScope, isTransitioningScope, draft, dishOptions, setServings, setDish, changedLines, preview, previewResult, apply, submit, error: error ?? readError, readError, isLoading, isSubmitting, reloadRequired, reset, lockedHighlight, reload };
+  return { missingServingsCount: missingServings.length, firstMissingServing: missingServings[0] ?? null, editScope, isTransitioningScope, draft, dishOptions, setServings, setDish, changedLines, preview, previewResult, apply, submit, error: error ?? readError, readError, hasConflict, isLoading, isSubmitting, reloadRequired, reset, lockedHighlight, reload };
 }

@@ -1,10 +1,10 @@
-import { useState, useEffect, useCallback, type ReactNode } from 'react';
+import { useState, useEffect, useCallback, useRef, type ReactNode } from 'react';
 import type { UserInfo, OperationalMode, LoginResponse } from '../types';
 import { useIdleSession } from '../hooks/useIdleSession';
 import { authApi } from '../api/authApi';
 import { systemApi } from '../api/systemApi';
 import { AuthContext } from './useAuth';
-import { clearSessionState } from './clearSessionState';
+import { clearModeTransitionState, clearSessionState } from './clearSessionState';
 import { SessionExpiredModal } from '../components/workbench/SessionExpiredModal';
 
 const TOKEN_KEY = 'ipc_v3_token';
@@ -32,6 +32,8 @@ export function AuthProvider({ children, resolveLanding = () => '/', resolveElig
   const [operationalMode, setModeState] = useState<OperationalMode>(() => {
     return (localStorage.getItem(MODE_KEY) as OperationalMode) || 'DEFAULT';
   });
+  const previousModeRef = useRef<OperationalMode>(operationalMode);
+  const hasConfirmedModeRef = useRef<boolean>(Boolean(localStorage.getItem(MODE_KEY)));
   const [operationalModeVersion, setOperationalModeVersion] = useState<number | null>(() => {
     try {
       const stored = localStorage.getItem(MODE_VERSION_KEY);
@@ -69,6 +71,11 @@ export function AuthProvider({ children, resolveLanding = () => '/', resolveElig
   }, [token, user]);
 
   const applyModeSnapshot = useCallback((snapshot: Awaited<ReturnType<typeof systemApi.getOperationalMode>>) => {
+    if (hasConfirmedModeRef.current && snapshot.mode !== previousModeRef.current) {
+      clearModeTransitionState();
+    }
+    previousModeRef.current = snapshot.mode;
+    hasConfirmedModeRef.current = true;
     setModeState(snapshot.mode);
     setOperationalModeVersion(snapshot.version);
     setOperationalModeReasonRequired(snapshot.reasonRequired);
@@ -79,7 +86,6 @@ export function AuthProvider({ children, resolveLanding = () => '/', resolveElig
   }, []);
 
   const reloadOperationalMode = useCallback(async () => {
-    setOperationalModeError(null);
     try {
       applyModeSnapshot(await systemApi.getOperationalMode());
     } catch (cause) {

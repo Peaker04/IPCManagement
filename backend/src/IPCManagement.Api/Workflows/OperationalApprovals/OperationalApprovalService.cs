@@ -453,7 +453,8 @@ public sealed class OperationalApprovalService(
         var key = GuidHelper.ParseGuidString(id) ?? throw new ArgumentException("Mã hồ sơ không hợp lệ.");
         var item = await context.Menuamendments.AsNoTracking().SingleOrDefaultAsync(item => item.MenuAmendmentId == key, token)
             ?? throw new KeyNotFoundException("Không tìm thấy hồ sơ.");
-        if (item.BaseMenuVersionId is null)
+        if (!string.Equals(item.OriginMode, SystemOperationEligibility.MaterialReconciliation, StringComparison.Ordinal)
+            || item.BaseMenuVersionId is null)
             throw new UnauthorizedAccessException("Hồ sơ không thuộc chế độ Đối soát nguyên liệu.");
         return item;
     }
@@ -463,7 +464,10 @@ public sealed class OperationalApprovalService(
         var key = string.IsNullOrEmpty(query.TargetId) ? null : GuidHelper.ParseGuidString(query.TargetId) ?? throw new ArgumentException("Mã hồ sơ không hợp lệ.");
         var customerCode = query.CustomerCode?.Trim().ToUpperInvariant();
         var source = query.State == "PENDING" ? MrxMenuAmendmentCoordinator.PendingSourceChanges(context)
-            : context.Menuamendments.AsNoTracking().Where(item => item.BaseMenuVersionId != null && item.Status != "PENDING_REVIEW");
+            : context.Menuamendments.AsNoTracking().Where(item =>
+                item.OriginMode == SystemOperationEligibility.MaterialReconciliation
+                && item.BaseMenuVersionId != null
+                && item.Status != "PENDING_REVIEW");
         var records = await source.Include(item => item.Customer).Include(item => item.CreatedByNavigation)
             .Where(item => (string.IsNullOrEmpty(customerCode) || item.Customer.CustomerCode.ToUpper() == customerCode)
                 && (key == null || item.MenuAmendmentId == key)

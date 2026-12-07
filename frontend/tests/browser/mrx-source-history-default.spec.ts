@@ -9,7 +9,7 @@ test('MRX source history keeps event list and detail readable without horizontal
     localStorage.setItem('ipc_v3_user', JSON.stringify({ userId: '10000000-0000-0000-0000-000000000001', username: 'admin', fullName: 'Admin User', roleCode: 'ADMIN', roleName: 'Admin', isActive: true, isAdminFullAccess: true, permissions: ['*'] }));
     localStorage.setItem('ipc_v3_mode', 'MATERIAL_RECONCILIATION');
   });
-  const entry = { eventId: 'amendment:aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa', customerCode: 'ANV', customerName: 'AMANN', weekStartDate: '2027-01-18', occurredAt: '2027-01-19T08:00:00Z', actorName: 'Điều phối', status: 'PENDING_REVIEW', approvalStatus: 'PENDING', changeRoute: 'REQUEST', reason: 'Đổi món trong tuần', affectedLineCount: 16 };
+  const entry = { eventId: 'amendment:aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa', customerCode: 'ANV', customerName: 'AMANN', weekStartDate: '2027-01-18', occurredAt: '2027-01-19T08:00:00Z', actorName: 'Điều phối', status: 'PENDING_REVIEW', approvalStatus: 'PENDING', changeRoute: 'REQUEST', reason: 'Đổi món trong tuần', affectedLineCount: 2 };
   let detail: MrxSourceHistoryDetail = { event: entry, requesterName: 'Điều phối', requestedAt: entry.occurredAt, reviewerName: null, reviewedAt: null, executorName: null, executedAt: null, revisions: [], materials: { items: [
     { serviceDate: '2027-01-19', ingredientCode: 'ING-1F2388D926', ingredientName: 'Cá bạc má', unitName: 'Kilogram', previousQuantity: 97.778, newQuantity: 99.73356, deltaQuantity: 1.95556, isApplied: false },
     { serviceDate: '2027-01-19', ingredientCode: 'ING-1B39C45C0B', ingredientName: 'Chuối', unitName: 'Quả', previousQuantity: 0, newQuantity: 2.5, deltaQuantity: 2.5, isApplied: false },

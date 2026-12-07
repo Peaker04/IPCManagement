@@ -110,7 +110,23 @@ public sealed record QuantityImportMaterialContributionDto(string DishBomId, str
 public sealed record QuantityImportDishDto(string DishId, string DishCode, string DishName, string? DishSlot, int DisplayOrder, IReadOnlyList<QuantityImportMaterialContributionDto> Materials);
 public sealed record QuantityImportPlanLineDto(string QuantityPlanLineId, string MenuScheduleId, string CustomerId, string MenuId, string Shift, int FinalServings, string MenuCode, string MenuName, IReadOnlyList<QuantityImportDishDto> Dishes);
 public sealed record QuantityImportPlanDto(string QuantityPlanId, string PlanCode, DateOnly ServiceDate, string Status, DateTime RowVersion, IReadOnlyList<QuantityImportPlanLineDto> Lines);
-public sealed record QuantityImportPreviewDto(string Token, DateTimeOffset ExpiresAt, string ContentFingerprint, int FingerprintFormatVersion, IReadOnlyList<QuantityImportPlanDto> Plans, IReadOnlyList<string> Diagnostics);
+public sealed record QuantityDiagnosticOccurrenceDto(DateOnly ServiceDate, string Shift);
+public sealed record QuantityDiagnosticGroupDto(
+    string Code,
+    string? DishId,
+    string? DishCode,
+    string DishName,
+    int OccurrenceCount,
+    string Summary,
+    IReadOnlyList<QuantityDiagnosticOccurrenceDto> Occurrences);
+public sealed record QuantityImportPreviewDto(
+    string Token,
+    DateTimeOffset ExpiresAt,
+    string ContentFingerprint,
+    int FingerprintFormatVersion,
+    IReadOnlyList<QuantityImportPlanDto> Plans,
+    IReadOnlyList<string> Diagnostics,
+    IReadOnlyList<QuantityDiagnosticGroupDto>? DiagnosticGroups = null);
 public sealed record QuantityImportCommitDto(string ImportBatchId, string ReconciliationBatchId, string ContentFingerprint, bool IdempotentReplay);
 public sealed record CreateReconciliationDraftRequest(string MenuVersionId, string QuantityImportBatchId);
 public sealed record ReadyReconciliationBatchRequest(long ExpectedVersion);

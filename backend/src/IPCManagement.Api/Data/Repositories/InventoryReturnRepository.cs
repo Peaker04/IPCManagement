@@ -11,7 +11,9 @@ public class InventoryReturnRepository : GenericRepository<InventoryReturn>, IIn
     {
     }
 
-    public async Task<(IEnumerable<InventoryReturn> Items, int TotalCount)> GetPagedAsync(InventoryReturnFilterRequestDto request)
+    public async Task<(IEnumerable<InventoryReturn> Items, int TotalCount)> GetPagedAsync(
+        InventoryReturnFilterRequestDto request,
+        string? requiredSourceFamily = null)
     {
         var (pageNumber, pageSize) = NormalizePaging(request.PageNumber, request.PageSize);
 
@@ -26,6 +28,15 @@ public class InventoryReturnRepository : GenericRepository<InventoryReturn>, IIn
             .Include(inventoryReturn => inventoryReturn.Inventoryreturnlines)
                 .ThenInclude(line => line.Unit)
             .AsQueryable();
+
+        if (string.Equals(requiredSourceFamily, InventoryIssueSourceFamilies.MaterialReconciliation, StringComparison.Ordinal))
+        {
+            query = query.Where(r => r.Issue.ReconciliationBatchId != null && r.Issue.MaterialRequestId == null);
+        }
+        else if (string.Equals(requiredSourceFamily, InventoryIssueSourceFamilies.Default, StringComparison.Ordinal))
+        {
+            query = query.Where(r => r.Issue.MaterialRequestId != null && r.Issue.ReconciliationBatchId == null);
+        }
 
         var warehouseBytes = GuidHelper.ParseFilterIdOrThrow(request.WarehouseId, "kho");
         if (warehouseBytes != null)

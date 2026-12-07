@@ -11,10 +11,12 @@ internal sealed class MenuAmendmentConfiguration : IEntityTypeConfiguration<Menu
         entity.HasKey(item => item.MenuAmendmentId).HasName("PRIMARY");
         entity.ToTable("menuamendments");
         entity.HasIndex(item => new { item.CustomerId, item.WeekStartDate, item.Status }, "ixMenuAmendmentsScopeStatus");
+        entity.HasIndex(item => new { item.OriginMode, item.Status }, "ixMenuAmendmentsOriginModeStatus");
         entity.Property(item => item.MenuAmendmentId).HasMaxLength(16).IsFixedLength().HasColumnName("menuAmendmentId");
         entity.Property(item => item.CustomerId).HasMaxLength(16).IsFixedLength().HasColumnName("customerId");
         entity.Property(item => item.WeekStartDate).HasColumnName("weekStartDate");
         entity.Property(item => item.BaseMenuVersionId).HasMaxLength(16).IsFixedLength().HasColumnName("baseMenuVersionId");
+        entity.Property(item => item.OriginMode).HasMaxLength(40).HasDefaultValue("DEFAULT").HasColumnName("originMode").IsRequired();
         entity.Property(item => item.Status).HasMaxLength(40).HasColumnName("status");
         entity.Property(item => item.Reason).HasColumnType("text").HasColumnName("reason");
         entity.Property(item => item.ImpactSnapshotJson).HasColumnType("longtext").HasColumnName("impactSnapshotJson");

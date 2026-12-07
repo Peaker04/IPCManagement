@@ -27,13 +27,7 @@ internal sealed class MrxIssueProvisionQuery(IpcManagementContext context)
             && movement.Note != null
             && movement.Note.StartsWith(ProvisionNotePrefix));
 
-        var movements = string.Equals(
-            context.Database.ProviderName,
-            "Microsoft.EntityFrameworkCore.InMemory",
-            StringComparison.Ordinal)
-            ? (await query.ToListAsync(token)).Where(movement => movement.RefId is not null
-                && movement.RefId.AsSpan().SequenceEqual(issueId)).ToList()
-            : await query.Where(movement => movement.RefId == issueId).ToListAsync(token);
+        var movements = await query.Where(movement => movement.RefId == issueId).ToListAsync(token);
 
         return movements.Select(movement => new MrxStockProvisionFact(
             movement.MovementId,
@@ -48,10 +42,7 @@ internal sealed class MrxIssueProvisionQuery(IpcManagementContext context)
     {
         var facts = await GetByIssueIdAsync(issueId, token);
         var unitIds = facts.Select(fact => fact.UnitId).Distinct(ByteArrayComparer.Instance).ToList();
-        var units = string.Equals(context.Database.ProviderName, "Microsoft.EntityFrameworkCore.InMemory", StringComparison.Ordinal)
-            ? (await context.Units.AsNoTracking().ToListAsync(token))
-                .Where(unit => unitIds.Any(id => id.AsSpan().SequenceEqual(unit.UnitId))).ToList()
-            : await context.Units.AsNoTracking().Where(unit => unitIds.Contains(unit.UnitId)).ToListAsync(token);
+        var units = await context.Units.AsNoTracking().Where(unit => unitIds.Contains(unit.UnitId)).ToListAsync(token);
         var unitNames = units.ToDictionary(unit => Convert.ToHexString(unit.UnitId), unit => unit.UnitName, StringComparer.Ordinal);
         return facts.Select(fact => new MrxStockProvisionDto
         {

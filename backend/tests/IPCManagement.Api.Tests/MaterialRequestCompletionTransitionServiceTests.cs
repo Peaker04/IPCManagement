@@ -74,12 +74,16 @@ public sealed class MaterialRequestCompletionTransitionServiceTests
     public async Task Stage_WhenPersistedExportedRequestIsReloadedAndRetried_DoesNotStageSecondAudit()
     {
         await using var context = CreateInMemoryContext();
-        var fixture = CreateRequest(totalRequiredQty: 10m);
-        context.Entry(fixture.Request).State = EntityState.Added;
+        var seededLine = Infrastructure.RelationalTestSeedExtensions.EnsureMaterialRequestLine(context);
+        seededLine.TotalRequiredQty = 10m;
+        var seededReq = await context.Materialrequests.FindAsync(seededLine.RequestId)
+            ?? context.Materialrequests.Local.Single(r => r.RequestId.SequenceEqual(seededLine.RequestId));
+        seededReq.Status = "SENTTOWAREHOUSE";
+        var fixture = new RequestFixture(seededReq, seededLine);
         await context.SaveChangesAsync();
         var service = new MaterialRequestCompletionTransitionService(context);
 
-        service.Stage(Input(fixture, currentQty: 10m));
+        service.Stage(Input(fixture, currentQty: 10m, actor: seededReq.CreatedBy));
         await context.SaveChangesAsync();
         context.ChangeTracker.Clear();
 
@@ -89,7 +93,7 @@ public sealed class MaterialRequestCompletionTransitionServiceTests
             reloaded,
             [],
             [new MaterialRequestCompletionIssueLine(fixture.Line.RequestLineId, 10m)],
-            GuidHelper.NewId()));
+            seededReq.CreatedBy));
         await context.SaveChangesAsync();
 
         retry.Outcome.Should().Be(MaterialRequestCompletionTransitionOutcome.AlreadyCompleted);
@@ -347,9 +351,7 @@ public sealed class MaterialRequestCompletionTransitionServiceTests
     }
 
     private static IpcManagementContext CreateInMemoryContext()
-        => new(new DbContextOptionsBuilder<IpcManagementContext>()
-            .UseInMemoryDatabase($"material-request-transition-{Guid.NewGuid():N}")
-            .Options);
+        => Infrastructure.SqliteRelationalTestDatabase.CreateSingleContext();
 
     private sealed record RequestFixture(MaterialRequest Request, MaterialRequestLine Line);
 }

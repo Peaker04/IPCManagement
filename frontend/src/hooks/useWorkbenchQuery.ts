@@ -17,6 +17,7 @@ export interface UseWorkbenchQueryOptions<TData, TParams = Record<string, unknow
   emptyTitle?: string;
   emptyDescription?: string;
   emptyScenario?: StateBoundaryProps['emptyScenario'];
+  refetchOnVisibilityChange?: boolean;
 }
 
 export type WorkbenchLayer =
@@ -47,6 +48,7 @@ export interface UseWorkbenchQueryResult<TData> {
 }
 
 interface CacheWrapper<T> {
+  cacheKey?: string;
   data: T | null;
   isCompatibilityBlocked?: boolean;
 }
@@ -56,7 +58,7 @@ function isCacheWrapper<T>(entry: unknown): entry is CacheWrapper<T> {
   if ('isCompatibilityBlocked' in entry) return true;
   const keys = Object.keys(entry as object);
   // Legacy daily snapshots kept navigation metadata next to the query payload.
-  return keys.every(key => key === 'data' || key === 'activeBatchId' || key === 'activeDate');
+  return keys.every(key => key === 'data' || key === 'cacheKey' || key === 'activeBatchId' || key === 'activeDate');
 }
 
 function hasCompatibilityFlag(entry: unknown): entry is { isCompatibilityBlocked?: boolean } {
@@ -92,8 +94,17 @@ export function useWorkbenchQuery<TData, TParams = Record<string, unknown>>({
   emptyTitle,
   emptyDescription,
   emptyScenario = 'filter-empty',
+  refetchOnVisibilityChange = true,
 }: UseWorkbenchQueryOptions<TData, TParams>): UseWorkbenchQueryResult<TData> {
-  const rawSnapshot = snapshotKey ? serverStateCache.get<unknown>(snapshotKey)?.data : null;
+  const rawSnapshotEntry = snapshotKey ? serverStateCache.get<unknown>(snapshotKey)?.data : null;
+  const hasForeignSnapshotKey = Boolean(
+    rawSnapshotEntry &&
+    typeof rawSnapshotEntry === 'object' &&
+    'cacheKey' in rawSnapshotEntry &&
+    (rawSnapshotEntry as CacheWrapper<TData>).cacheKey !== undefined &&
+    (rawSnapshotEntry as CacheWrapper<TData>).cacheKey !== cacheKey
+  );
+  const rawSnapshot = hasForeignSnapshotKey ? null : rawSnapshotEntry;
   const cachedEntry = serverStateCache.get<unknown>(cacheKey);
   const rawCached = cachedEntry?.data;
   const hasWarmCache = Boolean(cachedEntry && !cachedEntry.isStale);
@@ -102,14 +113,14 @@ export function useWorkbenchQuery<TData, TParams = Record<string, unknown>>({
 
   const initialData = hasWarmCache
     ? warmPayload
-    : resolveCachePayload<TData>(rawSnapshot) ?? resolveCachePayload<TData>(rawCached);
+    : resolveCachePayload<TData>(rawSnapshot) ?? (hasWarmCache ? resolveCachePayload<TData>(rawCached) : null);
   const initialBlocked = hasWarmCache ? warmBlocked : Boolean(
     (hasCompatibilityFlag(rawSnapshot) && rawSnapshot.isCompatibilityBlocked)
-      || (hasCompatibilityFlag(rawCached) && rawCached.isCompatibilityBlocked)
   );
 
-  const [payloadState, setPayloadState] = useState(() => ({
+  const [payloadState, setPayloadState] = useState<{ key: string; scopeId?: string | null; data: TData | null }>(() => ({
     key: !hasWarmCache && !initialBlocked && rawSnapshot != null ? '' : cacheKey,
+    scopeId,
     data: initialData,
   }));
   const [error, setError] = useState<Error | null>(() =>
@@ -124,7 +135,7 @@ export function useWorkbenchQuery<TData, TParams = Record<string, unknown>>({
   const isScopeProvided = scopeId !== undefined ? Boolean(scopeId) : true;
   const effectiveResolvedKey = hasWarmCache ? cacheKey : resolvedCacheKey;
   if (hasWarmCache && (resolvedCacheKey !== cacheKey || !hasLoadedOnce) && isScopeProvided && enabled) {
-    setPayloadState({ key: cacheKey, data: warmPayload });
+    setPayloadState({ key: cacheKey, scopeId, data: warmPayload });
     setResolvedCacheKey(cacheKey);
     setHasLoadedOnce(true);
     setError(warmBlocked ? new Error('LEGACY_DAILY_LINEAGE_MISSING') : null);
@@ -159,21 +170,25 @@ export function useWorkbenchQuery<TData, TParams = Record<string, unknown>>({
     if (cacheKey.startsWith('mrx_') && cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
       serverStateCache.delete(cacheKey);
       if (snapshotKey) serverStateCache.delete(snapshotKey);
-      setPayloadState({ key: cacheKey, data: null });
+      setPayloadState({ key: cacheKey, scopeId, data: null });
       setError(cause);
       return;
     }
 
     if (isCompatibilityBlockedRef.current?.(cause, cached)) {
+      setPayloadState({ key: cacheKey, scopeId, data: null });
       setError(new Error('LEGACY_DAILY_LINEAGE_MISSING'));
-      const entry: CacheWrapper<TData> = { data: null, isCompatibilityBlocked: true };
+      const entry: CacheWrapper<TData> = { cacheKey, data: null, isCompatibilityBlocked: true };
       serverStateCache.set(cacheKey, entry);
       if (snapshotKey) serverStateCache.set(snapshotKey, entry);
       return;
     }
 
+    setPayloadState((prev) => (prev.key === cacheKey || (scopeId != null && prev.scopeId === scopeId)
+      ? prev
+      : { key: cacheKey, scopeId, data: null }));
     setError(cause instanceof Error ? cause : new Error('Không thể tải dữ liệu trạm vận hành.'));
-  }, [cacheKey, snapshotKey]);
+  }, [cacheKey, scopeId, snapshotKey]);
 
   const refetch = useCallback(async (force = false) => {
     if (!isScopeProvided || !enabled) return;
@@ -185,7 +200,7 @@ export function useWorkbenchQuery<TData, TParams = Record<string, unknown>>({
     if (cachedEntry && !cachedEntry.isStale) {
       const currentCached = cachedEntry.data;
       const payload = resolveCachePayload<TData>(currentCached);
-      setPayloadState({ key: cacheKey, data: payload });
+      setPayloadState({ key: cacheKey, scopeId, data: payload });
       if (hasCompatibilityFlag(currentCached) && currentCached.isCompatibilityBlocked) {
         setError(new Error('LEGACY_DAILY_LINEAGE_MISSING'));
       } else {
@@ -196,6 +211,7 @@ export function useWorkbenchQuery<TData, TParams = Record<string, unknown>>({
       setIsFetching(false);
       if (snapshotKey) {
         serverStateCache.set(snapshotKey, {
+          cacheKey,
           data: payload,
           isCompatibilityBlocked: hasCompatibilityFlag(currentCached)
             ? currentCached.isCompatibilityBlocked
@@ -213,12 +229,12 @@ export function useWorkbenchQuery<TData, TParams = Record<string, unknown>>({
       const result = await queryFnRef.current(undefined, controller.signal);
       if (generation !== requestGeneration.current) return;
       setError(null);
-      setPayloadState({ key: cacheKey, data: result });
+      setPayloadState({ key: cacheKey, scopeId, data: result });
       setHasLoadedOnce(true);
       setResolvedCacheKey(cacheKey);
       serverStateCache.set(cacheKey, result);
       if (snapshotKey) {
-        const entry: CacheWrapper<TData> = { data: result, isCompatibilityBlocked: false };
+        const entry: CacheWrapper<TData> = { cacheKey, data: result, isCompatibilityBlocked: false };
         serverStateCache.set(snapshotKey, entry);
       }
     } catch (cause) {
@@ -230,7 +246,7 @@ export function useWorkbenchQuery<TData, TParams = Record<string, unknown>>({
       if (refreshController.current === controller) refreshController.current = null;
       if (generation === requestGeneration.current) setIsFetching(false);
     }
-  }, [cacheKey, enabled, isScopeProvided, recordQueryFailure, snapshotKey]);
+  }, [cacheKey, enabled, isScopeProvided, recordQueryFailure, scopeId, snapshotKey]);
 
   useEffect(() => () => {
     const controller = refreshController.current;
@@ -255,12 +271,16 @@ export function useWorkbenchQuery<TData, TParams = Record<string, unknown>>({
       if (snapshotKey) {
         const payload = resolveCachePayload<TData>(entryOnMount.data);
         const blocked = hasCompatibilityFlag(entryOnMount.data) && Boolean(entryOnMount.data.isCompatibilityBlocked);
-        serverStateCache.set(snapshotKey, { data: payload, isCompatibilityBlocked: blocked });
+        serverStateCache.set(snapshotKey, { cacheKey, data: payload, isCompatibilityBlocked: blocked });
       }
       return;
     }
     let ignore = false;
+    let settled = false;
     const generation = ++requestGeneration.current;
+    queueMicrotask(() => {
+      if (!ignore && !settled && generation === requestGeneration.current) setIsFetching(true);
+    });
     let inFlight = inFlightWorkbenchQueries.get(cacheKey);
     if (!inFlight || inFlight.controller.signal.aborted) {
       const controller = new AbortController();
@@ -278,19 +298,21 @@ export function useWorkbenchQuery<TData, TParams = Record<string, unknown>>({
     const sharedPromise = inFlight.promise as Promise<TData>;
     sharedPromise
       .then((result) => {
+        settled = true;
         if (ignore || generation !== requestGeneration.current) return;
-        setPayloadState({ key: cacheKey, data: result });
+        setPayloadState({ key: cacheKey, scopeId, data: result });
         setIsFetching(false);
         setHasLoadedOnce(true);
         setResolvedCacheKey(cacheKey);
         serverStateCache.set(cacheKey, result);
         if (snapshotKey) {
-          const entry: CacheWrapper<TData> = { data: result, isCompatibilityBlocked: false };
+          const entry: CacheWrapper<TData> = { cacheKey, data: result, isCompatibilityBlocked: false };
           serverStateCache.set(snapshotKey, entry);
         }
         setError(null);
       })
       .catch((cause: unknown) => {
+        settled = true;
         if (ignore || generation !== requestGeneration.current) return;
         setIsFetching(false);
         setHasLoadedOnce(true);
@@ -320,29 +342,29 @@ export function useWorkbenchQuery<TData, TParams = Record<string, unknown>>({
         });
       }
     };
-  }, [cacheKey, enabled, isScopeProvided, recordQueryFailure, snapshotKey]);
+  }, [cacheKey, enabled, isScopeProvided, recordQueryFailure, scopeId, snapshotKey]);
 
   useEffect(() => {
     if (!cacheKey.startsWith('mrx_')) return;
-    return subscribeMrxReads(() => { void refetch(true); });
-  }, [cacheKey, refetch]);
+    return subscribeMrxReads(() => { void refetch(true); }, { visibilityChange: refetchOnVisibilityChange });
+  }, [cacheKey, refetch, refetchOnVisibilityChange]);
 
   const setData = useCallback((updater: TData | null | ((prev: TData | null) => TData | null)) => {
     setPayloadState((prev) => {
       const next = typeof updater === 'function' ? (updater as (p: TData | null) => TData | null)(prev.key === cacheKey ? prev.data : null) : updater;
       serverStateCache.set(cacheKey, next);
       if (snapshotKey) {
-        const entry: CacheWrapper<TData> = { data: next, isCompatibilityBlocked: false };
+        const entry: CacheWrapper<TData> = { cacheKey, data: next, isCompatibilityBlocked: false };
         serverStateCache.set(snapshotKey, entry);
       }
-      return { key: cacheKey, data: next };
+      return { key: cacheKey, scopeId, data: next };
     });
-  }, [cacheKey, snapshotKey]);
+  }, [cacheKey, scopeId, snapshotKey]);
 
   // Derive mathematical 5-Layer State
   const layer: WorkbenchLayer = useMemo(() => {
-    if (hasHydratedData && !currentError) return 'L1_HYDRATED_READY';
     if (currentError !== null || initialBlocked) return 'L2_ERROR_OR_BLOCKED';
+    if (hasHydratedData && !currentError) return 'L1_HYDRATED_READY';
     if (isCatalogBusy || (isScopeProvided && isQueryLoading)) return 'L3_BOOTSTRAPPING_OR_LOADING';
     if (!isScopeProvided) return 'L4_NO_SCOPE_AVAILABLE';
     return 'L5_EMPTY_DATASET';
@@ -354,7 +376,7 @@ export function useWorkbenchQuery<TData, TParams = Record<string, unknown>>({
       : (!hasHydratedData && hasResolvedKey && isScopeProvided && enabled && !currentError)
   );
 
-  const effectiveIsFetching = isFetching || (data !== null && effectiveResolvedKey !== cacheKey);
+  const effectiveIsFetching = isFetching || (enabled && isScopeProvided && data !== null && effectiveResolvedKey !== cacheKey);
 
   const isEmpty =
     (!hasHydratedData && !isCatalogBusy && !isQueryLoading && !isScopeProvided) ||

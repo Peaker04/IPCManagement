@@ -144,11 +144,15 @@ public sealed partial class ReconciliationWarehouseIssueApplicationPathTests
         await using var context = CreateContext();
         var actor = GuidHelper.NewId();
         var unit = new Unit { UnitId = GuidHelper.NewId(), UnitCode = "KG", UnitName = "Kilogram", BaseUnitCode = "KG", ConvertRateToBase = 1 };
-        var warehouse = new Warehouse { WarehouseId = GuidHelper.NewId(), WarehouseCode = "WH", WarehouseName = "Kho", WarehouseType = "MAIN", IsOperationalActive = true };
+        var warehouse = new Warehouse { WarehouseId = GuidHelper.NewId(), WarehouseCode = "WH", WarehouseName = "Kho", WarehouseType = "KHAC", IsOperationalActive = true };
         var ingredient = new Ingredient { IngredientId = GuidHelper.NewId(), IngredientCode = "MAT-OLD", IngredientName = "Vật tư cũ", UnitId = unit.UnitId, Unit = unit, WarehouseId = warehouse.WarehouseId, Warehouse = warehouse, IsActive = true };
+        var (mv1, ib1) = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureReconciliationBatchParents(context, actor);
+        var planLine = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureMealQuantityPlanLine(context);
+        var dish = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureDish(context);
+        var bom = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureDishBom(context, dish.DishId, ingredient.IngredientId, unit.UnitId);
         var batch = new ReconciliationBatch
         {
-            BatchId = GuidHelper.NewId(), MenuVersionId = GuidHelper.NewId(), QuantityImportBatchId = GuidHelper.NewId(),
+            BatchId = GuidHelper.NewId(), MenuVersionId = mv1.MenuVersionId, QuantityImportBatchId = ib1.ImportBatchId,
             Status = "READY", Version = 2, CreatedBy = actor, CreatedAt = DateTime.UtcNow,
         };
         var line = new ReconciliationBatchLine
@@ -160,7 +164,7 @@ public sealed partial class ReconciliationWarehouseIssueApplicationPathTests
         line.Contributors.Add(new ReconciliationBatchContributor
         {
             ContributorId = GuidHelper.NewId(), BatchLineId = line.BatchLineId, BatchLine = line,
-            MenuScheduleId = GuidHelper.NewId(), MealQuantityPlanLineId = GuidHelper.NewId(), DishBomId = GuidHelper.NewId(), SourceQuantity = 12.345678m,
+            MenuScheduleId = planLine.MenuScheduleId, MealQuantityPlanLineId = planLine.QuantityPlanLineId, DishBomId = bom.BomId, SourceQuantity = 12.345678m,
         });
         batch.Lines.Add(line);
         context.AddRange(unit, warehouse, ingredient, batch);
@@ -180,9 +184,10 @@ public sealed partial class ReconciliationWarehouseIssueApplicationPathTests
         Assert.NotNull(reloaded);
         Assert.Equal(before, after);
 
+        var (mv2, ib2) = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureReconciliationBatchParents(context, actor);
         var newBatch = new ReconciliationBatch
         {
-            BatchId = GuidHelper.NewId(), MenuVersionId = GuidHelper.NewId(), QuantityImportBatchId = GuidHelper.NewId(), Status = "READY", Version = 2,
+            BatchId = GuidHelper.NewId(), MenuVersionId = mv2.MenuVersionId, QuantityImportBatchId = ib2.ImportBatchId, Status = "READY", Version = 2,
             CreatedBy = actor, CreatedAt = DateTime.UtcNow,
             Lines =
             [
@@ -195,8 +200,12 @@ public sealed partial class ReconciliationWarehouseIssueApplicationPathTests
         };
         context.Reconciliationbatches.Add(newBatch);
         await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+        var reloadedNext = await service.GetAsync(GuidHelper.ToGuidString(newBatch.BatchId));
         var next = await CaptureFrozenSnapshotAsync(context, newBatch.BatchId);
 
+        Assert.NotNull(reloadedNext);
+        Assert.Equal(24.691356m, Assert.Single(reloadedNext!.Lines).RequiredQuantity);
         Assert.NotEqual(before.MenuVersionId, next.MenuVersionId);
         Assert.NotEqual(before.QuantityImportBatchId, next.QuantityImportBatchId);
         Assert.NotEqual(before.RequiredQuantity, next.RequiredQuantity);

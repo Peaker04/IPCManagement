@@ -5,51 +5,41 @@ test.describe('Live Web Runtime Conformance Audit (Direct Web Inspection)', () =
   let serverMode = 'MATERIAL_RECONCILIATION';
 
   test.beforeAll(async ({ request }) => {
-    // Authenticate once with real backend to obtain live JWT
-    try {
-      const res = await request.post('http://127.0.0.1:5262/api/auth/login', {
-        data: { username: 'admin', password: 'Admin@123456' },
-      });
-      const json = await res.json();
-      if (json.success && json.data?.accessToken) {
-        authToken = json.data.accessToken;
-      }
+    const res = await request.post('http://127.0.0.1:5262/api/auth/login', {
+      data: { username: 'admin', password: 'Admin@123456' },
+    });
+    expect(res.ok(), `Live backend login failed with HTTP ${res.status()}`).toBe(true);
+    const json = await res.json();
+    expect(json.success && json.data?.accessToken, 'Missing live accessToken').toBeTruthy();
+    authToken = json.data.accessToken;
 
-      const modeRes = await request.get('http://127.0.0.1:5262/api/system-operation-mode', {
-        headers: { Authorization: `Bearer ${authToken}` },
-      });
-      const modeJson = await modeRes.json();
-      if (modeJson.success && modeJson.data?.mode) {
-        serverMode = modeJson.data.mode;
-      }
-    } catch {
-      // Backend request fallback
-    }
-    if (!authToken) {
-      authToken = 'mock-admin-token-for-live-conformance';
-    }
+    const modeRes = await request.get('http://127.0.0.1:5262/api/system-operation-mode', {
+      headers: { Authorization: `Bearer ${authToken}` },
+    });
+    expect(modeRes.ok(), `Mode read failed with HTTP ${modeRes.status()}`).toBe(true);
+    const modeJson = await modeRes.json();
+    expect(modeJson.success && modeJson.data?.mode, 'Missing operational mode').toBeTruthy();
+    serverMode = modeJson.data.mode;
   });
 
   test.beforeEach(async ({ page }) => {
-    if (authToken) {
-      await page.addInitScript(({ token, mode }) => {
-        localStorage.setItem('ipc_v3_token', token);
-        localStorage.setItem(
-          'ipc_v3_user',
-          JSON.stringify({
-            userId: '10000000-0000-0000-0000-000000000001',
-            username: 'admin',
-            fullName: 'Admin User',
-            roleCode: 'ADMIN',
-            roleName: 'Admin',
-            isActive: true,
-            isAdminFullAccess: true,
-            permissions: ['*'],
-          })
-        );
-        localStorage.setItem('ipc_v3_mode', mode || 'MATERIAL_RECONCILIATION');
-      }, { token: authToken, mode: serverMode });
-    }
+    await page.addInitScript(({ token, mode }) => {
+      localStorage.setItem('ipc_v3_token', token);
+      localStorage.setItem(
+        'ipc_v3_user',
+        JSON.stringify({
+          userId: '10000000-0000-0000-0000-000000000001',
+          username: 'admin',
+          fullName: 'Admin User',
+          roleCode: 'ADMIN',
+          roleName: 'Admin',
+          isActive: true,
+          isAdminFullAccess: true,
+          permissions: ['*'],
+        })
+      );
+      localStorage.setItem('ipc_v3_mode', mode);
+    }, { token: authToken, mode: serverMode });
   });
 
   // Test 1: Real Login Flow via UI Form into running Backend & Database
@@ -74,24 +64,17 @@ test.describe('Live Web Runtime Conformance Audit (Direct Web Inspection)', () =
     const submitBtn = page.getByRole('button', { name: 'Đăng nhập vào hệ thống' });
     await submitBtn.click();
 
-    // Verify successful redirection or error feedback
-    const alert = page.getByRole('alert');
-    if (await alert.isVisible()) {
-      // Rate limit or temporary lockout
-      await expect(alert).toBeVisible();
+    if (serverMode === 'MATERIAL_RECONCILIATION') {
+      await expect(page).toHaveURL('/', { timeout: 15_000 });
+      await expect(page.getByRole('heading', { name: 'Bàn điều hành đối soát' })).toBeVisible();
     } else {
-      if (serverMode === 'MATERIAL_RECONCILIATION') {
-        await expect(page).toHaveURL('/', { timeout: 15_000 });
-        await expect(page.getByRole('heading', { name: 'Bàn điều hành đối soát' })).toBeVisible();
-      } else {
-        await expect(page).toHaveURL('/', { timeout: 15_000 });
-        await expect(page.getByRole('heading', { name: 'Bàn điều hành hôm nay' })).toBeVisible();
-      }
-
-      const token = await page.evaluate(() => localStorage.getItem('ipc_v3_token'));
-      expect(token).toBeTruthy();
-      expect(token).toMatch(/^eyJ/);
+      await expect(page).toHaveURL('/', { timeout: 15_000 });
+      await expect(page.getByRole('heading', { name: 'Bàn điều hành hôm nay' })).toBeVisible();
     }
+
+    const token = await page.evaluate(() => localStorage.getItem('ipc_v3_token'));
+    expect(token).toBeTruthy();
+    expect(token).toMatch(/^eyJ/);
   });
 
   // Test 2: Live 3-Zone Geometry Audit (Pixel measurement)
@@ -113,37 +96,21 @@ test.describe('Live Web Runtime Conformance Audit (Direct Web Inspection)', () =
 
     // Zone 3: DataGrid table headers must be sticky (frozen header Rule T7)
     const stickyThead = page.locator('thead.sticky');
-    if (await stickyThead.isVisible()) {
-      await expect(stickyThead).toBeVisible();
-    }
+    await expect(stickyThead).toBeVisible();
   });
 
-  // Test 3: Live 2-Mode Switching & Operational Mode Isolation (DOM-MODE-1)
-  test('Live Mode: Real switching between DEFAULT and MATERIAL_RECONCILIATION governs action guards', async ({ page }) => {
-    await page.goto('/reconciliation');
-    await expect(page.getByRole('heading', { name: 'Đối soát nguyên liệu' })).toBeVisible();
-
-    // In DEFAULT mode, the completion action must be disabled or guarded
-    const completeBtn = page.getByRole('button', { name: 'Chốt đối soát ca' });
-    if (await completeBtn.isVisible()) {
-      await expect(completeBtn).toBeDisabled();
-    }
-
-    // Go to Advanced Settings Mode View
+  // Test 3: Live Mode Surface & Operational Settings Verification
+  test('Live Mode: Advanced Settings renders real server mode and governs Reconciliation access', async ({ page }) => {
     await page.goto('/settings/advanced?view=mode');
     await expect(page.getByRole('heading', { name: 'Cấu hình hệ thống & Vận hành' })).toBeVisible();
     await expect(page.getByText('Thiết lập Chế độ Vận hành')).toBeVisible();
-  });
 
-  // Test 4: Live Popstate Dirty Navigation Trap
-  test('Live Popstate: Browser Back navigation is intercepted when draft is dirty', async ({ page }) => {
-    await page.goto('/settings/advanced?view=mode');
-    await expect(page.getByRole('heading', { name: 'Cấu hình hệ thống & Vận hành' })).toBeVisible();
-
-    // Trigger popstate while on the page
-    await page.evaluate(() => {
-      window.dispatchEvent(new PopStateEvent('popstate'));
-    });
+    await page.goto('/reconciliation');
+    if (serverMode === 'MATERIAL_RECONCILIATION') {
+      await expect(page.getByRole('heading', { name: 'Đối soát nguyên liệu' })).toBeVisible();
+    } else {
+      await expect(page).toHaveURL(/\/forbidden/);
+    }
   });
 
   // Test 5: Live Primary Work Object vs Sub-Tab Navigation Audit

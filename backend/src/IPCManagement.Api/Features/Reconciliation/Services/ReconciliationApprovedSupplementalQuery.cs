@@ -11,13 +11,10 @@ internal static class ReconciliationApprovedSupplementalQuery
         IReadOnlyList<byte[]> batchIds, DateOnly start, DateOnly end, CancellationToken token)
     {
         if (batchIds.Count == 0) return [];
-        var query = context.Reconciliationsupplementaldemandmaterials.AsNoTracking().Include(x => x.Demand)
+        var rows = await context.Reconciliationsupplementaldemandmaterials.AsNoTracking().Include(x => x.Demand)
             .Include(x => x.Contributions).ThenInclude(x => x.DemandDish)
-            .Where(x => x.Demand.Status == "APPROVED" && x.Demand.ServiceDate >= start && x.Demand.ServiceDate <= end);
-        var inMemory = context.Database.ProviderName == "Microsoft.EntityFrameworkCore.InMemory";
-        if (!inMemory) query = query.Where(x => batchIds.Contains(x.BatchId));
-        var rows = await query.ToListAsync(token);
-        if (inMemory) rows = rows.Where(x => batchIds.Any(id => id.SequenceEqual(x.BatchId))).ToList();
+            .Where(x => batchIds.Contains(x.BatchId) && x.Demand.Status == "APPROVED" && x.Demand.ServiceDate >= start && x.Demand.ServiceDate <= end)
+            .ToListAsync(token);
         if (rows.Any(x => !x.Demand.BatchId.SequenceEqual(x.BatchId) || x.Contributions.Count == 0
             || x.Contributions.Any(c => !c.DemandDish.DemandId.SequenceEqual(x.DemandId))
             || x.RequiredQuantity != DecimalPolicy.RoundQuantity(x.Contributions.Sum(RequiredQuantity))))
@@ -38,14 +35,11 @@ internal static class ReconciliationApprovedSupplementalQuery
         IReadOnlyList<byte[]> batchIds, CancellationToken token)
     {
         if (batchIds.Count == 0) return [];
-        var query = context.Reconciliationsupplementaldemandcontributions.AsNoTracking()
+        var rows = await context.Reconciliationsupplementaldemandcontributions.AsNoTracking()
             .Include(x => x.DemandDish).ThenInclude(x => x.Demand)
             .Include(x => x.DemandMaterial).ThenInclude(x => x.DailyLine)
-            .Where(x => x.DemandDish.Demand.Status == "APPROVED");
-        var inMemory = context.Database.ProviderName == "Microsoft.EntityFrameworkCore.InMemory";
-        if (!inMemory) query = query.Where(x => batchIds.Contains(x.DemandDish.Demand.BatchId));
-        var rows = await query.ToListAsync(token);
-        if (inMemory) rows = rows.Where(x => batchIds.Any(id => id.SequenceEqual(x.DemandDish.Demand.BatchId))).ToList();
+            .Where(x => batchIds.Contains(x.DemandDish.Demand.BatchId) && x.DemandDish.Demand.Status == "APPROVED")
+            .ToListAsync(token);
         if (rows.Any(x => x.DemandMaterial.DailyLine is null
             || !x.DemandDish.DemandId.SequenceEqual(x.DemandMaterial.DemandId)
             || !x.DemandDish.Demand.BatchId.SequenceEqual(x.DemandMaterial.BatchId)

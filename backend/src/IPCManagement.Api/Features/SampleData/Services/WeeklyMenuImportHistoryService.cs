@@ -211,15 +211,29 @@ internal sealed class WeeklyMenuImportHistoryService(
                 schedule.CustomerId.SequenceEqual(version.CustomerId) &&
                 schedule.WeekStartDate == version.WeekStartDate,
                 cancellationToken);
-        var menuIds = schedules.Select(schedule => schedule.MenuId).ToList();
-        var menuItems = await context.Menuitems
-            .Where(item => menuIds.Any(id => item.MenuId.SequenceEqual(id)))
+        var menuIds = schedules.Select(schedule => schedule.MenuId).Distinct().ToList();
+        var scheduleIds = schedules.Select(schedule => schedule.MenuScheduleId).ToList();
+        var sharedMenuIds = await context.Menuschedules
+            .AsNoTracking()
+            .Where(schedule => menuIds.Contains(schedule.MenuId) && !scheduleIds.Contains(schedule.MenuScheduleId))
+            .Select(schedule => schedule.MenuId)
+            .Distinct()
             .ToListAsync(cancellationToken);
+        var unsharedMenuIds = menuIds
+            .Where(id => !sharedMenuIds.Any(shared => shared.SequenceEqual(id)))
+            .ToList();
+        var menuItems = unsharedMenuIds.Count == 0
+            ? []
+            : await context.Menuitems
+                .Where(item => unsharedMenuIds.Contains(item.MenuId))
+                .ToListAsync(cancellationToken);
         context.Menuitems.RemoveRange(menuItems);
         context.Menuschedules.RemoveRange(schedules);
-        var menus = await context.Menus
-            .Where(menu => menuIds.Any(id => menu.MenuId.SequenceEqual(id)))
-            .ToListAsync(cancellationToken);
+        var menus = unsharedMenuIds.Count == 0
+            ? []
+            : await context.Menus
+                .Where(menu => unsharedMenuIds.Contains(menu.MenuId))
+                .ToListAsync(cancellationToken);
         context.Menus.RemoveRange(menus);
         if (scheduleCountForScope == schedules.Count)
         {

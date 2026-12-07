@@ -56,7 +56,7 @@ public sealed class MigrationHealthCheck : IHealthCheck
     {
         if (!context.Database.IsRelational())
         {
-            return Task.FromResult<IReadOnlyList<string>>(Array.Empty<string>());
+            throw new InvalidOperationException("MigrationHealthCheck requires a relational database provider.");
         }
 
         return EnsurePendingMigrationsAppliedAsync(

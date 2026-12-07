@@ -440,7 +440,7 @@ public class StocktakeService : IStocktakeService
             await _context.Database.ExecuteSqlRawAsync("SELECT stocktakeId FROM stocktakes WHERE stocktakeId = {0} FOR UPDATE", [id]);
         }
         var entity = await _stocktakeRepo.GetByIdWithLinesAsync(id) ?? throw new ResourceNotFoundException("Không tìm thấy phiên kiểm kê.");
-        if (_context is not null && _context.Database.IsRelational())
+        if (_context is not null)
         {
             await _context.Entry(entity).ReloadAsync();
             foreach (var line in entity.Stocktakelines) await _context.Entry(line).ReloadAsync();
