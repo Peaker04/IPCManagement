@@ -258,7 +258,7 @@ public partial class PurchaseHistoryReconciliationTests
     {
         public MySqlMigrationFactAttribute()
         {
-            if (MySqlMigrationTestsEnabled() || IPCManagement.Api.Tests.Integration.RequiresMySqlFactAttribute.IsContinuousIntegration())
+            if (MySqlMigrationTestsEnabled())
                 return;
 
             Skip = "Set IPC_RUN_MYSQL_MIGRATION_TESTS=1 with IPC_TEST_CONNECTION_STRING to run MySQL migration replay.";
