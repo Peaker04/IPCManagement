@@ -62,12 +62,7 @@ public partial class PurchaseHistoryReconciliationTests
             });
 
     private static IpcManagementContext CreateContext()
-    {
-        var options = new DbContextOptionsBuilder<IpcManagementContext>()
-            .UseInMemoryDatabase($"purchase-history-preview-{Guid.NewGuid():N}")
-            .Options;
-        return new IpcManagementContext(options);
-    }
+        => IPCManagement.Api.Tests.Infrastructure.SqliteRelationalTestDatabase.CreateSingleContext();
 
     private static bool MySqlMigrationTestsEnabled()
         => string.Equals(
@@ -320,6 +315,8 @@ public partial class PurchaseHistoryReconciliationTests
 
     private static async Task SeedCatalogAsync(IpcManagementContext context)
     {
+        IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureUser(context, Id(41));
+        IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureWarehouse(context, Id(40));
         context.Units.Add(new Unit
         {
             UnitId = Id(10),
@@ -360,6 +357,26 @@ public partial class PurchaseHistoryReconciliationTests
         string lotNumber,
         byte[]? purchaseRequestId = null)
     {
+        if (context is IPCManagement.Api.Tests.Infrastructure.SqliteIpcManagementContext)
+        {
+            IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureUser(context, Id(41));
+            IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureWarehouse(context, Id(40));
+            if (purchaseRequestId is not null
+                && !context.Purchaserequests.Local.Any(p => p.PurchaseRequestId.SequenceEqual(purchaseRequestId))
+                && await context.Purchaserequests.FindAsync(purchaseRequestId) is null)
+            {
+                context.Purchaserequests.Add(new PurchaseRequest
+                {
+                    PurchaseRequestId = purchaseRequestId,
+                    PurchaseRequestCode = $"PR-{Convert.ToHexString(purchaseRequestId)[..6]}",
+                    RequestDate = receiptDate,
+                    PurchaseForDate = receiptDate,
+                    ShiftName = "FULLDAY",
+                    Status = "APPROVED",
+                    CreatedBy = Id(41),
+                });
+            }
+        }
         var sequence = context.Inventoryreceipts.Local.Count + 50;
         var receipt = new InventoryReceipt
         {

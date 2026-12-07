@@ -24,6 +24,7 @@ using IPCManagement.Api.Features.Purchasing.Services;
 
 namespace IPCManagement.Api.Tests;
 
+[Collection("MySqlMigrationLane")]
 public partial class SupplierDecisionWorkflowTests
 {
     [Fact]
@@ -57,49 +58,79 @@ public partial class SupplierDecisionWorkflowTests
         line!.FindProperty(nameof(PurchaseRequestLine.IsLegacySupplierSnapshot))!.IsNullable.Should().BeFalse();
         line.FindNavigation(nameof(PurchaseRequestLine.SupplierDecisions)).Should().NotBeNull();
 
+        var actor = Infrastructure.RelationalTestSeedExtensions.EnsureUser(context);
+        var warehouse = Infrastructure.RelationalTestSeedExtensions.EnsureWarehouse(context);
+        var unit = Infrastructure.RelationalTestSeedExtensions.EnsureUnit(context);
+        var supplier = SeedSupplier(context, "SUP-PERSIST-DECISION", "Supplier persist decision");
+        var ingredient = Infrastructure.RelationalTestSeedExtensions.EnsureIngredient(context, unitId: unit.UnitId, warehouseId: warehouse.WarehouseId);
+        var mrLine = Infrastructure.RelationalTestSeedExtensions.EnsureMaterialRequestLine(context, ingredientId: ingredient.IngredientId, unitId: unit.UnitId);
+        var pr = new PurchaseRequest
+        {
+            PurchaseRequestId = GuidHelper.NewId(),
+            PurchaseRequestCode = "PR-PERSIST-DEC",
+            RequestDate = new DateOnly(2026, 7, 20),
+            PurchaseForDate = new DateOnly(2026, 7, 21),
+            Status = "DRAFT",
+            CreatedBy = actor.UserId
+        };
         var lineId = GuidHelper.NewId();
+        var prLine = new PurchaseRequestLine
+        {
+            PurchaseRequestLineId = lineId,
+            PurchaseRequestId = pr.PurchaseRequestId,
+            MaterialRequestLineId = mrLine.RequestLineId,
+            IngredientId = ingredient.IngredientId,
+            UnitId = unit.UnitId,
+            RequiredQty = 10m,
+            PurchaseQty = 10m,
+            PurchaseRequest = pr,
+            Ingredient = ingredient,
+            Unit = unit
+        };
+        context.AddRange(pr, prLine);
+        await context.SaveChangesAsync();
+
         var firstId = GuidHelper.NewId();
         var secondId = GuidHelper.NewId();
-        context.Purchaselinesupplierdecisions.AddRange(
-            new PurchaseLineSupplierDecision
+        var first = new PurchaseLineSupplierDecision
             {
                 PurchaseLineSupplierDecisionId = firstId,
                 PurchaseRequestLineId = lineId,
-                SupplierId = GuidHelper.NewId(),
+                SupplierId = supplier.SupplierId,
                 EvidenceType = "EFFECTIVE_QUOTATION",
                 EvidenceId = GuidHelper.NewId(),
                 EvidenceDate = new DateOnly(2026, 7, 20),
                 EvidenceReferencePrice = 100m,
                 ProposedUnitPrice = 110m,
                 ProposedDeliveryDate = new DateOnly(2026, 7, 21),
-                ConfirmedBy = GuidHelper.NewId(),
+                ConfirmedBy = actor.UserId,
                 ConfirmedAt = new DateTime(2026, 7, 20, 8, 0, 0, DateTimeKind.Utc),
                 DecisionFingerprint = new string('A', 64),
                 Version = 1,
                 Status = "SUPERSEDED",
                 SupersededByDecisionId = secondId,
                 ConcurrencyVersion = 2
-            },
-            new PurchaseLineSupplierDecision
+            };
+        var second = new PurchaseLineSupplierDecision
             {
                 PurchaseLineSupplierDecisionId = secondId,
                 PurchaseRequestLineId = lineId,
-                SupplierId = GuidHelper.NewId(),
+                SupplierId = supplier.SupplierId,
                 EvidenceType = "LATEST_VALID_RECEIPT",
                 EvidenceId = GuidHelper.NewId(),
                 EvidenceDate = new DateOnly(2026, 7, 21),
                 EvidenceReferencePrice = 105m,
                 ProposedUnitPrice = 112m,
                 ProposedDeliveryDate = new DateOnly(2026, 7, 22),
-                ConfirmedBy = GuidHelper.NewId(),
+                ConfirmedBy = actor.UserId,
                 ConfirmedAt = new DateTime(2026, 7, 21, 8, 0, 0, DateTimeKind.Utc),
                 DecisionFingerprint = new string('B', 64),
                 Version = 2,
                 Status = "CURRENT",
                 CurrentDecisionKey = lineId,
                 ConcurrencyVersion = 1
-            });
-
+            };
+        context.Purchaselinesupplierdecisions.AddRange(second, first);
         await context.SaveChangesAsync();
 
         (await context.Purchaselinesupplierdecisions.AsNoTracking().OrderBy(item => item.Version).ToListAsync())

@@ -735,7 +735,7 @@ public class MrxDisposableEvidenceContractTests
 
         foreach (var plan in new[]
                  {
-                     "transaction_issue_page", "transaction_return_page", "provision_lookup",
+                     "transaction_issue_page", "transaction_return_page", "daily_line_batch_date",
                      "active_contributor", "active_disposition", "net_issued",
                  })
         {
@@ -800,8 +800,9 @@ public class MrxDisposableEvidenceContractTests
         runner.Should().Contain("$cleanupErrors", because: "one cleanup failure must not prevent attempts on the other exact run-owned resources");
         runner.Should().Contain("Write-Status -Status 'PASS'");
         runner.Should().Contain("BLOCKED_CLEANUP");
-        runner.IndexOf("Invoke-QueryPlanEvidence", StringComparison.Ordinal)
-            .Should().BeLessThan(runner.IndexOf("test:e2e:mrx:g1", StringComparison.Ordinal));
+        runner.Should().Contain("Impossible WHERE");
+        runner.IndexOf("Invoke-PreparedG1Evidence", StringComparison.Ordinal)
+            .Should().BeLessThan(runner.LastIndexOf("Invoke-QueryPlanEvidence", StringComparison.Ordinal));
     }
 
     private static int InvokeGuard(string assertion)

@@ -15,6 +15,12 @@ import { clearAllServerCache } from '../store/serverStateCache';
 import { CANONICAL_ROUTES } from '../routes/routeRegistry';
 import { isRouteEligible, resolveLandingPath } from '../routes/navigationEligibility';
 import { ProtectedRoute } from '../routes/ProtectedRoute';
+import { BootstrapLoadingView } from '../components/workbench/BootstrapLoadingView';
+import {
+  BOOTSTRAP_COMPLETE_DURATION_MS,
+  BOOTSTRAP_SHOW_DELAY_MS,
+  BOOTSTRAP_SLOW_HINT_DELAY_MS,
+} from '../components/workbench/bootstrapTiming';
 import { useAuth } from '../store/useAuth';
 import { apiClient } from '../api/client';
 
@@ -209,6 +215,154 @@ describe('Auth Feature (FR-AUTH)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
     expect(await screen.findByLabelText('Chế độ đang hiển thị')).toHaveTextContent('MATERIAL_RECONCILIATION');
     expect(mode).toHaveBeenCalledTimes(2);
+  });
+
+  it('renders a bounded centered recovery card and localizes raw gateway or fetch errors', async () => {
+    vi.spyOn(systemApi, 'getOperationalMode')
+      .mockRejectedValueOnce(new Error('Bad Gateway'))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    renderProtectedMode();
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.tagName).toBe('SECTION');
+    expect(alert).toHaveClass('max-w-md', 'rounded-xl', 'border', 'bg-white');
+    expect(screen.getByRole('heading', { name: 'Không thể tải không gian làm việc' })).toBeVisible();
+    expect(alert).toHaveTextContent('HTTP 502');
+    expect(alert).not.toHaveTextContent(/Bad Gateway/i);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Không thể kết nối đến máy chủ');
+    expect(screen.getByRole('alert')).not.toHaveTextContent(/Failed to fetch/i);
+  });
+
+  it('keeps the bootstrap recovery card mounted during retry and exits cleanly on Đăng xuất', async () => {
+    let rejectRetry!: (cause: Error) => void;
+    vi.spyOn(systemApi, 'getOperationalMode')
+      .mockRejectedValueOnce(new Error('Bad Gateway'))
+      .mockImplementationOnce(() => new Promise((_, reject) => { rejectRetry = reject; }));
+    vi.spyOn(authApi, 'logout').mockRejectedValueOnce(new Error('502'));
+
+    renderProtectedMode();
+    await screen.findByRole('alert');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
+    expect(screen.getByRole('alert')).toBeVisible();
+    expect(screen.getByRole('button', { name: /Đang kết nối lại/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Đăng xuất' })).toBeDisabled();
+
+    await act(async () => { rejectRetry(new Error('Service Unavailable')); });
+    expect(screen.getByRole('alert')).toHaveTextContent('HTTP 503');
+    expect(screen.getByRole('button', { name: 'Thử lại' })).toBeEnabled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Đăng xuất' }));
+    expect(await screen.findByRole('heading', { name: 'IPC MANAGEMENT' })).toBeVisible();
+    expect(localStorage.getItem('ipc_v3_token')).toBeNull();
+  });
+
+  it('keeps fast (< 200ms) operational-mode loads flash-free with no visible bar or completion sweep', async () => {
+    vi.useFakeTimers();
+    try {
+      let resolveMode!: (mode: Awaited<ReturnType<typeof systemApi.getOperationalMode>>) => void;
+      vi.spyOn(systemApi, 'getOperationalMode').mockImplementation(() => new Promise(resolve => { resolveMode = resolve; }));
+      renderProtectedMode();
+
+      const status = screen.getByRole('status', { name: 'Đang tải không gian làm việc' });
+      expect(status).toHaveAttribute('data-loading-phase', 'reserved');
+      expect(status).toHaveTextContent('Đang tải không gian làm việc…');
+      expect(status.querySelector('.app-bootstrap-top-track')).toBeNull();
+      expect(status.querySelector('[data-bootstrap-slow-hint]')).toBeNull();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      expect(status).toHaveAttribute('data-loading-phase', 'reserved');
+      expect(status.querySelector('.app-bootstrap-top-track')).toBeNull();
+
+      await act(async () => resolveMode({
+        mode: 'MATERIAL_RECONCILIATION',
+        label: 'Đối soát MRX',
+        version: 9,
+        updatedAt: '2026-10-20T00:00:00Z',
+        reasonRequired: false,
+        capabilities: { navigation: [], pageTabs: {} },
+      }));
+      expect(screen.getByLabelText('Chế độ đang hiển thị')).toHaveTextContent('MATERIAL_RECONCILIATION');
+      expect(document.querySelector('[data-bootstrap-completing]')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('reveals the top progress bar at 200ms, shows a slow hint at 2.5s, and sweeps cleanly on resolve', async () => {
+    vi.useFakeTimers();
+    try {
+      let resolveMode!: (mode: Awaited<ReturnType<typeof systemApi.getOperationalMode>>) => void;
+      vi.spyOn(systemApi, 'getOperationalMode').mockImplementation(() => new Promise(resolve => { resolveMode = resolve; }));
+      renderProtectedMode();
+
+      const status = screen.getByRole('status', { name: 'Đang tải không gian làm việc' });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(BOOTSTRAP_SHOW_DELAY_MS);
+      });
+      expect(status).toHaveAttribute('data-loading-phase', 'visible');
+      expect(status.querySelector('.app-bootstrap-top-track .app-bootstrap-top-bar')).not.toBeNull();
+      expect(status.querySelector('[data-bootstrap-slow-hint]')).toBeNull();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(BOOTSTRAP_SLOW_HINT_DELAY_MS - BOOTSTRAP_SHOW_DELAY_MS);
+      });
+      expect(status.querySelector('[data-bootstrap-slow-hint]')).toHaveTextContent('Đang kết nối máy chủ…');
+
+      await act(async () => resolveMode({
+        mode: 'MATERIAL_RECONCILIATION',
+        label: 'Đối soát MRX',
+        version: 9,
+        updatedAt: '2026-10-20T00:00:00Z',
+        reasonRequired: false,
+        capabilities: { navigation: [], pageTabs: {} },
+      }));
+
+      expect(screen.getByLabelText('Chế độ đang hiển thị')).toHaveTextContent('MATERIAL_RECONCILIATION');
+      expect(screen.queryByRole('status', { name: 'Đang tải không gian làm việc' })).toBeNull();
+      expect(document.querySelector('[data-bootstrap-completing]')).not.toBeNull();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(BOOTSTRAP_COMPLETE_DURATION_MS);
+      });
+      expect(document.querySelector('[data-bootstrap-completing]')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('maintains monotonic document-boot elapsed timing across HTML-to-React handoff', async () => {
+    vi.useFakeTimers();
+    try {
+      const { unmount } = render(<BootstrapLoadingView syncWithDocumentBoot elapsedMs={250} />);
+      const lateStatus = screen.getByRole('status', { name: 'Đang tải không gian làm việc' });
+      expect(lateStatus).toHaveAttribute('data-loading-phase', 'visible');
+      const lateTrack = lateStatus.querySelector('.app-bootstrap-top-track');
+      expect(lateTrack).not.toBeNull();
+      expect(lateTrack).not.toHaveClass('app-bootstrap-top-track--enter');
+      unmount();
+
+      render(<BootstrapLoadingView syncWithDocumentBoot elapsedMs={80} />);
+      const partialStatus = screen.getByRole('status', { name: 'Đang tải không gian làm việc' });
+      expect(partialStatus).toHaveAttribute('data-loading-phase', 'reserved');
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      expect(partialStatus).toHaveAttribute('data-loading-phase', 'reserved');
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20);
+      });
+      expect(partialStatus).toHaveAttribute('data-loading-phase', 'visible');
+      expect(partialStatus.querySelector('.app-bootstrap-top-track')).toHaveClass('app-bootstrap-top-track--enter');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('does not prefetch a feature customer catalog for a Chef session', async () => {

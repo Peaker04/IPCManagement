@@ -96,9 +96,10 @@ public sealed class OperationalApprovalServiceTests
     [Fact]
     public async Task Required_assignment_explains_why_approve_is_unavailable_while_retaining_domain_reject_authority()
     {
-        await using var db = new IpcManagementContext(new DbContextOptionsBuilder<IpcManagementContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        await using var db = Infrastructure.SqliteRelationalTestDatabase.CreateSingleContext();
         var actor = Actor("Manager");
-        db.Systemoperationmodes.Add(new SystemOperationMode { Mode = "DEFAULT", Version = 1, UpdatedBy = GuidHelper.NewId() });
+        var modeUser = Infrastructure.RelationalTestSeedExtensions.EnsureUser(db);
+        db.Systemoperationmodes.Add(new SystemOperationMode { Mode = "DEFAULT", Version = 1, UpdatedBy = modeUser.UserId });
         await db.SaveChangesAsync();
         var id = Guid.NewGuid().ToString();
         var routing = Substitute.For<IApprovalRoutingService>();
@@ -167,14 +168,18 @@ public sealed class OperationalApprovalServiceTests
     [InlineData("Admin", false)]
     public async Task Receipt_reader_sees_specific_decision_blocker_without_losing_read_access(string role, bool createdByActor)
     {
-        await using var db = new IpcManagementContext(new DbContextOptionsBuilder<IpcManagementContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        await using var db = Infrastructure.SqliteRelationalTestDatabase.CreateSingleContext();
         var actor = Actor(role);
         var creator = GuidHelper.ParseGuidString(actor.FindFirstValue(ClaimTypes.NameIdentifier))!;
+        Infrastructure.RelationalTestSeedExtensions.EnsureUser(db, creator);
+        var wh = Infrastructure.RelationalTestSeedExtensions.EnsureWarehouse(db);
+        var supplier = new Supplier { SupplierId = GuidHelper.NewId(), SupplierCode = $"SUP-{Guid.NewGuid():N}"[..16], SupplierName = "NCC", IsActive = true };
+        db.Suppliers.Add(supplier);
+        var createdBy = createdByActor ? creator : Infrastructure.RelationalTestSeedExtensions.EnsureUser(db).UserId;
         var id = GuidHelper.NewId();
         db.Systemoperationmodes.Add(new SystemOperationMode { Mode = "DEFAULT", Version = 1, UpdatedBy = creator });
         db.Inventoryreceipts.Add(new InventoryReceipt { ReceiptId = id, ReceiptCode = "REC-SELF",
-            WarehouseId = GuidHelper.NewId(), SupplierId = GuidHelper.NewId(), CreatedBy = createdByActor ? creator : GuidHelper.NewId(),
+            WarehouseId = wh.WarehouseId, SupplierId = supplier.SupplierId, CreatedBy = createdBy,
             Status = "PENDING_APPROVAL", QualityStatus = "ACCEPTED", ConcurrencyVersion = 1 });
         await db.SaveChangesAsync();
         var inbox = Substitute.For<IApprovalInboxService>();
@@ -226,7 +231,7 @@ public sealed class OperationalApprovalServiceTests
                 version INTEGER NOT NULL, updatedBy BLOB NOT NULL, updatedAt TEXT NOT NULL, reason TEXT NULL);
             """);
         await db.Database.ExecuteSqlRawAsync("""
-            CREATE TABLE reconciliationbatches (BatchId BLOB PRIMARY KEY, MenuVersionId BLOB NOT NULL,
+            CREATE TABLE IF NOT EXISTS reconciliationbatches (BatchId BLOB PRIMARY KEY, MenuVersionId BLOB NOT NULL,
                 QuantityImportBatchId BLOB NOT NULL, Status TEXT NOT NULL, Version INTEGER NOT NULL, CreatedBy BLOB NOT NULL,
                 CreatedAt TEXT NOT NULL, ReadyBy BLOB NULL, ReadyAt TEXT NULL, CompletedBy BLOB NULL, CompletedAt TEXT NULL);
             """);
@@ -240,6 +245,7 @@ public sealed class OperationalApprovalServiceTests
         foreach (var isMrx in new[] { true, false })
             db.Menuamendments.Add(new MenuAmendment { MenuAmendmentId = isMrx ? mrxId : GuidHelper.NewId(),
                 CustomerId = customer.CustomerId, Customer = customer, BaseMenuVersionId = isMrx ? GuidHelper.NewId() : null,
+                OriginMode = isMrx ? SystemOperationEligibility.MaterialReconciliation : SystemOperationEligibility.Default,
                 WeekStartDate = new DateOnly(2026, 11, 16), Status = "PENDING_REVIEW", Reason = "Đổi món",
                 CreatedBy = actor.UserId, CreatedByNavigation = actor, CreatedAt = DateTime.UtcNow,
                 ImpactSnapshotJson = JsonSerializer.Serialize(new MenuAmendmentResultDto {
@@ -254,6 +260,7 @@ public sealed class OperationalApprovalServiceTests
         // Traverse more than 200 actual MRX source records without dropping late matches.
         for (var i = 0; i < 355; i++) db.Menuamendments.Add(new MenuAmendment {
             MenuAmendmentId = GuidHelper.NewId(), CustomerId = customer.CustomerId, BaseMenuVersionId = i >= 150 ? GuidHelper.NewId() : null,
+            OriginMode = i >= 150 ? SystemOperationEligibility.MaterialReconciliation : SystemOperationEligibility.Default,
             WeekStartDate = new DateOnly(2026, 11, 16), Status = "PENDING_REVIEW", Reason = "Đối chiếu phân trang",
             CreatedBy = actor.UserId, CreatedAt = new DateTime(2026, 11, 16).AddSeconds(i),
             ImpactSnapshotJson = JsonSerializer.Serialize(new MenuAmendmentResultDto {
@@ -270,5 +277,72 @@ public sealed class OperationalApprovalServiceTests
         Assert.Empty(inbox.ReceivedCalls());
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.GetPageAsync(Actor("Chef"), new ApprovalInboxQueryDto()));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.GetPageAsync(Actor("Manager"), new ApprovalInboxQueryDto { TargetType = "inventory-issue" }));
+    }
+
+    [Fact]
+    public async Task Mrx_processed_history_and_target_reads_reject_default_amendments_even_with_base_menu_version()
+    {
+        await using var fixture = await WorkflowGenerationTests.WorkflowFixture.CreateAsync();
+        await using var db = fixture.CreateContext();
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE TABLE IF NOT EXISTS systemoperationmodes (id INTEGER PRIMARY KEY, mode TEXT NOT NULL,
+                version INTEGER NOT NULL, updatedBy BLOB NOT NULL, updatedAt TEXT NOT NULL, reason TEXT NULL);
+            """);
+        db.Systemoperationmodes.Add(new SystemOperationMode
+        {
+            Mode = SystemOperationEligibility.MaterialReconciliation,
+            Version = 1,
+            UpdatedBy = GuidHelper.NewId()
+        });
+        var customer = new Customer { CustomerId = GuidHelper.NewId(), CustomerCode = "ANV", CustomerName = "AMANN", IsActive = true };
+        var actor = new User { UserId = GuidHelper.NewId(), Username = "mrx-mgr-2", PasswordHash = "test", FullName = "Quản lý", RoleId = GuidHelper.NewId(), IsActive = true, CreatedAt = DateTime.UtcNow };
+        db.Roles.Add(new Role { RoleId = actor.RoleId, RoleCode = "MANAGER", RoleName = "Manager" });
+        db.Customers.Add(customer);
+        db.Users.Add(actor);
+
+        var defaultExecutedId = GuidHelper.NewId();
+        var mrxExecutedId = GuidHelper.NewId();
+        db.Menuamendments.AddRange(
+            new MenuAmendment
+            {
+                MenuAmendmentId = defaultExecutedId,
+                CustomerId = customer.CustomerId,
+                WeekStartDate = new DateOnly(2026, 11, 16),
+                BaseMenuVersionId = GuidHelper.NewId(),
+                OriginMode = SystemOperationEligibility.Default,
+                Status = "EXECUTED",
+                Reason = "DEFAULT history leak guard",
+                ImpactSnapshotJson = JsonSerializer.Serialize(new MenuAmendmentResultDto()),
+                CreatedBy = actor.UserId,
+                CreatedAt = DateTime.UtcNow.AddMinutes(-2)
+            },
+            new MenuAmendment
+            {
+                MenuAmendmentId = mrxExecutedId,
+                CustomerId = customer.CustomerId,
+                WeekStartDate = new DateOnly(2026, 11, 16),
+                BaseMenuVersionId = GuidHelper.NewId(),
+                OriginMode = SystemOperationEligibility.MaterialReconciliation,
+                Status = "EXECUTED",
+                Reason = "MRX history item",
+                ImpactSnapshotJson = JsonSerializer.Serialize(new MenuAmendmentResultDto()),
+                CreatedBy = actor.UserId,
+                CreatedAt = DateTime.UtcNow.AddMinutes(-1)
+            });
+        await db.SaveChangesAsync();
+
+        var service = new OperationalApprovalService(db, Substitute.For<IApprovalInboxService>(),
+            Substitute.For<IApprovalWorkflowService>(), Substitute.For<IMenuAmendmentService>(), Substitute.For<IApprovalRoutingService>());
+        var processedPage = await service.GetPageAsync(Actor("Manager"), new ApprovalInboxQueryDto
+        {
+            State = "PROCESSED",
+            TargetType = "mrx-source-change"
+        });
+        Assert.Equal(GuidHelper.ToGuidString(mrxExecutedId), Assert.Single(processedPage.Items).TargetId);
+
+        await Assert.ThrowsAsync<KeyNotFoundException>(() =>
+            service.GetDetailAsync(Actor("Manager"), "mrx-source-change", GuidHelper.ToGuidString(defaultExecutedId), state: "PROCESSED"));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            service.GetHistoryAsync(Actor("Manager"), "mrx-source-change", GuidHelper.ToGuidString(defaultExecutedId)));
     }
 }

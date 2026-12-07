@@ -23,51 +23,39 @@ internal static class ReconciliationWarehouseDailyQuery
         var result = new Dictionary<string, ReconciliationWarehouseDailyDto>(StringComparer.Ordinal);
         if (ids.Count == 0) return result;
         var batchIds = ids.Select(ReconciliationBatchService.RequiredId).DistinctBy(Convert.ToHexString).ToList();
-        var batchHexes = batchIds.Select(Convert.ToHexString).ToHashSet(StringComparer.Ordinal);
-        var inMemory = string.Equals(context.Database.ProviderName, "Microsoft.EntityFrameworkCore.InMemory", StringComparison.Ordinal);
         var batches = preloadedBatches
-            ?? (inMemory
-                ? (await context.Reconciliationbatches.AsNoTracking().ToListAsync(token)).Where(item => batchHexes.Contains(Convert.ToHexString(item.BatchId))).ToList()
-                : await context.Reconciliationbatches.AsNoTracking().Where(item => batchIds.Contains(item.BatchId)).ToListAsync(token));
+            ?? await context.Reconciliationbatches.AsNoTracking().Where(item => batchIds.Contains(item.BatchId)).ToListAsync(token);
         if (batches.Count == 0) return result;
         if (context.Model.FindEntityType(typeof(ReconciliationBatchDailyLine)) is null)
             return batches.ToDictionary(batch => GuidHelper.ToGuidString(batch.BatchId), batch => new ReconciliationWarehouseDailyDto(
                 GuidHelper.ToGuidString(batch.BatchId), batch.Status, batch.Version, "LEGACY_INCOMPATIBLE",
                 new ReconciliationDailyCompatibilityDto(true, false, "LEGACY_DAILY_LINEAGE_MISSING"), []), StringComparer.Ordinal);
 
-        var allDailyLines = inMemory
-            ? (await context.Reconciliationbatchdailylines.AsNoTracking().ToListAsync(token))
-                .Where(line => batchHexes.Contains(Convert.ToHexString(line.BatchId))).ToList()
-            : await context.Reconciliationbatchdailylines.AsNoTracking()
-                .Where(line => batchIds.Contains(line.BatchId)).ToListAsync(token);
-        var approvedMaterials = inMemory
-            ? (await context.Reconciliationsupplementaldemandmaterials.AsNoTracking().Where(x => x.Demand.Status == "APPROVED").ToListAsync(token))
-                .Where(x => batchHexes.Contains(Convert.ToHexString(x.BatchId))).ToList()
-            : await context.Reconciliationsupplementaldemandmaterials.AsNoTracking()
-                .Where(x => batchIds.Contains(x.BatchId) && x.Demand.Status == "APPROVED").ToListAsync(token);
+        var allDailyLines = await context.Reconciliationbatchdailylines.AsNoTracking()
+            .Where(line => batchIds.Contains(line.BatchId)).ToListAsync(token);
+        var approvedMaterials = await context.Reconciliationsupplementaldemandmaterials.AsNoTracking()
+            .Where(x => batchIds.Contains(x.BatchId) && x.Demand.Status == "APPROVED").ToListAsync(token);
         var approvedByDaily = approvedMaterials.GroupBy(x => Convert.ToHexString(x.DailyLineId))
             .ToDictionary(group => group.Key, group => DecimalPolicy.RoundQuantity(group.Sum(x => x.RequiredQuantity)), StringComparer.Ordinal);
         allDailyLines = allDailyLines.Where(x => x.RequiredQuantity > 0 || approvedByDaily.GetValueOrDefault(Convert.ToHexString(x.DailyLineId)) > 0).ToList();
         var weeklyLines = preloadedWeeklyLines
-            ?? (inMemory
-                ? await context.Reconciliationbatchlines.AsNoTracking().ToListAsync(token)
-                : includeMetadata
-                    ? await context.Reconciliationbatchlines.AsNoTracking()
-                        .Include(line => line.Ingredient).Include(line => line.CanonicalUnit)
-                        .Where(line => batchIds.Contains(line.BatchId)).ToListAsync(token)
-                    : await context.Reconciliationbatchlines.AsNoTracking()
-                        .Where(line => batchIds.Contains(line.BatchId)).ToListAsync(token));
+            ?? (includeMetadata
+                ? await context.Reconciliationbatchlines.AsNoTracking()
+                    .Include(line => line.Ingredient).Include(line => line.CanonicalUnit)
+                    .Where(line => batchIds.Contains(line.BatchId)).ToListAsync(token)
+                : await context.Reconciliationbatchlines.AsNoTracking()
+                    .Where(line => batchIds.Contains(line.BatchId)).ToListAsync(token));
         var weeklyById = weeklyLines.ToDictionary(line => Convert.ToHexString(line.BatchLineId), StringComparer.Ordinal);
         var dailyLineIds = allDailyLines.Select(line => line.DailyLineId).ToList();
         var ledgerByDailyLine = await new ReconciliationNetIssueProjection(context).LoadByDailyLineIdsAsync(dailyLineIds, token);
         var purposeBalances = await ReconciliationSupplementalFulfillmentQuery.GetManyAsync(context, allDailyLines, token);
-        var dailyDispositions = inMemory
-            ? (await context.Reconciliationdailydispositions.AsNoTracking().ToListAsync(token)).Where(item => item.InvalidatedAt == null
-                && dailyLineIds.Any(idValue => idValue.SequenceEqual(item.DailyLineId))).ToList()
-            : await context.Reconciliationdailydispositions.AsNoTracking().Where(item => item.InvalidatedAt == null && dailyLineIds.Contains(item.DailyLineId)).ToListAsync(token);
+        var dailyDispositions = await context.Reconciliationdailydispositions.AsNoTracking()
+            .Where(item => item.InvalidatedAt == null && dailyLineIds.Contains(item.DailyLineId)).ToListAsync(token);
         dailyDispositionsSink?.AddRange(dailyDispositions);
-        var disposedDailyIds = dailyDispositions.Where(item => !string.IsNullOrWhiteSpace(item.Reason)
-                && (!ledgerByDailyLine.TryGetValue(Convert.ToHexString(item.DailyLineId), out var fact) || fact.LatestReturnReceivedAt is not { } returnedAt || returnedAt < item.DisposedAt))
+        var disposedDailyIds = dailyDispositions.Where(item => ReconciliationDailyIssuePolicy.IsActiveDispositionValid(
+                item.Reason,
+                item.DisposedAt,
+                ledgerByDailyLine.TryGetValue(Convert.ToHexString(item.DailyLineId), out var fact) ? fact.LatestReturnReceivedAt : null))
             .Select(item => Convert.ToHexString(item.DailyLineId)).ToHashSet(StringComparer.Ordinal);
         IReadOnlyDictionary<string, DateOnly> weekByVersionId;
         if (preloadedWeekByVersionId is not null)
@@ -77,9 +65,8 @@ internal static class ReconciliationWarehouseDailyQuery
         else
         {
             var versionIds = batches.Select(batch => batch.MenuVersionId).ToList();
-            var versions = inMemory
-                ? (await context.Menuversions.AsNoTracking().ToListAsync(token)).Where(version => versionIds.Any(id => id.SequenceEqual(version.MenuVersionId))).ToList()
-                : await context.Menuversions.AsNoTracking().Where(version => versionIds.Contains(version.MenuVersionId)).ToListAsync(token);
+            var versions = await context.Menuversions.AsNoTracking()
+                .Where(version => versionIds.Contains(version.MenuVersionId)).ToListAsync(token);
             weekByVersionId = versions.ToDictionary(version => Convert.ToHexString(version.MenuVersionId), version => version.WeekStartDate, StringComparer.Ordinal);
         }
         var revisionsByBatch = includeMetadata

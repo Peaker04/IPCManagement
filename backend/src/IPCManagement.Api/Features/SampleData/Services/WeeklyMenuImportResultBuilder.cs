@@ -12,7 +12,8 @@ internal sealed class WeeklyMenuImportResultBuilder(IpcManagementContext context
         WeeklyMenuImportPlan plan,
         Customer customer,
         bool committed,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        decimal? priceTierAmount = null)
     {
         var existingDishes = await context.Dishes
             .ToListAsync(cancellationToken);
@@ -53,7 +54,6 @@ internal sealed class WeeklyMenuImportResultBuilder(IpcManagementContext context
             },
             Warnings = plan.Warnings.ToList()
         };
-        result.PreviewDiff = await BuildDiffAsync(plan, customer, cancellationToken);
 
         var exactDuplicateDishIds = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         foreach (var parsedItem in plan.Items)
@@ -97,13 +97,19 @@ internal sealed class WeeklyMenuImportResultBuilder(IpcManagementContext context
         if (exactDuplicateDishIds.Count > 0)
         {
             var duplicateIds = exactDuplicateDishIds.Values.ToList();
+            var weekEnd = plan.WeekEndDate;
             var bomRows = await context.Dishboms
                 .AsNoTracking()
-                .Where(bom => duplicateIds.Contains(bom.DishId))
-                .Select(bom => new { bom.DishId, bom.BomStatus })
+                .Where(bom => duplicateIds.Contains(bom.DishId)
+                    && bom.BomStatus == "PUBLISHED"
+                    && (bom.CustomerId == null || bom.CustomerId == customer.CustomerId)
+                    && bom.EffectiveFrom <= weekEnd
+                    && (bom.EffectiveTo == null || bom.EffectiveTo >= plan.WeekStartDate))
+                .Select(bom => new { bom.DishId, bom.PriceTierAmount })
                 .ToListAsync(cancellationToken);
             publishedBomIds = bomRows
-                .Where(bom => string.Equals(bom.BomStatus, "PUBLISHED", StringComparison.OrdinalIgnoreCase))
+                .Where(bom => priceTierAmount is null
+                    || DecimalPolicy.RoundMoney(bom.PriceTierAmount) == DecimalPolicy.RoundMoney(priceTierAmount.Value))
                 .Select(bom => GuidHelper.ToGuidString(bom.DishId))
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
         }
@@ -151,6 +157,7 @@ internal sealed class WeeklyMenuImportResultBuilder(IpcManagementContext context
             });
         }
 
+        result.PreviewDiff = await BuildDiffAsync(plan, customer, cancellationToken);
         result.Validation = WeeklyMenuImportValidationPolicy.Build(plan, result.Rows);
         WeeklyMenuImportProjection.BuildImportedWeeklyMenu(result, plan.Items);
         return result;
@@ -171,7 +178,7 @@ internal sealed class WeeklyMenuImportResultBuilder(IpcManagementContext context
                 schedule.WeekStartDate == plan.WeekStartDate)
             .ToListAsync(cancellationToken);
 
-        var existingSlots = new Dictionary<string, WeeklyMenuImportDiffRowDto>(
+        var existingSlots = new Dictionary<string, (WeeklyMenuImportDiffRowDto Row, string DishId)>(
             StringComparer.OrdinalIgnoreCase);
         foreach (var schedule in existingSchedules)
         {
@@ -183,7 +190,7 @@ internal sealed class WeeklyMenuImportResultBuilder(IpcManagementContext context
                     schedule.ShiftName,
                     slot.VariantKey,
                     slot.Slot);
-                existingSlots[key] = new WeeklyMenuImportDiffRowDto
+                existingSlots[key] = (new WeeklyMenuImportDiffRowDto
                 {
                     ServiceDate = schedule.ServiceDate.ToString("yyyy-MM-dd"),
                     ShiftName = schedule.ShiftName,
@@ -191,7 +198,7 @@ internal sealed class WeeklyMenuImportResultBuilder(IpcManagementContext context
                     Slot = slot.Slot,
                     CurrentDishName = item.Dish.DishName,
                     ChangeType = "removed"
-                };
+                }, GuidHelper.ToGuidString(item.DishId));
             }
         }
 
@@ -213,23 +220,25 @@ internal sealed class WeeklyMenuImportResultBuilder(IpcManagementContext context
                 ImportedDishName = item.DishName
             };
 
-            if (!existingSlots.TryGetValue(key, out var existing))
+            if (!existingSlots.TryGetValue(key, out var existingEntry))
             {
                 row.ChangeType = "added";
                 diff.AddedSlots++;
             }
-            else if (string.Equals(
-                existing.CurrentDishName,
-                item.DishName,
-                StringComparison.OrdinalIgnoreCase))
+            else if ((!string.IsNullOrWhiteSpace(item.DishId)
+                    && string.Equals(existingEntry.DishId, item.DishId, StringComparison.OrdinalIgnoreCase))
+                || string.Equals(
+                    existingEntry.Row.CurrentDishName,
+                    item.DishName,
+                    StringComparison.OrdinalIgnoreCase))
             {
-                row.CurrentDishName = existing.CurrentDishName;
+                row.CurrentDishName = existingEntry.Row.CurrentDishName;
                 row.ChangeType = "unchanged";
                 diff.UnchangedSlots++;
             }
             else
             {
-                row.CurrentDishName = existing.CurrentDishName;
+                row.CurrentDishName = existingEntry.Row.CurrentDishName;
                 row.ChangeType = "changed";
                 diff.ChangedSlots++;
             }
@@ -239,7 +248,7 @@ internal sealed class WeeklyMenuImportResultBuilder(IpcManagementContext context
 
         foreach (var removed in existingSlots
             .Where(slot => !importedKeys.Contains(slot.Key))
-            .Select(slot => slot.Value))
+            .Select(slot => slot.Value.Row))
         {
             diff.RemovedSlots++;
             diff.Rows.Add(removed);

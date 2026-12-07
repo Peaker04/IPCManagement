@@ -167,17 +167,21 @@ public sealed class ReconciliationPreparationWorkbookExporter(
                 continue;
             }
 
-            var shiftName = daily.BatchLine.Contributors
+            var contributorShifts = daily.BatchLine.Contributors
                 .Where(c => c.InvalidatedAt == null
                     && c.DailyLineId != null && c.DailyLineId.SequenceEqual(daily.DailyLineId))
                 .Select(c => c.FrozenShiftName)
-                .Distinct()
-                .FirstOrDefault() ?? "Cả ngày";
+                .Where(s => !string.IsNullOrWhiteSpace(s))
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            var shiftName = contributorShifts.Count == 1 ? contributorShifts[0]! : "Cả ngày";
 
             var balance = purposeBalances.GetValueOrDefault(dailyHex);
             var hasPurpose = balance is { HasPurposeEvidence: true };
             var baselineIssued = hasPurpose && issued.HasValue ? balance!.BaselineIssuedQuantity : issued;
-            var remaining = hasPurpose ? balance!.BaselineRemainingQuantity : Math.Max(0m, daily.RequiredQuantity - (issued ?? 0m));
+            var remaining = hasPurpose
+                ? balance!.BaselineRemainingQuantity
+                : Math.Max(0m, DecimalPolicy.RoundQuantity(daily.RequiredQuantity - (issued ?? 0m)));
             var issueStatus = remaining is null ? "ALLOCATION_REQUIRES_REVIEW"
                 : ReconciliationDailyIssuePolicy.ResolveLineStatus(daily.RequiredQuantity, baselineIssued, false).QuantityStatus;
 

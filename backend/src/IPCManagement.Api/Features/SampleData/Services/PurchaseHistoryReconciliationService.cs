@@ -767,7 +767,7 @@ public sealed class PurchaseHistoryReconciliationService : IPurchaseHistoryRecon
     {
         if (!context.Database.IsRelational())
         {
-            return context.Database.ProviderName ?? "non-relational-test";
+            throw new InvalidOperationException("PurchaseHistoryReconciliationService requires a relational database provider.");
         }
 
         return context.Database.GetDbConnection().Database;

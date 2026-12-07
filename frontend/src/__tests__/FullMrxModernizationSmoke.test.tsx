@@ -15,6 +15,7 @@ import { MrxQuantityInspectionPage } from '../features/weekly-menu/MrxQuantityIn
 import { weeklyMenuApi } from '../api/weeklyMenuApi';
 import { systemApi } from '../api/systemApi';
 import { bomApi } from '../api/bomApi';
+import { buildUserInfoDto } from '../test/mrxFixtureFactories';
 
 describe('Full MRX Modernization & Anti-Slop Suite (Zero-Skeleton, Truthful Stepper, Actionable Empty Canvas)', () => {
   beforeEach(() => {
@@ -25,16 +26,13 @@ describe('Full MRX Modernization & Anti-Slop Suite (Zero-Skeleton, Truthful Step
     localStorage.setItem('ipc_v3_mode', 'MATERIAL_RECONCILIATION');
     localStorage.setItem(
       'ipc_v3_user',
-      JSON.stringify({
-        userId: 'u-coordinator',
-        username: 'coord',
-        fullName: 'Điều phối viên',
-        roleCode: 'COORDINATOR',
-        roleName: 'Điều phối',
-        isActive: true,
-        isAdminFullAccess: false,
-        permissions: ['*'],
-      })
+      JSON.stringify(
+        buildUserInfoDto('COORDINATOR', {
+          userId: 'u-coordinator',
+          username: 'coord',
+          roleName: 'Điều phối',
+        })
+      )
     );
 
     vi.spyOn(systemApi, 'getOperationalMode').mockResolvedValue({
@@ -99,6 +97,48 @@ describe('Full MRX Modernization & Anti-Slop Suite (Zero-Skeleton, Truthful Step
     await userEvent.click(missingUnit);
     expect(screen.getByText('0,0000004 g', { exact: true })).toBeVisible();
     expect(screen.getByText('0,000123 Chưa rõ đơn vị', { exact: true })).toBeVisible();
+    transport.mockRestore();
+  });
+
+  it('formats Kilogram as kg and clears stale header and pagination when switching to an empty customer', async () => {
+    const material = { dishBomId: 'bom-k1', ingredientId: 'i-1', ingredientCode: 'ING-1', ingredientName: 'Ba chỉ lóc sườn',
+      grossQuantityPerServing: 0.015, sourceUnitId: 'u-kg', sourceUnitName: 'Kilogram', requiredQuantity: 0.18,
+      canonicalUnitId: 'u-kg', canonicalUnitName: 'Kilogram' };
+    const inspection: MrxMaterialInspectionPage = {
+      menuVersionId: 'mv-w47', contentFingerprint: 'fp-47', fingerprintFormatVersion: 3, diagnostics: [],
+      page: { items: [
+        { ingredientId: 'i-1', ingredientCode: 'ING-1', ingredientName: 'Ba chỉ lóc sườn', canonicalUnitId: 'u-kg', canonicalUnitName: 'Kilogram', requiredQuantity: 0.18,
+          contributions: [{ serviceDate: '2026-11-23', shift: 'MORNING', quantityPlanLineId: 'l-1', dishId: 'd-1', dishName: 'Thịt kho', dishSlot: 'main', finalServings: 12, material }] },
+      ], totalCount: 70, pageNumber: 1, pageSize: 50, totalPages: 2, hasPrev: false, hasNext: true },
+    };
+    const transport = vi.spyOn(apiTransport, 'apiClient').mockImplementation(async path => {
+      if (path.startsWith('/reconciliation/weekly-menu?') && path.includes('customerId=c-anv')) {
+        return { customerId: 'c-anv', weekStartDate: '2026-11-23', menuVersionId: 'mv-w47', menuVersionStatus: 'PUBLISHED', menuVersionNo: 4, warnings: [] };
+      }
+      if (path.startsWith('/reconciliation/weekly-menu?') && path.includes('customerId=c-dav')) {
+        throw new apiTransport.ApiError(404, 'Not found');
+      }
+      if (path.startsWith('/reconciliation/batches/quantity-import/materials?')) return inspection;
+      throw new Error(`Unexpected request ${path}`);
+    });
+    render(
+      <MemoryRouter initialEntries={['/weekly-menu?view=mrx-materials&customerId=c-anv&weekStartDate=2026-11-23']}>
+        <Routes>
+          <Route path="/weekly-menu" element={<MrxQuantityInspectionPage view="materials" />} />
+        </Routes>
+      </MemoryRouter>
+    );
+    const row = await screen.findByRole('row', { name: /Ba chỉ lóc sườn/ });
+    expect(within(row).getByText('kg', { exact: true })).toBeVisible();
+    expect(within(row).queryByText('Kilogram')).not.toBeInTheDocument();
+    await userEvent.click(row);
+    expect(screen.getByText('0,015 kg', { exact: true })).toBeVisible();
+    expect(screen.getByText('0,18 kg', { exact: true })).toBeVisible();
+    expect(screen.getByLabelText('Nguồn định lượng')).toHaveTextContent('v4');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Chọn khách hàng MRX' }), 'c-dav');
+    expect(await screen.findByRole('heading', { name: 'Chưa có nguồn thực đơn cho tuần này' })).toBeVisible();
+    expect(screen.getByLabelText('Nguồn định lượng')).not.toHaveTextContent('v4');
+    expect(screen.queryByText(/70 kết quả/)).not.toBeInTheDocument();
     transport.mockRestore();
   });
 

@@ -6,22 +6,15 @@ import { serverStateCache } from '../store/serverStateCache';
 import { workspaceSessionStore } from '../store/workspaceSessionStore';
 import { MrxDailyIssueWorkbench } from '../features/warehouse/MrxDailyIssueWorkbench';
 import { MrxMultiCustomerPreparationWorkbench } from '../features/warehouse/MrxMultiCustomerPreparationWorkbench';
+import { MrxSourceDeltaWorkbench } from '../features/warehouse/MrxSourceDeltaWorkbench';
 import { ReconciliationPage } from '../features/reconciliation/ReconciliationPage';
 import { mrxApi } from '../api/mrxApi';
 import { weeklyMenuApi } from '../api/weeklyMenuApi';
 import { systemApi } from '../api/systemApi';
 import { MOCK_RECONCILIATION } from '../test/fixtures';
+import { buildSystemOperationModeDto, buildUserInfoDto, buildWarehouseDailyDto } from '../test/mrxFixtureFactories';
 
-const TEST_ADMIN_USER = {
-  userId: 'u-admin-1',
-  username: 'admin',
-  fullName: 'Admin User',
-  roleCode: 'ADMIN',
-  roleName: 'Admin',
-  isActive: true,
-  isAdminFullAccess: true,
-  permissions: ['*'],
-};
+const TEST_ADMIN_USER = buildUserInfoDto('ADMIN');
 
 describe('MRX 5-Layer State Machine & Transition Matrix Verification', () => {
   beforeEach(() => {
@@ -32,41 +25,31 @@ describe('MRX 5-Layer State Machine & Transition Matrix Verification', () => {
     localStorage.setItem('ipc_v3_mode', 'MATERIAL_RECONCILIATION');
     localStorage.setItem('ipc_v3_user', JSON.stringify(TEST_ADMIN_USER));
 
-    vi.spyOn(systemApi, 'getOperationalMode').mockResolvedValue({
-      mode: 'MATERIAL_RECONCILIATION',
-      label: 'Chế độ đối soát',
-      version: 1,
-      updatedAt: '2026-10-24T00:00:00Z',
-      reasonRequired: false,
-      capabilities: { navigation: [], pageTabs: {} },
-    });
+    vi.spyOn(systemApi, 'getOperationalMode').mockResolvedValue(
+      buildSystemOperationModeDto('MATERIAL_RECONCILIATION')
+    );
   });
 
   // --------------------------------------------------------------------------
   // CASE L1: REVISIT / CACHE HIT (Render #1 Synchronous 0ms Data Hydration)
   // --------------------------------------------------------------------------
   it('L1 Hydrated Ready: Synchronous Render #1 has DOM data, 0 skeleton, 0 empty state', () => {
-    vi.spyOn(mrxApi, 'getBatchPage').mockResolvedValue({
-      items: [{ batchId: 'b-valid-1', customerId: 'c-1', customerCode: 'DAV', customerName: 'Draxlmaier', weekStartDate: '2026-09-21', weekEndDate: '2026-09-27', status: 'IN_PROGRESS', version: 1, createdAt: '2026-09-20T00:00:00Z' }],
-      totalCount: 1, pageNumber: 1, pageSize: 50, totalPages: 1, hasPrev: false, hasNext: false,
-    });
-    vi.spyOn(mrxApi, 'getWarehouseDaily').mockResolvedValue({
+    const validDaily = buildWarehouseDailyDto({
       batchId: 'b-valid-1',
-      batchStatus: 'IN_PROGRESS',
-      sourceVersion: 1,
       weeklyStatus: 'WEEK_COMPLETE',
-      compatibility: { canRead: true, canIssueByDate: true },
       dates: [
         {
           serviceDate: '2026-09-21',
-          status: 'APPLICABLE',
+          status: 'COMPLETE',
           isApplicable: true,
           requiredQuantity: 150,
           issuedQuantity: 150,
           returnedQuantity: 0,
           remainingQuantity: 0,
           lines: [
-            { frozenBaselineQuantity: 150, approvedSupplementalQuantity: 0,
+            {
+              frozenBaselineQuantity: 150,
+              approvedSupplementalQuantity: 0,
               batchLineId: 'bl-1',
               dailyLineId: 'dl-1',
               ingredientId: 'ing-1',
@@ -78,49 +61,24 @@ describe('MRX 5-Layer State Machine & Transition Matrix Verification', () => {
               issuedQuantity: 150,
               returnedQuantity: 0,
               remainingQuantity: 0,
-              quantityStatus: 'MATCHED',
+              quantityStatus: 'EXACT',
               hasValidDisposition: false,
             },
           ],
         },
       ],
     });
+    vi.spyOn(mrxApi, 'getBatchPage').mockResolvedValue({
+      items: [{ batchId: 'b-valid-1', customerId: 'c-1', customerCode: 'DAV', customerName: 'Draxlmaier', weekStartDate: '2026-09-21', weekEndDate: '2026-09-26', status: 'IN_PROGRESS', version: 1, createdAt: '2026-09-20T00:00:00Z' }],
+      totalCount: 1, pageNumber: 1, pageSize: 50, totalPages: 1, hasPrev: false, hasNext: false,
+    });
+    vi.spyOn(mrxApi, 'getWarehouseDaily').mockResolvedValue(validDaily);
     vi.spyOn(mrxApi, 'getIssues').mockResolvedValue({ items: [], totalCount: 0, pageNumber: 1, pageSize: 25, totalPages: 1, hasPrev: false, hasNext: false });
 
     serverStateCache.set('snapshot:mrx_daily', {
       activeBatchId: 'b-valid-1',
       activeDate: '2026-09-21',
-      daily: {
-        batchId: 'b-valid-1',
-        batchStatus: 'IN_PROGRESS',
-        sourceVersion: 1,
-        weeklyStatus: 'WEEK_COMPLETE',
-        compatibility: { canRead: true, canIssueByDate: true },
-        dates: [
-          {
-            serviceDate: '2026-09-21',
-            status: 'APPLICABLE',
-            isApplicable: true,
-            requiredQuantity: 150,
-            issuedQuantity: 150,
-            returnedQuantity: 0,
-            remainingQuantity: 0,
-            lines: [
-              {
-                batchLineId: 'bl-1',
-                dailyLineId: 'dl-1',
-                ingredientId: 'ing-1',
-                ingredientCode: 'NL-THIT',
-                ingredientName: 'Thịt heo nạc xay',
-                canonicalUnitName: 'kg',
-                requiredQuantity: 150,
-                issuedQuantity: 150,
-                remainingQuantity: 0,
-              },
-            ],
-          },
-        ],
-      },
+      daily: validDaily,
       history: { items: [], totalCount: 0, pageNumber: 1, pageSize: 25, totalPages: 1, hasPrev: false, hasNext: false },
     });
     workspaceSessionStore.setScope({ customerId: 'c-1', customerCode: 'DAV', weekStartDate: '2026-09-21', batchId: 'b-valid-1', serviceDate: '2026-09-21' });
@@ -154,7 +112,7 @@ describe('MRX 5-Layer State Machine & Transition Matrix Verification', () => {
       batchStatus: 'IN_PROGRESS',
       sourceVersion: 1,
       weeklyStatus: 'IN_PROGRESS',
-      compatibility: { canRead: false, canIssueByDate: false, reasonCode: 'LEGACY_DAILY_DECOMPOSITION_MISSING' },
+      compatibility: { canRead: true, canIssueByDate: false, reasonCode: 'LEGACY_DAILY_LINEAGE_MISSING' },
       dates: [],
     });
     vi.spyOn(mrxApi, 'getIssues').mockResolvedValue({ items: [], totalCount: 0, pageNumber: 1, pageSize: 25, totalPages: 1, hasPrev: false, hasNext: false });
@@ -245,7 +203,7 @@ describe('MRX 5-Layer State Machine & Transition Matrix Verification', () => {
       { customerId: 'c-1', customerCode: 'DAV', customerName: 'Draxlmaier' },
     ]);
     vi.spyOn(mrxApi, 'getBatchPage').mockResolvedValue({
-      items: [{ batchId: 'b-empty-lines', customerId: 'c-1', customerCode: 'DAV', customerName: 'Draxlmaier', weekStartDate: '2026-09-21', weekEndDate: '2026-09-27', status: 'IN_PROGRESS', version: 7, createdAt: '2026-09-20T00:00:00Z' }],
+      items: [{ batchId: 'b-empty-lines', customerId: 'c-1', customerCode: 'DAV', customerName: 'Draxlmaier', weekStartDate: '2026-09-21', weekEndDate: '2026-09-26', status: 'IN_PROGRESS', version: 7, createdAt: '2026-09-20T00:00:00Z' }],
       totalCount: 1, pageNumber: 1, pageSize: 100, totalPages: 1, hasPrev: false, hasNext: false,
     });
     vi.spyOn(mrxApi, 'getBatchSummary').mockResolvedValue({
@@ -282,7 +240,7 @@ describe('MRX 5-Layer State Machine & Transition Matrix Verification', () => {
   // --------------------------------------------------------------------------
   // CASE TRANSITION: MrxPreparation & MrxSourceDelta SWR Caching
   // --------------------------------------------------------------------------
-  it('Transition: MrxMultiCustomerPreparationWorkbench and MrxSourceDeltaWorkbench hydrate 0ms on revisit', () => {
+  it('Transition: MrxMultiCustomerPreparationWorkbench and MrxSourceDeltaWorkbench hydrate 0ms on revisit', async () => {
     vi.spyOn(mrxApi, 'getPreparation').mockResolvedValue({
       serviceDate: '2026-09-21',
       batches: [
@@ -306,32 +264,7 @@ describe('MRX 5-Layer State Machine & Transition Matrix Verification', () => {
       ],
     });
 
-    serverStateCache.set('snapshot:mrx_preparation_week', {
-      data: {
-        serviceDate: '2026-09-21',
-        batches: [
-          {
-            batchId: 'b-prep-1', customerId: 'customer-1',
-            customerCode: 'DAV', customerName: 'Draxlmaier',
-            batchStatus: 'TRANSFERRED', batchVersion: 1,
-            isApplicable: true, hasExistingIssue: false,
-            requiredQuantity: 200, issuedQuantity: 0, remainingQuantity: 200,
-          },
-        ],
-        aggregatedLines: [
-          {
-            ingredientId: 'ing-1',
-            ingredientCode: 'NL-GA',
-            ingredientName: 'Thịt gà phi lê',
-            canonicalUnitId: 'unit-kg', canonicalUnitName: 'kg',
-            totalRequiredQuantity: 200, totalIssuedQuantity: 0, totalRemainingQuantity: 200,
-            allocations: [{   batchId: 'b-prep-1', batchLineId: 'bl-1', dailyLineId: 'dl-1', customerId: 'customer-1', unplannedIssuedQuantity: 0, customerCode: 'DAV', customerName: 'Draxlmaier', requiredQuantity: 200, issuedQuantity: 0, remainingQuantity: 200, status: 'UNTOUCHED' }],
-          },
-        ],
-      },
-    });
-
-    render(
+    const firstPrep = render(
       <AuthProvider>
         <MemoryRouter initialEntries={['/warehouse?view=mrx-preparation&date=2026-09-21']}>
           <Routes>
@@ -340,8 +273,74 @@ describe('MRX 5-Layer State Machine & Transition Matrix Verification', () => {
         </MemoryRouter>
       </AuthProvider>
     );
+    expect(await screen.findByText('Thịt gà phi lê')).toBeInTheDocument();
+    firstPrep.unmount();
 
+    // Pause network on revisit to prove Render #1 hydrates genuinely from cache written during mount 1.
+    vi.mocked(mrxApi.getPreparation).mockImplementation(() => new Promise(() => {}));
+    const revisitPrep = render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/warehouse?view=mrx-preparation&date=2026-09-21']}>
+          <Routes>
+            <Route path="/warehouse" element={<MrxMultiCustomerPreparationWorkbench serviceDate="2026-09-21" />} />
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>
+    );
     expect(screen.queryByRole('status', { name: 'Đang tải nội dung' })).not.toBeInTheDocument();
     expect(screen.getByText('Thịt gà phi lê')).toBeInTheDocument();
+    revisitPrep.unmount();
+
+    // Verify MrxSourceDeltaWorkbench real mount -> unmount -> revisit 0ms cache hydration:
+    vi.spyOn(mrxApi, 'getSourceHistory').mockResolvedValueOnce({
+      items: [
+        {
+          eventId: 'evt-hist-1',
+          customerCode: 'DAV',
+          customerName: 'Draxlmaier',
+          weekStartDate: '2026-09-21',
+          occurredAt: '2026-09-21T08:00:00Z',
+          actorName: 'Điều phối viên',
+          status: 'APPLIED',
+          approvalStatus: 'APPROVED',
+          changeRoute: 'DIRECT',
+          reason: 'Cập nhật suất ca sáng',
+          affectedLineCount: 2,
+        },
+      ],
+      totalCount: 1,
+      pageNumber: 1,
+      pageSize: 25,
+      totalPages: 1,
+      hasPrev: false,
+      hasNext: false,
+    });
+    const firstDelta = render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/warehouse?view=mrx-source-history&historyScope=all']}>
+          <Routes>
+            <Route path="/warehouse" element={<MrxSourceDeltaWorkbench />} />
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>
+    );
+    expect(await screen.findByText('Điều phối viên')).toBeInTheDocument();
+    expect(screen.getByText('2 dòng')).toBeInTheDocument();
+    firstDelta.unmount();
+
+    vi.mocked(mrxApi.getSourceHistory).mockImplementation(() => new Promise(() => {}));
+    const revisitDelta = render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/warehouse?view=mrx-source-history&historyScope=all']}>
+          <Routes>
+            <Route path="/warehouse" element={<MrxSourceDeltaWorkbench />} />
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>
+    );
+    expect(screen.queryByRole('status', { name: 'Đang tải nội dung' })).not.toBeInTheDocument();
+    expect(screen.getByText('Điều phối viên')).toBeInTheDocument();
+    expect(screen.getByText('2 dòng')).toBeInTheDocument();
+    revisitDelta.unmount();
   });
 });

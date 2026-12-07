@@ -27,12 +27,7 @@ namespace IPCManagement.Api.Tests;
 public partial class SupplierDecisionWorkflowTests
 {
     private static IpcManagementContext CreateContext()
-    {
-        var options = new DbContextOptionsBuilder<IpcManagementContext>()
-            .UseInMemoryDatabase($"supplier-decision-{Guid.NewGuid():N}")
-            .Options;
-        return new IpcManagementContext(options);
-    }
+        => Infrastructure.SqliteRelationalTestDatabase.CreateSingleContext();
 
     private static PurchaseOrderService CreatePurchaseOrderService(IpcManagementContext context)
         => new(
@@ -49,10 +44,12 @@ public partial class SupplierDecisionWorkflowTests
         IReadOnlyList<PurchaseLineSupplierDecision> Decisions)
         SeedApprovedPurchaseRequestForOrders(IpcManagementContext context)
     {
+        Infrastructure.RelationalTestSeedExtensions.EnsureUser(context, UserIdBytes);
+        var warehouse = Infrastructure.RelationalTestSeedExtensions.EnsureWarehouse(context);
         var unit = SeedUnit(context, $"KG-{Guid.NewGuid():N}", "kg", "KG", 1m);
         var supplierA = SeedSupplier(context, $"SUP-PO-A-{Guid.NewGuid():N}", "Supplier PO A");
         var supplierB = SeedSupplier(context, $"SUP-PO-B-{Guid.NewGuid():N}", "Supplier PO B");
-        var receivingWarehouseId = GuidHelper.NewId();
+        var receivingWarehouseId = warehouse.WarehouseId;
         var request = new PurchaseRequest
         {
             PurchaseRequestId = GuidHelper.NewId(),
@@ -75,16 +72,19 @@ public partial class SupplierDecisionWorkflowTests
                 IngredientCode = $"ING-PO-{Guid.NewGuid():N}",
                 IngredientName = $"Ingredient {fingerprintSeed}",
                 UnitId = unit.UnitId,
-                WarehouseId = GuidHelper.NewId(),
+                WarehouseId = warehouse.WarehouseId,
                 ReferencePrice = 100m,
                 IsActive = true,
                 Unit = unit
             };
+            context.Ingredients.Add(ingredient);
+            var mrLine = Infrastructure.RelationalTestSeedExtensions.EnsureMaterialRequestLine(
+                context, ingredientId: ingredient.IngredientId, unitId: unit.UnitId);
             var line = new PurchaseRequestLine
             {
                 PurchaseRequestLineId = GuidHelper.NewId(),
                 PurchaseRequestId = request.PurchaseRequestId,
-                MaterialRequestLineId = GuidHelper.NewId(),
+                MaterialRequestLineId = mrLine.RequestLineId,
                 IngredientId = ingredient.IngredientId,
                 SupplierId = supplier.SupplierId,
                 UnitId = unit.UnitId,
@@ -412,12 +412,14 @@ public partial class SupplierDecisionWorkflowTests
         DateOnly receiptDate,
         decimal unitPrice)
     {
+        Infrastructure.RelationalTestSeedExtensions.EnsureUser(context, UserIdBytes);
+        var warehouse = Infrastructure.RelationalTestSeedExtensions.EnsureWarehouse(context);
         var receipt = new InventoryReceipt
         {
             ReceiptId = GuidHelper.NewId(),
             ReceiptCode = $"REC-{Guid.NewGuid():N}",
             ReceiptDate = receiptDate,
-            WarehouseId = GuidHelper.NewId(),
+            WarehouseId = warehouse.WarehouseId,
             SupplierId = supplier.SupplierId,
             CreatedBy = UserIdBytes,
             CreatedAt = DateTime.UtcNow,
@@ -570,6 +572,8 @@ public partial class SupplierDecisionWorkflowTests
         string scope,
         string? requestCode = null)
     {
+        Infrastructure.RelationalTestSeedExtensions.EnsureUser(context, UserIdBytes);
+        var warehouse = Infrastructure.RelationalTestSeedExtensions.EnsureWarehouse(context);
         var unit = new Unit
         {
             UnitId = GuidHelper.NewId(),
@@ -583,7 +587,7 @@ public partial class SupplierDecisionWorkflowTests
             IngredientCode = $"ING-{Guid.NewGuid():N}",
             IngredientName = requestCode ?? "Ingredient",
             UnitId = unit.UnitId,
-            WarehouseId = GuidHelper.NewId(),
+            WarehouseId = warehouse.WarehouseId,
             ReferencePrice = 100,
             IsActive = true,
             Unit = unit
@@ -599,6 +603,8 @@ public partial class SupplierDecisionWorkflowTests
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow
         };
+        context.Productionplans.Add(plan);
+        var planLine = Infrastructure.RelationalTestSeedExtensions.EnsureProductionPlanLine(context, planId: plan.PlanId);
         var demand = new MaterialRequest
         {
             RequestId = GuidHelper.NewId(),
@@ -614,7 +620,7 @@ public partial class SupplierDecisionWorkflowTests
         {
             RequestLineId = GuidHelper.NewId(),
             RequestId = demand.RequestId,
-            PlanLineId = GuidHelper.NewId(),
+            PlanLineId = planLine.PlanLineId,
             IngredientId = ingredient.IngredientId,
             UnitId = unit.UnitId,
             TotalRequiredQty = 10,

@@ -4,6 +4,7 @@ import { IdentifierText } from '../../components/ui/identifier-text';
 import { Num } from '../../components/ui/num';
 import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
+import { ActionGuard } from '../../components/ui/action-guard';
 import { formatMaterialName, formatUnitName } from '../../utils/formatters';
 import type { ReconciliationLineItem } from '../../api/reconciliationApi';
 
@@ -20,59 +21,55 @@ export function useReconciliationColumns({
 }): ColumnDef<ReconciliationLineItem>[] {
   return useMemo<ColumnDef<ReconciliationLineItem>[]>(() => [
     {
-      id: 'code',
-      header: 'Mã nguyên liệu',
-      width: '13%',
-      minWidth: '125px',
-      cell: (row) => <IdentifierText value={row.materialCode} />,
-    },
-    {
-      id: 'name',
-      header: 'Tên nguyên liệu thực phẩm',
-      width: '21%',
-      minWidth: '150px',
+      id: 'ingredient',
+      header: 'Nguyên liệu thực phẩm',
+      width: '26%',
+      minWidth: '185px',
       cell: (row) => (
-        <button
-          type="button"
-          onClick={() => onSelectDetailLine?.(row)}
-          className="font-semibold text-slate-900 text-sm truncate hover:text-blue-600 hover:underline cursor-pointer text-left block w-full"
-          title="Bấm để xem chi tiết đối soát của nguyên liệu này"
-        >
-          {formatMaterialName(row.materialName)}
-        </button>
+        <div className="flex min-w-0 flex-col items-start">
+          <button
+            type="button"
+            onClick={() => onSelectDetailLine?.(row)}
+            className="font-semibold text-slate-900 text-sm truncate hover:text-blue-600 hover:underline cursor-pointer text-left block w-full"
+            title="Bấm để xem chi tiết đối soát của nguyên liệu này"
+          >
+            {formatMaterialName(row.materialName)}
+          </button>
+          {row.materialCode && <IdentifierText value={row.materialCode} className="py-0 leading-4" />}
+        </div>
       ),
     },
     {
       id: 'unit',
       header: 'ĐVT',
-      width: '6%',
-      minWidth: '55px',
+      width: '7%',
+      minWidth: '60px',
       align: 'center',
       cell: (row) => <span className="font-mono text-xs text-slate-600">{formatUnitName(row.unit)}</span>,
     },
     {
       id: 'required',
       header: 'Nhu cầu đã khóa',
-      width: '14%',
-      minWidth: '135px',
+      width: '12%',
+      minWidth: '115px',
       align: 'right',
       cell: (row) => <Num value={row.requiredQuantity} format="plain" decimals={6} />,
     },
     {
       id: 'issued',
       header: 'Đã xuất theo sổ',
-      width: '14%',
-      minWidth: '135px',
+      width: '12%',
+      minWidth: '115px',
       align: 'right',
-      cell: (row) => row.issuedQuantity == null ? <span className="text-slate-400 font-mono text-xs">Chưa xuất</span> : <Num value={row.issuedQuantity} format="plain" decimals={6} />,
+      cell: (row) => row.issuedQuantity == null ? <span className="text-slate-500 font-mono text-xs">Chưa xuất</span> : <Num value={row.issuedQuantity} format="plain" decimals={6} />,
     },
     {
       id: 'difference',
       header: 'Chênh lệch xuất',
-      width: '14%',
-      minWidth: '145px',
+      width: '12%',
+      minWidth: '115px',
       align: 'right',
-      cell: (row) => row.issuedRequiredDifference == null ? <span className="text-slate-400 font-mono text-xs">—</span> : (
+      cell: (row) => row.issuedRequiredDifference == null ? <span className="text-slate-500 font-mono text-xs">—</span> : (
         <Num
           value={row.issuedRequiredDifference}
           format="plain"
@@ -85,8 +82,8 @@ export function useReconciliationColumns({
     {
       id: 'status',
       header: 'Trạng thái dòng',
-      width: '14%',
-      minWidth: '145px',
+      width: '16%',
+      minWidth: '140px',
       align: 'center',
       cell: (row) => {
         const isShortage = row.issuedQuantity != null && ((row.issuedRequiredDifference ?? 0) < 0 || row.status === 'INCOMPLETE' || row.status === 'UNDER_ISSUED');
@@ -100,8 +97,8 @@ export function useReconciliationColumns({
     {
       id: 'action',
       header: 'Thao tác',
-      width: '12%',
-      minWidth: '110px',
+      width: '15%',
+      minWidth: '145px',
       align: 'right',
       cell: (row) => {
         if (row.disposition) {
@@ -116,20 +113,29 @@ export function useReconciliationColumns({
             </Button>
           );
         }
-        if (row.issuedRequiredDifference != null && row.issuedRequiredDifference < 0) {
+        if (row.dailyLineId && row.issuedRequiredDifference != null && row.issuedRequiredDifference < 0) {
           return <span>Chờ Kho xuất bổ sung</span>;
         }
-        if (row.issuedRequiredDifference != null && row.issuedRequiredDifference > 0) {
+        if (row.issuedRequiredDifference != null && (row.dailyLineId ? row.issuedRequiredDifference > 0 : row.issuedRequiredDifference !== 0)) {
           return (
-            <Button
-              variant="default"
-              size="xs"
-              onClick={() => onSelectDispositionLine(row)}
-              aria-label={`Xử lý chênh lệch ${row.materialName}`}
-              disabled={isCompleted}
+            <ActionGuard
+              capabilityId="RECON.DAILY_LINES.DISPOSITION"
+              roles={['Admin', 'Manager', 'Quản lý']}
+              permissions="reconciliation.disposition"
+              allowedModes={['MATERIAL_RECONCILIATION']}
+              mode="hide"
             >
-              Xử lý chênh lệch
-            </Button>
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() => onSelectDispositionLine(row)}
+                aria-label={`Xử lý chênh lệch ${row.materialName}`}
+                disabled={isCompleted}
+                className="border-amber-300 text-amber-800 hover:bg-amber-50 font-semibold"
+              >
+                Xử lý chênh lệch
+              </Button>
+            </ActionGuard>
           );
         }
         return (

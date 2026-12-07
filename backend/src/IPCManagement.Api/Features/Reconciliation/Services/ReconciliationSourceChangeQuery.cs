@@ -8,13 +8,12 @@ namespace IPCManagement.Api.Features.Reconciliation.Services;
 
 internal static partial class ReconciliationSourceChangeQuery
 {
-    private sealed record Sources(IQueryable<AuditLog> Audits, IQueryable<BomAdjustment> Adjustments, Func<AuditLog, bool>? InMemoryPredicate);
+    private sealed record Sources(IQueryable<AuditLog> Audits, IQueryable<BomAdjustment> Adjustments);
 
     internal static async Task<IReadOnlyList<ReconciliationSourceChangeDto>> ListAsync(IpcManagementContext context, string id, CancellationToken token = default)
     {
         var sources = await BuildSourcesAsync(context, id, token);
         var audits = await sources.Audits.ToListAsync(token);
-        if (sources.InMemoryPredicate is not null) audits = audits.Where(sources.InMemoryPredicate).ToList();
         var adjustments = await sources.Adjustments.ToListAsync(token);
         return await MapAsync(context, audits, adjustments, token);
     }
@@ -40,16 +39,10 @@ internal static partial class ReconciliationSourceChangeQuery
             .DistinctBy(Convert.ToHexString)
             .ToList();
         var revisionIds = revisions.Select(revision => revision.SourceRevisionId).ToList();
-        var isInMemory = string.Equals(context.Database.ProviderName, "Microsoft.EntityFrameworkCore.InMemory", StringComparison.Ordinal);
-        var versionScheduleIds = isInMemory
-            ? (await context.Menuschedules.AsNoTracking().ToListAsync(token))
-                .Where(schedule => schedule.MenuVersionId != null && versionIds.Any(id => id.AsSpan().SequenceEqual(schedule.MenuVersionId)))
-                .Select(schedule => schedule.MenuScheduleId)
-                .ToList()
-            : await context.Menuschedules.AsNoTracking()
-                .Where(schedule => schedule.MenuVersionId != null && versionIds.Contains(schedule.MenuVersionId))
-                .Select(schedule => schedule.MenuScheduleId)
-                .ToListAsync(token);
+        var versionScheduleIds = await context.Menuschedules.AsNoTracking()
+            .Where(schedule => schedule.MenuVersionId != null && versionIds.Contains(schedule.MenuVersionId))
+            .Select(schedule => schedule.MenuScheduleId)
+            .ToListAsync(token);
         var menuScheduleIds = contributors.Select(contributor => contributor.MenuScheduleId)
             .Concat(versionScheduleIds)
             .DistinctBy(Convert.ToHexString)
@@ -62,29 +55,19 @@ internal static partial class ReconciliationSourceChangeQuery
         var quantityPlanIds = quantitySources.Select(source => source.QuantityPlanId).ToList();
         var menuIds = quantitySources.Select(source => source.MenuId).ToList();
 
-        Func<AuditLog, bool> inMemoryPredicate = audit =>
-                    (audit.EntityName == nameof(MenuVersion) && versionIds.Any(id => id.AsSpan().SequenceEqual(audit.EntityId!)))
-                    || (audit.EntityName == nameof(MenuAmendment) && amendmentIds.Any(id => id.AsSpan().SequenceEqual(audit.EntityId!)))
-                    || (audit.EntityName == nameof(ReconciliationSourceRevision) && revisionIds.Any(id => id.AsSpan().SequenceEqual(audit.EntityId!)))
-                    || (audit.EntityName == nameof(QuantityImportBatch) && batch.QuantityImportBatchId.AsSpan().SequenceEqual(audit.EntityId!))
-                    || ((audit.EntityName == nameof(MenuItem) || audit.EntityName == nameof(MenuSchedule)) && menuScheduleIds.Any(id => id.AsSpan().SequenceEqual(audit.EntityId!)))
-                    || (audit.EntityName == nameof(MealQuantityPlanLine) && quantityPlanLineIds.Any(id => id.AsSpan().SequenceEqual(audit.EntityId!)))
-                    || (audit.EntityName == nameof(MealQuantityPlan) && quantityPlanIds.Any(id => id.AsSpan().SequenceEqual(audit.EntityId!)))
-                    || (audit.EntityName == nameof(Menu) && menuIds.Any(id => id.AsSpan().SequenceEqual(audit.EntityId!)))
-                    || (audit.EntityName == nameof(DishBom) && dishBomIds.Any(id => id.AsSpan().SequenceEqual(audit.EntityId!)));
-        var auditQuery = isInMemory ? context.Auditlogs.AsNoTracking().Where(audit => audit.EntityId != null) : context.Auditlogs.AsNoTracking()
-                .Where(audit => audit.EntityId != null && (
-                    (audit.EntityName == nameof(MenuVersion) && versionIds.Contains(audit.EntityId))
-                    || (audit.EntityName == nameof(MenuAmendment) && amendmentIds.Contains(audit.EntityId))
-                    || (audit.EntityName == nameof(ReconciliationSourceRevision) && revisionIds.Contains(audit.EntityId))
-                    || (audit.EntityName == nameof(QuantityImportBatch) && audit.EntityId == batch.QuantityImportBatchId)
-                    || ((audit.EntityName == nameof(MenuItem) || audit.EntityName == nameof(MenuSchedule)) && menuScheduleIds.Contains(audit.EntityId))
-                    || (audit.EntityName == nameof(MealQuantityPlanLine) && quantityPlanLineIds.Contains(audit.EntityId))
-                    || (audit.EntityName == nameof(MealQuantityPlan) && quantityPlanIds.Contains(audit.EntityId))
-                    || (audit.EntityName == nameof(Menu) && menuIds.Contains(audit.EntityId))
-                    || (audit.EntityName == nameof(DishBom) && dishBomIds.Contains(audit.EntityId))));
+        var auditQuery = context.Auditlogs.AsNoTracking()
+            .Where(audit => audit.EntityId != null && (
+                (audit.EntityName == nameof(MenuVersion) && versionIds.Contains(audit.EntityId))
+                || (audit.EntityName == nameof(MenuAmendment) && amendmentIds.Contains(audit.EntityId))
+                || (audit.EntityName == nameof(ReconciliationSourceRevision) && revisionIds.Contains(audit.EntityId))
+                || (audit.EntityName == nameof(QuantityImportBatch) && audit.EntityId == batch.QuantityImportBatchId)
+                || ((audit.EntityName == nameof(MenuItem) || audit.EntityName == nameof(MenuSchedule)) && menuScheduleIds.Contains(audit.EntityId))
+                || (audit.EntityName == nameof(MealQuantityPlanLine) && quantityPlanLineIds.Contains(audit.EntityId))
+                || (audit.EntityName == nameof(MealQuantityPlan) && quantityPlanIds.Contains(audit.EntityId))
+                || (audit.EntityName == nameof(Menu) && menuIds.Contains(audit.EntityId))
+                || (audit.EntityName == nameof(DishBom) && dishBomIds.Contains(audit.EntityId))));
         var adjustmentQuery = context.Bomadjustments.AsNoTracking().Where(adjustment => dishBomIds.Contains(adjustment.BomId));
-        return new Sources(auditQuery, adjustmentQuery, isInMemory ? inMemoryPredicate : null);
+        return new Sources(auditQuery, adjustmentQuery);
     }
 
     private static async Task<IReadOnlyList<ReconciliationSourceChangeDto>> MapAsync(IpcManagementContext context,
@@ -157,10 +140,7 @@ internal static partial class ReconciliationSourceChangeQuery
         if (actorIds.Count == 0 || context.Model.FindEntityType(typeof(User)) is null)
             return new Dictionary<string, string>(StringComparer.Ordinal);
         var distinctIds = actorIds.DistinctBy(Convert.ToHexString).ToList();
-        var users = string.Equals(context.Database.ProviderName, "Microsoft.EntityFrameworkCore.InMemory", StringComparison.Ordinal)
-            ? (await context.Users.AsNoTracking().ToListAsync(token))
-                .Where(user => distinctIds.Any(id => id.AsSpan().SequenceEqual(user.UserId))).ToList()
-            : await context.Users.AsNoTracking().Where(user => distinctIds.Contains(user.UserId)).ToListAsync(token);
+        var users = await context.Users.AsNoTracking().Where(user => distinctIds.Contains(user.UserId)).ToListAsync(token);
         return users.ToDictionary(
             user => Convert.ToHexString(user.UserId),
             user => user.FullName ?? user.Username,

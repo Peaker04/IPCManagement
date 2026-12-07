@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { apiClient } from '../api/client';
 import { MrxSupplementalFulfillmentForm } from '../features/warehouse/MrxSupplementalFulfillmentForm';
@@ -76,4 +76,41 @@ it('does not guess remaining shortage when legacy allocations are incomplete', a
   expect(await screen.findByText(/Chưa đủ bằng chứng phân bổ/)).toBeInTheDocument();
   expect(screen.queryByRole('spinbutton', { name: 'Lượng xuất bổ sung Bầu' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Xác nhận xuất bổ sung' })).toBeDisabled();
+});
+
+it('hides exhausted baseline and approved demands and defaults to UNPLANNED_EXTRA when only unplanned remains', async () => {
+  response = {
+    ...balance,
+    lines: [{
+      ...balance.lines[0],
+      baselineRemainingQuantity: 0,
+      extraDemands: [{ demandId, demandMaterialId: 'dm-1', requiredQuantity: 3, issuedQuantity: 3, remainingQuantity: 0 }],
+    }],
+  };
+  open();
+  const select = await screen.findByRole('combobox', { name: 'Mục đích xuất bổ sung' });
+  await waitFor(() => expect(select).toHaveValue('UNPLANNED_EXTRA'));
+  expect(screen.queryByRole('option', { name: 'Bù phần thiếu của định mức gốc' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('option', { name: /Nhu cầu suất phát sinh đã duyệt/ })).not.toBeInTheDocument();
+});
+
+it('keeps approved demand loaded and inputs enabled when a change event fires with the already-selected purpose', async () => {
+  response = {
+    ...balance,
+    lines: [{
+      ...balance.lines[0],
+      baselineRemainingQuantity: 0,
+      extraDemands: [{ demandId, demandMaterialId: 'dm-1', requiredQuantity: 3, issuedQuantity: 1, remainingQuantity: 2 }],
+    }],
+  };
+  open();
+  const select = await screen.findByRole('combobox', { name: 'Mục đích xuất bổ sung' });
+  await waitFor(() => expect(select).toHaveValue(demandId));
+  const quantity = await screen.findByRole('spinbutton', { name: 'Lượng xuất bổ sung Bầu' });
+  await waitFor(() => expect(quantity).toBeEnabled());
+
+  fireEvent.change(select, { target: { value: demandId } });
+
+  expect(quantity).toBeEnabled();
+  expect(screen.queryByText(/Đang kiểm tra nhu cầu đã duyệt/)).not.toBeInTheDocument();
 });

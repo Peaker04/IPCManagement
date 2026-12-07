@@ -26,10 +26,7 @@ public class DishBomImportServiceTests
     [Fact]
     public async Task PreviewAsync_Should_ReturnFriendlyDomainError_WhenWorkbookZipIsUnreadable()
     {
-        var options = new DbContextOptionsBuilder<IpcManagementContext>()
-            .UseInMemoryDatabase($"dish-bom-broken-{Guid.NewGuid():N}")
-            .Options;
-        await using var context = new IpcManagementContext(options);
+        await using var context = Infrastructure.SqliteRelationalTestDatabase.CreateSingleContext();
         using var cache = new MemoryCache(new MemoryCacheOptions());
         var service = new DishBomImportService(context, cache, new EfTransactionRunner(context), CreateOperationalWarehouseResolver(context));
         await using var stream = new MemoryStream("PK-not-a-valid-xlsx"u8.ToArray());
@@ -51,11 +48,7 @@ public class DishBomImportServiceTests
         string? excelQuantity, string? excelWaste, bool excelText, string? invalidField)
     {
         var mrxExcel = excelQuantity is not null;
-        var options = new DbContextOptionsBuilder<IpcManagementContext>()
-            .UseInMemoryDatabase($"dish-bom-import-{Guid.NewGuid():N}")
-            .ConfigureWarnings(warnings => warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning))
-            .Options;
-        await using var context = new IpcManagementContext(options);
+        await using var context = Infrastructure.SqliteRelationalTestDatabase.CreateSingleContext();
         var unitId = GuidHelper.NewId();
         var warehouseId = GuidHelper.NewId();
         var dishId = GuidHelper.NewId();
@@ -71,7 +64,7 @@ public class DishBomImportServiceTests
             WarehouseId = warehouseId,
             WarehouseCode = "WH-IMPORT",
             WarehouseName = "Kho import",
-            WarehouseType = "DRY"
+            WarehouseType = "KHAC"
         });
         context.Dishes.Add(new Dish
         {
@@ -136,7 +129,7 @@ public class DishBomImportServiceTests
         using (var document = SpreadsheetDocument.Open(output, true))
         {
             var sheet = document.WorkbookPart!.WorksheetParts.Single(part => part.Uri.OriginalString == "/xl/worksheets/sheet1.xml");
-            var cells = sheet.Worksheet.Descendants<Cell>().ToDictionary(cell => cell.CellReference!.Value!);
+            var cells = sheet.Worksheet!.Descendants<Cell>().ToDictionary(cell => cell.CellReference!.Value!);
             cells["D5"].CellValue = new CellValue(quantity);
             cells["E5"].CellValue = new CellValue(waste);
             if (asText)
@@ -244,11 +237,7 @@ public class DishBomImportServiceTests
     [Fact]
     public async Task PreviewAsync_Should_AutoFillWasteRateZero_And_ResolveDishCodeByName()
     {
-        var options = new DbContextOptionsBuilder<IpcManagementContext>()
-            .UseInMemoryDatabase($"dish-bom-autofill-{Guid.NewGuid():N}")
-            .ConfigureWarnings(warnings => warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning))
-            .Options;
-        await using var context = new IpcManagementContext(options);
+        await using var context = Infrastructure.SqliteRelationalTestDatabase.CreateSingleContext();
         context.Units.Add(new Unit
         {
             UnitId = GuidHelper.NewId(),
@@ -261,7 +250,7 @@ public class DishBomImportServiceTests
             WarehouseId = GuidHelper.NewId(),
             WarehouseCode = "WH-AF",
             WarehouseName = "Kho AF",
-            WarehouseType = "DRY"
+            WarehouseType = "KHAC"
         });
         context.Dishes.Add(new Dish
         {

@@ -7,7 +7,11 @@ test('preparation summary and exact-batch allocation stay readable across viewpo
     localStorage.setItem('ipc_v3_user', JSON.stringify({ userId: '10000000-0000-0000-0000-000000000001', username: 'admin', fullName: 'Admin User', roleCode: 'ADMIN', roleName: 'Admin', isActive: true, isAdminFullAccess: true, permissions: ['*'] }));
     localStorage.setItem('ipc_v3_mode', 'MATERIAL_RECONCILIATION');
   });
-  const batches = [1, 2, 3].map(n => ({ batchId: `10000000-0000-4000-8000-00000000000${n}`, customerId: n < 3 ? 'customer-a' : 'customer-b', customerCode: n < 3 ? 'ANV' : 'DRX', customerName: n < 3 ? 'AMANN' : 'Draxlmaier', batchStatus: 'TRANSFERRED', batchVersion: 1, isApplicable: true, hasExistingIssue: false, requiredQuantity: 2, issuedQuantity: 0, remainingQuantity: 2 }));
+  const batches = [
+    { batchId: '10000000-0000-4000-8000-000000000001', customerId: 'customer-a', customerCode: 'ANV', customerName: 'AMANN', batchStatus: 'TRANSFERRED', batchVersion: 1, isApplicable: true, hasExistingIssue: false, requiredQuantity: 8, issuedQuantity: 0, remainingQuantity: 8 },
+    { batchId: '10000000-0000-4000-8000-000000000002', customerId: 'customer-a', customerCode: 'ANV', customerName: 'AMANN', batchStatus: 'TRANSFERRED', batchVersion: 1, isApplicable: true, hasExistingIssue: false, requiredQuantity: 6.5, issuedQuantity: 0, remainingQuantity: 6.5 },
+    { batchId: '10000000-0000-4000-8000-000000000003', customerId: 'customer-b', customerCode: 'DRX', customerName: 'Draxlmaier', batchStatus: 'TRANSFERRED', batchVersion: 1, isApplicable: true, hasExistingIssue: false, requiredQuantity: 4, issuedQuantity: 0, remainingQuantity: 4 },
+  ];
   const allocation = (index: number, quantity: number, daily: string) => ({ ...batches[index], batchLineId: `line-${index}`, dailyLineId: daily, requiredQuantity: quantity, issuedQuantity: null, remainingQuantity: quantity, status: 'UNTOUCHED' });
   const preparation = { serviceDate: '2026-11-23', batches, aggregatedLines: [{ ingredientId: 'ingredient-a', ingredientCode: 'ING-AB0C477433', ingredientName: 'Cà rốt', canonicalUnitId: 'unit-kg', canonicalUnitName: 'Kilogram', totalRequiredQuantity: 18.5, totalIssuedQuantity: 0, totalRemainingQuantity: 18.5, allocations: [allocation(0, 3, 'd1'), allocation(0, 5, 'd2'), allocation(1, 6.5, 'd3'), allocation(2, 4, 'd4')] }] };
   await page.route('**/api/**', async route => {

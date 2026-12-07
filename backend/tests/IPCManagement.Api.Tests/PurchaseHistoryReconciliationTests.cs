@@ -32,6 +32,7 @@ using IPCManagement.Api.Features.SampleData.Services;
 
 namespace IPCManagement.Api.Tests;
 
+[Collection("MySqlMigrationLane")]
 public partial class PurchaseHistoryReconciliationTests
 {
     [Fact]
@@ -123,13 +124,10 @@ public partial class PurchaseHistoryReconciliationTests
             "ckPurchaseHistoryReconciliationActionsSourceRow");
     }
 
-    [Fact]
+    [MySqlMigrationFact]
     public async Task Migration_fresh_database_applies_reconciliation_schema()
     {
-        if (!MySqlMigrationTestsEnabled())
-        {
-            return;
-        }
+        MySqlMigrationTestsEnabled().Should().BeTrue();
 
         const string database = "ipc_lane8";
         await RecreateDisposableDatabaseAsync(database);
@@ -186,13 +184,10 @@ public partial class PurchaseHistoryReconciliationTests
             """)).Should().Be(3);
     }
 
-    [Fact]
+    [MySqlMigrationFact]
     public async Task Migration_upgrade_populated_clone_preserves_receipt_history()
     {
-        if (!MySqlMigrationTestsEnabled())
-        {
-            return;
-        }
+        MySqlMigrationTestsEnabled().Should().BeTrue();
 
         const string database = "ipc_lane9";
         await PrepareUpgradeMigrationFixtureAsync(
@@ -246,15 +241,28 @@ public partial class PurchaseHistoryReconciliationTests
     }
 
     [Fact]
-    public void Normalized_date_and_ingredient_key_is_case_insensitive()
+    public void Normalization_policy_collapses_case_and_whitespace_for_vietnamese_ingredients()
     {
-        var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "2026-07-20|Cá nục",
-            "2026-07-20|cá nục"
-        };
+        var policy = new PurchaseHistoryNormalizationPolicy([]);
+        var trace = new PurchaseHistorySourceTrace("Sheet1", 2, new Dictionary<string, string>());
 
-        keys.Should().ContainSingle();
+        var first = policy.NormalizeIngredient("Cá nục", trace);
+        var second = policy.NormalizeIngredient("  cá   nục ", trace);
+
+        first.Blockers.Should().BeEmpty();
+        second.Blockers.Should().BeEmpty();
+        second.Value!.IngredientName.Should().Be(first.Value!.IngredientName);
+    }
+
+    public sealed class MySqlMigrationFactAttribute : FactAttribute
+    {
+        public MySqlMigrationFactAttribute()
+        {
+            if (MySqlMigrationTestsEnabled())
+                return;
+
+            Skip = "Set IPC_RUN_MYSQL_MIGRATION_TESTS=1 with IPC_TEST_CONNECTION_STRING to run MySQL migration replay.";
+        }
     }
 
     [PrivateWorkbookFact]

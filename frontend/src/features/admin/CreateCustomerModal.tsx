@@ -12,11 +12,13 @@ export interface CreateCustomerModalProps {
   onCreated: () => void;
 }
 
+const DEFAULT_SERVICE_SHIFTS = ['MORNING', 'AFTERNOON'];
+
 export function CreateCustomerModal({ isOpen, onClose, onCreated }: CreateCustomerModalProps) {
   const [customerCode, setCustomerCode] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [note, setNote] = useState('');
-  const [serviceShifts, setServiceShifts] = useState<string[]>([]);
+  const [serviceShifts, setServiceShifts] = useState<string[]>(() => [...DEFAULT_SERVICE_SHIFTS]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -24,7 +26,7 @@ export function CreateCustomerModal({ isOpen, onClose, onCreated }: CreateCustom
     setCustomerCode('');
     setCustomerName('');
     setNote('');
-    setServiceShifts([]);
+    setServiceShifts([...DEFAULT_SERVICE_SHIFTS]);
     setError(null);
   };
 
@@ -57,10 +59,13 @@ export function CreateCustomerModal({ isOpen, onClose, onCreated }: CreateCustom
     }
   };
 
+  const shiftsChanged = serviceShifts.length !== DEFAULT_SERVICE_SHIFTS.length
+    || !DEFAULT_SERVICE_SHIFTS.every(shift => serviceShifts.includes(shift));
+
   return (
     <Modal
       isOpen={isOpen}
-      isDirty={Boolean(customerCode || customerName || note || serviceShifts.length)}
+      isDirty={Boolean(customerCode || customerName || note || shiftsChanged)}
       closeDisabled={isSubmitting}
       onClose={() => { reset(); onClose(); }}
       title="Thêm khách hàng mới"

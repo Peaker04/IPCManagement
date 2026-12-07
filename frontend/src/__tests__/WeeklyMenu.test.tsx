@@ -653,6 +653,7 @@ describe('Weekly Menu Feature (FR-MENU — 4 Views Zero AI-Slop Workbench)', () 
 
   it('opens the real import modal and exposes template download failures without an unauthenticated fallback', async () => {
     vi.spyOn(weeklyMenuApi, 'getWeeklyMenuData').mockResolvedValue(MOCK_WEEKLY_MENU_DATA);
+    vi.mocked(bomApi.getSupportedPriceTiers).mockResolvedValue([25000, 30000, 34000]);
     const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
     const download = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('', { status: 500 }));
 
@@ -670,10 +671,12 @@ describe('Weekly Menu Feature (FR-MENU — 4 Views Zero AI-Slop Workbench)', () 
     await userEvent.type(date, '14/09/2026');
     await userEvent.tab();
     const templateBtn = screen.getByRole('button', { name: 'Tải file mẫu Excel' });
+    expect(templateBtn).toBeDisabled();
+    await userEvent.click(await screen.findByRole('radio', { name: /25\.000/i }));
     expect(templateBtn).toBeEnabled();
     await userEvent.click(templateBtn);
     expect(await screen.findByText(/Không thể tải tệp \(HTTP 500\)/)).toBeInTheDocument();
-    expect(download).toHaveBeenCalledWith(expect.stringContaining('/api/coordination/weekly-menu/template'), expect.anything());
+    expect(download).toHaveBeenCalledWith(expect.stringContaining('/api/coordination/weekly-menu/template?customerId=customer-1&weekStartDate=2026-09-14&priceTierAmount=25000'), expect.anything());
     expect(openSpy).not.toHaveBeenCalled();
   });
 

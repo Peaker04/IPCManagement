@@ -113,20 +113,36 @@ export function ReconciliationPage() {
     ? !error && !catalogError && (catalogLoading || (Boolean(batchId) && !reports.auditBatchConfirmed))
     : !error && Boolean((data ? data.batchId !== batchId : isLoading) || (!batchId && catalogLoading));
   const currentData = data?.batchId === batchId ? data : null;
+  const displayData = currentData ?? (isScopePending ? data : null);
   const canUseBatchActions = Boolean(batchId && !isScopePending && currentData);
   const isDayPending = isPreviousData || isLoading;
   const effectiveBatchStatus = isScopePending ? undefined : currentData?.status ?? batches.find(b => b.batchId === batchId)?.status;
+  const displayWeek = !isScopePending ? selectedWeek : (data?.weekStartDate || '');
   const dayNavigation = (batchId || data) && <div role="group" aria-label="Ngày đối soát" className="flex shrink-0 gap-1 overflow-x-auto no-scrollbar px-3 py-1">
     {Array.from({ length: 6 }, (_, index) => {
-      const day = new Date(`${selectedWeek}T00:00:00Z`);
-      day.setUTCDate(day.getUTCDate() + index);
-      const date = day.toISOString().slice(0, 10);
-      return <Button key={date} variant="outline" size="sm" className="reconciliation-day-filter shrink-0"
+      const date = (() => {
+        if (!displayWeek) return '';
+        const day = new Date(`${displayWeek}T00:00:00Z`);
+        day.setUTCDate(day.getUTCDate() + index);
+        return day.toISOString().slice(0, 10);
+      })();
+      return <Button key={date || `day-${index}`} variant="outline" size="sm" className="reconciliation-day-filter shrink-0"
         aria-label={isScopePending ? `T${index + 2} · Đang xác minh tuần` : `T${index + 2} · ${toVietnameseDate(date)}`} aria-pressed={!isScopePending && date === serviceDate}
-        disabled={isScopePending || catalogLoading || Boolean(catalogError)} onClick={() => handleSelectDate(date)}>
-        T{index + 2} · {isScopePending ? '—/—' : toVietnameseDate(date).slice(0, 5)}
+        disabled={isScopePending || catalogLoading || Boolean(catalogError)} onClick={() => date && handleSelectDate(date)}>
+        T{index + 2} · {displayWeek ? toVietnameseDate(date).slice(0, 5) : '—/—'}
       </Button>;
     })}
+    {!isScopePending && (currentData?.historicalDates ?? []).filter((date) => {
+      const sun = new Date(`${selectedWeek}T00:00:00Z`);
+      sun.setUTCDate(sun.getUTCDate() + 6);
+      return date === sun.toISOString().slice(0, 10);
+    }).map((date) => (
+      <Button key={date} variant="outline" size="sm" className="reconciliation-day-filter shrink-0"
+        aria-label={`CN · ${toVietnameseDate(date)} (Lịch sử)`} aria-pressed={date === serviceDate}
+        disabled={catalogLoading || Boolean(catalogError)} onClick={() => handleSelectDate(date)}>
+        CN · {toVietnameseDate(date).slice(0, 5)}
+      </Button>
+    ))}
   </div>;
   const bodyState: Omit<StateBoundaryProps, 'children'> = {
     isLoading: activeReportTab === 'lines' && !hasHydratedData && (isBootstrapping || catalogLoading || (Boolean(batchId) && isLoading)),
@@ -138,11 +154,11 @@ export function ReconciliationPage() {
     modeConflictMessage: isAdmin ? 'Cần bật chế độ MRX tại Thiết lập nâng cao.' : 'Cần chế độ MRX. Liên hệ Quản trị viên để bật.',
     onSwitchMode: isAdmin ? () => navigate('/settings/advanced?view=mode') : undefined,
     conflictDetails: (error ?? catalogError)?.message,
-    onResolveConflict: () => catalogError ? retryCatalog() : loadData(),
-    onRetry: () => catalogError ? retryCatalog() : loadData(),
+    onResolveConflict: () => catalogError ? retryCatalog() : loadData(batchId, serviceDate, true),
+    onRetry: () => catalogError ? retryCatalog() : loadData(batchId, serviceDate, true),
     isPartial: false,
     partialMessage: 'Chưa có số liệu rà soát cho ngày đã chọn.',
-    isEmpty: activeReportTab === 'lines' && ((!hasHydratedData && !isBootstrapping && !isLoading && !isFetching && hasBatchesLoaded && !batchId && !catalogLoading)
+    isEmpty: activeReportTab === 'lines' && !isScopePending && !isPreviousData && ((!hasHydratedData && !isBootstrapping && !isLoading && !isFetching && hasBatchesLoaded && !batchId && !catalogLoading)
       || (hasHydratedData && !isBootstrapping && !isLoading && !isFetching && (!data || data.lines.length === 0))),
     emptyScenario: data?.status === 'COMPLETED' ? 'true-empty' : 'prerequisite-blocked',
     emptyTitle: !batchId ? `Chưa có lô đối soát cho tháng ${selectedMonth.slice(5)}/${selectedMonth.slice(0, 4)}` : 'Chưa có dữ liệu rà soát dòng ngày',
@@ -166,7 +182,7 @@ export function ReconciliationPage() {
         </>}
         isPending={isScopePending}
         activeReportTab={activeReportTab}
-        catalogLoading={catalogLoading || Boolean(catalogError)}
+        catalogLoading={catalogLoading || Boolean(catalogError) || (!hasBatchesLoaded && !batchId)}
         customerCode={customerCode}
         customers={customers}
         onSelectCustomer={handleSelectCustomer}
@@ -213,7 +229,7 @@ export function ReconciliationPage() {
       ) : (
       <TelemetrySubbar
         responsive
-        className="mrx-tools-subbar"
+        className={activeReportTab === 'lines' ? 'mrx-tools-subbar' : undefined}
         leftControls={
           activeReportTab === 'lines' ? (
             effectiveBatchStatus !== 'COMPLETED' && <ReconciliationLifecycleStrip status={effectiveBatchStatus} isPending={isScopePending} />
@@ -230,11 +246,11 @@ export function ReconciliationPage() {
         telemetryPills={
           activeReportTab === 'lines' ? (
             <div className="mrx-metadata-slot flex items-center gap-2">
-              <span className="inline-flex items-center gap-1"><span className="text-slate-500">Phiên bản lô:</span><strong className="inline-block min-w-[3ch] text-right text-slate-900 font-mono tabular-nums">{currentData?.version ?? '—'}</strong></span>
+              <span className="inline-flex items-center gap-1"><span className="text-slate-500">Phiên bản lô:</span><strong className="inline-block min-w-[3ch] text-right text-slate-900 font-mono tabular-nums">{displayData?.version ?? '—'}</strong></span>
               <span className="text-slate-300">·</span>
-              <span className="inline-flex items-center gap-1"><span className="text-slate-500">Trạng thái tuần:</span><strong className="inline-block min-w-[13ch] text-slate-900">{STATUS_LABELS[currentData?.weeklyStatus || ''] || currentData?.weeklyStatus || '—'}</strong></span>
+              <span className="inline-flex items-center gap-1"><span className="text-slate-500">Trạng thái tuần:</span><strong className="inline-block min-w-[13ch] text-slate-900">{STATUS_LABELS[displayData?.weeklyStatus || ''] || displayData?.weeklyStatus || '—'}</strong></span>
               <span className="text-slate-300">·</span>
-              <span className="inline-flex items-center gap-1"><span className="text-slate-500">Dòng ngày:</span><strong className="inline-block min-w-[3ch] text-right text-slate-900 font-mono tabular-nums">{!isDayPending ? currentData?.lines.length ?? '—' : '—'}</strong></span>
+              <span className="inline-flex items-center gap-1"><span className="text-slate-500">Dòng ngày:</span><strong className="inline-block min-w-[3ch] text-right text-slate-900 font-mono tabular-nums">{displayData ? displayData.lines.length : '—'}</strong></span>
             </div>
           ) : activeReportTab === 'variances' ? (
             <span className="text-xs text-slate-500 font-mono tabular-nums">
@@ -304,7 +320,7 @@ export function ReconciliationPage() {
           variant={mutationError instanceof ApiError && mutationError.status === 409 ? 'conflict' : 'error'}
           title={mutationError instanceof ApiError && mutationError.status === 409 ? 'Xung đột dữ liệu đồng thời' : mutationError instanceof ApiError && mutationError.status === 403 ? 'Không có quyền thực hiện thao tác' : 'Lỗi xử lý'}
           actionLabel={mutationError instanceof ApiError && mutationError.status === 409 ? 'Tải lại dữ liệu mới nhất' : undefined}
-          onAction={mutationError instanceof ApiError && mutationError.status === 409 ? () => { setMutationError(null); void loadData(); } : undefined}
+          onAction={mutationError instanceof ApiError && mutationError.status === 409 ? () => { setMutationError(null); void loadData(batchId, serviceDate, true); } : undefined}
           onClose={() => setMutationError(null)}
           className="shrink-0 rounded-none border-x-0"
         >
@@ -326,12 +342,13 @@ export function ReconciliationPage() {
         />}
         {activeReportTab === 'lines' ? <ReconciliationLinesBranch
           resolvedBatchId={!isScopePending ? data?.batchId ?? '' : undefined}
+          serviceDate={serviceDate}
           bodyState={bodyState}
           dayNavigation={dayNavigation}
           lines={data?.lines ?? []}
           statusLabels={STATUS_LABELS}
           isCompleted={data?.status === 'COMPLETED'}
-          onReloadData={loadData}
+          onReloadData={() => loadData(batchId, serviceDate, true)}
           statusFilter={lineStatusFilter}
           onStatusFilterChange={setLineStatusFilter}
           hasBatch={Boolean(batchId || data)}
@@ -385,6 +402,7 @@ export function ReconciliationPage() {
         statusLabels={STATUS_LABELS}
         error={mutationError}
         needsReviewCount={needsReviewCount}
+        onReload={async () => { setMutationError(null); await loadData(batchId, serviceDate, true); }}
         onViewNeedsReview={() => {
           setIsCompleteOpen(false);
           setLineStatusFilter('NEEDS_REVIEW');

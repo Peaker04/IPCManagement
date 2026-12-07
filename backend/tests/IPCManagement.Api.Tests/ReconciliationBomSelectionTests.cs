@@ -37,16 +37,8 @@ public sealed class ReconciliationBomSelectionTests
     }
 
     [Fact]
-    public void Duplicate_menu_dishes_can_be_distinct_and_contributor_totals_use_exact_conversion()
+    public void Contributor_totals_use_exact_conversion_across_canonical_units()
     {
-        var dishId = Guid.NewGuid().ToByteArray();
-        var duplicateItems = new[]
-        {
-            new MenuItem { DishId = dishId, DisplayOrder = 1 },
-            new MenuItem { DishId = dishId, DisplayOrder = 2 }
-        };
-        Assert.Single(duplicateItems.OrderBy(x => x.DisplayOrder).DistinctBy(x => Convert.ToBase64String(x.DishId)));
-
         var grams = new Unit { UnitId = Guid.NewGuid().ToByteArray(), BaseUnitCode = "KG", ConvertRateToBase = 0.001m };
         var kilograms = new Unit { UnitId = Guid.NewGuid().ToByteArray(), BaseUnitCode = "KG", ConvertRateToBase = 1m };
         var contributorA = ReconciliationBatchService.ConvertToCanonical(1250m * 2m, grams, kilograms);

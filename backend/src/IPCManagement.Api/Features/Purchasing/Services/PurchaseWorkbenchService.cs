@@ -59,63 +59,38 @@ public sealed class PurchaseWorkbenchService : IPurchaseWorkbenchService
             .OrderBy(request => request.PurchaseForDate)
             .ThenBy(request => request.PurchaseRequestCode)
             .ToListAsync(cancellationToken);
-        var isInMemoryProvider = string.Equals(
-            _context.Database.ProviderName,
-            "Microsoft.EntityFrameworkCore.InMemory",
-            StringComparison.Ordinal);
-
-        var purchaseLineQuery = _context.Purchaserequestlines
-            .AsNoTracking()
-            .Include(line => line.Ingredient)
-            .Include(line => line.PurchaseRequest)
-            .Include(line => line.Supplier)
-            .Include(line => line.Unit)
-            .Include(line => line.SupplierDecisions)
-            .AsQueryable();
-        if (!isInMemoryProvider)
-        {
-            purchaseLineQuery = purchaseLineQuery.Where(line =>
-                line.PurchaseRequest.PurchaseForDate >= weekStart &&
-                line.PurchaseRequest.PurchaseForDate <= weekEnd &&
-                line.PurchaseRequest.ShiftName == null);
-        }
-
         var purchaseRequestKeys = purchaseRequests
             .Select(request => PurchaseWorkbenchPolicy.BuildKey(request.PurchaseRequestId))
             .ToHashSet();
         var queriedPurchaseLines = purchaseRequestKeys.Count == 0
             ? []
-            : await purchaseLineQuery.ToListAsync(cancellationToken);
-        var purchaseLines = (isInMemoryProvider
-                ? _context.ChangeTracker.Entries<PurchaseRequestLine>()
-                    .Select(entry => entry.Entity)
-                    .Concat(queriedPurchaseLines)
-                    .DistinctBy(line => PurchaseWorkbenchPolicy.BuildKey(line.PurchaseRequestLineId))
-                : queriedPurchaseLines)
+            : await _context.Purchaserequestlines
+                .AsNoTracking()
+                .Include(line => line.Ingredient)
+                .Include(line => line.PurchaseRequest)
+                .Include(line => line.Supplier)
+                .Include(line => line.Unit)
+                .Include(line => line.SupplierDecisions)
+                .Where(line =>
+                    line.PurchaseRequest.PurchaseForDate >= weekStart &&
+                    line.PurchaseRequest.PurchaseForDate <= weekEnd &&
+                    line.PurchaseRequest.ShiftName == null)
+                .ToListAsync(cancellationToken);
+        var purchaseLines = queriedPurchaseLines
             .Where(line => purchaseRequestKeys.Contains(PurchaseWorkbenchPolicy.BuildKey(line.PurchaseRequestId)))
             .ToList();
 
-        var purchaseOrderQuery = _context.Purchaseorders
+        var queriedPurchaseOrders = await _context.Purchaseorders
             .AsNoTracking()
             .AsSplitQuery()
             .Include(order => order.PurchaseRequest)
             .Include(order => order.Purchaseorderlines)
-            .AsQueryable();
-        if (!isInMemoryProvider)
-        {
-            purchaseOrderQuery = purchaseOrderQuery.Where(order =>
+            .Where(order =>
                 order.PurchaseRequest.PurchaseForDate >= weekStart &&
                 order.PurchaseRequest.PurchaseForDate <= weekEnd &&
-                order.PurchaseRequest.ShiftName == null);
-        }
-
-        var queriedPurchaseOrders = await purchaseOrderQuery.ToListAsync(cancellationToken);
-        var purchaseOrders = (isInMemoryProvider
-                ? _context.ChangeTracker.Entries<PurchaseOrder>()
-                    .Select(entry => entry.Entity)
-                    .Concat(queriedPurchaseOrders)
-                    .DistinctBy(order => PurchaseWorkbenchPolicy.BuildKey(order.PurchaseOrderId))
-                : queriedPurchaseOrders)
+                order.PurchaseRequest.ShiftName == null)
+            .ToListAsync(cancellationToken);
+        var purchaseOrders = queriedPurchaseOrders
             .Where(order => purchaseRequestKeys.Contains(PurchaseWorkbenchPolicy.BuildKey(order.PurchaseRequestId)))
             .ToList();
 

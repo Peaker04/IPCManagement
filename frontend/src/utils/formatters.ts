@@ -132,7 +132,12 @@ export function formatAuditEntity(entity?: string | null): string {
     case 'ReconciliationSourceDelta': return 'Chênh lệch nguồn';
     case 'ReconciliationDisposition':
     case 'ReconciliationDailyDisposition': return 'Xử lý chênh lệch';
+    case 'ReconciliationSupplementalDemand': return 'Nhu cầu bổ sung đối soát';
+    case 'ReconciliationSupplementalDemandLine': return 'Dòng nhu cầu bổ sung đối soát';
     case 'ReconciliationSourceRevision': return 'Phiên bản nguồn đối soát';
+    case 'Ingredient': return 'Danh mục nguyên liệu';
+    case 'Dish': return 'Danh mục món ăn';
+    case 'Customer': return 'Khách hàng';
     case 'InventoryIssueLine': return 'Dòng xuất kho';
     case 'InventoryReturn': return 'Phiếu hoàn trả kho';
     case 'InventoryReturnLine': return 'Dòng hoàn trả kho';
@@ -193,8 +198,18 @@ const AUDIT_EVENT_LABELS: Readonly<Record<string, string>> = {
   APPROVED_FOR_EXECUTION: 'Đã duyệt, chờ thực hiện',
   EXECUTED: 'Đã thực hiện',
   APPLIED: 'Đã áp dụng',
+  PENDING: 'Chờ duyệt',
   PENDING_REVIEW: 'Chờ duyệt',
+  APPROVED: 'Đã duyệt',
+  SUBMITTED: 'Đã gửi duyệt',
   REJECTED: 'Từ chối',
+  CANCELLED: 'Đã hủy',
+  CANCELED: 'Đã hủy',
+  VOIDED: 'Đã hủy',
+  LOCKED: 'Đã khóa',
+  ACTIVE: 'Đang hoạt động',
+  INACTIVE: 'Ngừng hoạt động',
+  SUPERSEDED: 'Đã thay thế',
   PUBLISHED: 'Đã phát hành',
 };
 

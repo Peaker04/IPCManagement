@@ -37,6 +37,7 @@ export function Modal({
   bodyClassName,
 }: ModalProps) {
   const modalRef = useRef<HTMLDivElement>(null);
+  const discardRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
   const [discardTrigger, setDiscardTrigger] = useState<HTMLElement | null>(null);
   const dirtyNavigation = useOptionalDirtyNavigation();
@@ -98,14 +99,14 @@ export function Modal({
 
     const handleKeyDown = (e: KeyboardEvent) => {
       const topDialog = Array.from(document.querySelectorAll<HTMLElement>('[aria-modal="true"]:not([aria-hidden="true"])')).at(-1);
-      if (topDialog && topDialog !== ownDialog && !modalRef.current?.contains(topDialog)) return;
+      if (topDialog && topDialog !== ownDialog && !ownDialog?.contains(topDialog)) return;
       if (e.key === 'Escape') {
         handleEscape();
         return;
       }
 
       if (e.key === 'Tab' && modalRef.current) {
-        const trap = modalRef.current.querySelector<HTMLElement>('[role="alertdialog"]') ?? modalRef.current;
+        const trap = discardRef.current ?? modalRef.current;
         const focusables = Array.from(trap.querySelectorAll<HTMLElement>(
           'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
         ));
@@ -162,7 +163,7 @@ export function Modal({
       aria-labelledby={`${dirtyKey}-title`}
       className="ui-modal-enter fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs"
       onClick={(e) => {
-        if (e.target === e.currentTarget) handleSafeClose();
+        if (e.target === e.currentTarget && !isDiscardConfirmOpen) handleSafeClose();
       }}
     >
       <div
@@ -208,33 +209,37 @@ export function Modal({
             {typeof footer === 'function' ? footer(handleSafeClose) : footer}
           </div>
         )}
-        {isDiscardConfirmOpen && (
-          <div
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby={`${dirtyKey}-discard-title`}
-            aria-describedby={`${dirtyKey}-discard-description`}
-            className="absolute inset-0 z-10 flex items-center justify-center bg-slate-900/40 p-4"
-          >
-            <div className="w-full max-w-sm rounded-lg border border-slate-200 bg-white p-4 shadow-xl">
-              <h3 id={`${dirtyKey}-discard-title`} className="text-sm font-semibold text-slate-900">
-                Hủy thay đổi chưa lưu?
-              </h3>
-              <p id={`${dirtyKey}-discard-description`} className="mt-1 text-xs leading-relaxed text-slate-600">
-                {confirmCloseMessage || 'Các thay đổi trong biểu mẫu này chưa được lưu và sẽ bị mất nếu bạn đóng.'}
-              </p>
-              <div className="mt-4 flex justify-end gap-2">
-                <Button variant="outline" size="sm" onClick={cancelDiscard} autoFocus>
-                  Tiếp tục chỉnh sửa
-                </Button>
-                <Button variant="destructive" size="sm" onClick={discardAndClose} disabled={closeDisabled}>
-                  Hủy thay đổi
-                </Button>
-              </div>
+      </div>
+      {isDiscardConfirmOpen && (
+        <div
+          ref={discardRef}
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby={`${dirtyKey}-discard-title`}
+          aria-describedby={`${dirtyKey}-discard-description`}
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/45 p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) cancelDiscard();
+          }}
+        >
+          <div className="w-full max-w-sm rounded-lg border border-slate-200 bg-white p-4 shadow-xl">
+            <h3 id={`${dirtyKey}-discard-title`} className="text-sm font-semibold text-slate-900">
+              Hủy thay đổi chưa lưu?
+            </h3>
+            <p id={`${dirtyKey}-discard-description`} className="mt-1 text-xs leading-relaxed text-slate-600">
+              {confirmCloseMessage || 'Các thay đổi trong biểu mẫu này chưa được lưu và sẽ bị mất nếu bạn đóng.'}
+            </p>
+            <div className="mt-4 flex justify-end gap-2">
+              <Button variant="outline" size="sm" onClick={cancelDiscard} autoFocus>
+                Tiếp tục chỉnh sửa
+              </Button>
+              <Button variant="destructive" size="sm" onClick={discardAndClose} disabled={closeDisabled}>
+                Hủy thay đổi
+              </Button>
             </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

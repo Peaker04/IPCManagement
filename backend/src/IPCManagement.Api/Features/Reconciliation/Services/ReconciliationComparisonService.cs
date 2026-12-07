@@ -1,3 +1,4 @@
+using IPCManagement.Api.Features.Inventory.Services;
 using IPCManagement.Api.Features.Reconciliation.Contracts;
 using IPCManagement.Api.Helpers;
 using IPCManagement.Api.Models.Entities;
@@ -10,10 +11,10 @@ public static class ReconciliationComparisonService
     {
         var purchasedActual = actuals.FirstOrDefault(x => x.Side == "PURCHASED");
         var purchased = purchasedActual?.Quantity;
-        var issued = linkedIssuedQuantity;
-        var pr = purchased - line.RequiredQuantity;
-        var ir = issued - line.RequiredQuantity;
-        var pi = purchased - issued;
+        var issued = linkedIssuedQuantity.HasValue ? DecimalPolicy.RoundQuantity(linkedIssuedQuantity.Value) : (decimal?)null;
+        var pr = purchased.HasValue ? DecimalPolicy.RoundQuantity(purchased.Value - line.RequiredQuantity) : (decimal?)null;
+        var ir = issued.HasValue ? DecimalPolicy.RoundQuantity(issued.Value - line.RequiredQuantity) : (decimal?)null;
+        var pi = purchased.HasValue && issued.HasValue ? DecimalPolicy.RoundQuantity(purchased.Value - issued.Value) : (decimal?)null;
         var linkedProjection = linkedIssuedQuantity.HasValue;
         var triggers = new List<string>();
         if (!linkedProjection && pr is { } prValue && Math.Abs(prValue) > line.FrozenTolerance) triggers.Add("PURCHASED_REQUIRED");

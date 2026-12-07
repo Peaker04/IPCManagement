@@ -29,6 +29,7 @@ internal sealed class MrxMenuAmendmentCoordinator(
             CustomerId = GuidHelper.ParseGuidString(request.CustomerId)!,
             WeekStartDate = request.WeekStartDate,
             BaseMenuVersionId = GuidHelper.ParseGuidString(request.ExpectedBaseMenuVersionId),
+            OriginMode = SystemOperation.Services.SystemOperationEligibility.MaterialReconciliation,
             Status = "APPROVED_FOR_EXECUTION",
             Reason = request.Reason.Trim(),
             ImpactSnapshotJson = JsonSerializer.Serialize(preview),
@@ -72,13 +73,14 @@ internal sealed class MrxMenuAmendmentCoordinator(
         var pending = await context.Menuamendments.AsNoTracking().Include(item => item.Lines)
             .SingleOrDefaultAsync(item => item.MenuAmendmentId.SequenceEqual(id), cancellationToken)
             ?? throw new KeyNotFoundException("Không tìm thấy yêu cầu thay đổi thực đơn.");
-        if (pending.BaseMenuVersionId is null)
+        if (!string.Equals(pending.OriginMode, SystemOperation.Services.SystemOperationEligibility.MaterialReconciliation, StringComparison.Ordinal)
+            || pending.BaseMenuVersionId is null)
             throw new UnauthorizedAccessException("Hồ sơ không thuộc chế độ Đối soát nguyên liệu.");
         try
         {
             var applyMode = ReadImpact(pending.ImpactSnapshotJson).SourceChangeMode == "REIMPORT"
                 ? "REIMPORT" : "APPROVED_REQUEST";
-            return await gateway.ApplyAsync(pending, actorId, actorRoles, applyMode, null, cancellationToken);
+            return await gateway.ApplyAsync(pending, actorId, actorRoles, applyMode, request.ExpectedBatchVersion, cancellationToken);
         }
         catch (MrxSourceChangeException error) when (error.Code == MrxErrorCodes.DayLocked)
         {
@@ -99,7 +101,8 @@ internal sealed class MrxMenuAmendmentCoordinator(
     {
         var amendment = await context.Menuamendments.SingleOrDefaultAsync(item => item.MenuAmendmentId.SequenceEqual(id), token)
             ?? throw new KeyNotFoundException("Không tìm thấy yêu cầu thay đổi thực đơn.");
-        if (amendment.BaseMenuVersionId is null)
+        if (!string.Equals(amendment.OriginMode, SystemOperation.Services.SystemOperationEligibility.MaterialReconciliation, StringComparison.Ordinal)
+            || amendment.BaseMenuVersionId is null)
             throw new UnauthorizedAccessException("Hồ sơ không thuộc chế độ Đối soát nguyên liệu.");
         if (amendment.Status is not ("PENDING_REVIEW" or "RECONCILIATION_REQUIRED"))
             throw new BusinessRuleException("Yêu cầu thay đổi không còn chờ duyệt.");
@@ -148,6 +151,7 @@ internal sealed class MrxMenuAmendmentCoordinator(
             CustomerId = customerId,
             WeekStartDate = request.WeekStartDate,
             BaseMenuVersionId = baseVersionId,
+            OriginMode = SystemOperation.Services.SystemOperationEligibility.MaterialReconciliation,
             Status = "PENDING_REVIEW",
             Reason = request.Reason.Trim(),
             ImpactSnapshotJson = JsonSerializer.Serialize(result),
@@ -164,32 +168,45 @@ internal sealed class MrxMenuAmendmentCoordinator(
                 NewDishId = GuidHelper.ParseGuidString(line.NewDishId)!
             }).ToList()
         };
-        context.Menuamendments.Add(amendment);
-        context.Auditlogs.Add(new AuditLog
-        {
-            AuditId = GuidHelper.NewId(),
-            ChangedAt = now,
-            ChangedBy = actorId,
-            BusinessArea = "Reconciliation",
-            EntityName = nameof(MenuAmendment),
-            EntityId = amendmentId,
-            FieldName = "Status",
-            NewValue = "PENDING_REVIEW",
-            Reason = amendment.Reason
-        });
-        await context.SaveChangesAsync(cancellationToken);
-        return result;
+        return await gateway.RunTransactionAsync(
+            async token =>
+            {
+                context.Menuamendments.Add(amendment);
+                context.Auditlogs.Add(new AuditLog
+                {
+                    AuditId = GuidHelper.NewId(),
+                    ChangedAt = now,
+                    ChangedBy = actorId,
+                    BusinessArea = "Reconciliation",
+                    EntityName = nameof(MenuAmendment),
+                    EntityId = amendmentId,
+                    FieldName = "Status",
+                    NewValue = "PENDING_REVIEW",
+                    Reason = amendment.Reason
+                });
+                await context.SaveChangesAsync(token);
+                return result;
+            },
+            verifyToken => context.Menuamendments.AsNoTracking()
+                .AnyAsync(item => item.MenuAmendmentId.SequenceEqual(amendmentId) && item.Status == "PENDING_REVIEW", verifyToken),
+            cancellationToken);
     }
 
     internal static IQueryable<MenuAmendment> PendingSourceChanges(IpcManagementContext context) =>
-        context.Menuamendments.AsNoTracking().Where(item => item.BaseMenuVersionId != null && item.Status == "PENDING_REVIEW");
+        context.Menuamendments.AsNoTracking().Where(item =>
+            item.OriginMode == SystemOperation.Services.SystemOperationEligibility.MaterialReconciliation
+            && item.BaseMenuVersionId != null
+            && item.Status == "PENDING_REVIEW");
 
     public async Task<IReadOnlyList<MenuAmendmentInboxItemDto>> GetMrxInboxAsync(CancellationToken cancellationToken = default)
     {
         var items = await context.Menuamendments.AsNoTracking()
             .Include(item => item.Lines)
             .Include(item => item.Customer)
-            .Where(item => (item.Status == "PENDING_REVIEW" || item.Status == "RECONCILIATION_REQUIRED") && item.BaseMenuVersionId != null)
+            .Where(item =>
+                item.OriginMode == SystemOperation.Services.SystemOperationEligibility.MaterialReconciliation
+                && (item.Status == "PENDING_REVIEW" || item.Status == "RECONCILIATION_REQUIRED")
+                && item.BaseMenuVersionId != null)
             .OrderByDescending(item => item.CreatedAt)
             .ToListAsync(cancellationToken);
         return items.Select(MapMrxInboxItem).Where(item => !item.RequiresReconciliation).ToList();

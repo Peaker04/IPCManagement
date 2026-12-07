@@ -49,11 +49,13 @@ internal sealed class MrxAuditTrailReader(
 
     public async IAsyncEnumerable<MrxAuditTrailRowDto> StreamAuditTrailExportAsync(
         string? batchId,
+        string? search = null,
         [EnumeratorCancellation] CancellationToken token = default)
     {
         var parsedBatchId = string.IsNullOrWhiteSpace(batchId) ? null : ReconciliationBatchService.RequiredId(batchId);
         await using var exportContext = MrxReportExportContext.Create(context);
         var scoped = await new MrxAuditScopeQuery(exportContext).ApplyScopedAsync(exportContext.Auditlogs.AsNoTracking(), parsedBatchId, token);
+        scoped = await MrxAuditSearch.ApplyAsync(exportContext, scoped, search, token);
         var query = OrderAuditChronologically(exportContext, scoped)
             .Select(audit => new
             {
@@ -74,12 +76,7 @@ internal sealed class MrxAuditTrailReader(
         new MrxAuditScopeQuery(context).ApplyScopedAsync(context.Auditlogs.AsNoTracking(), batchId, token);
 
     private static IOrderedQueryable<AuditLog> OrderAuditChronologically(IpcManagementContext database, IQueryable<AuditLog> query)
-    {
-        var byTime = query.OrderByDescending(audit => audit.ChangedAt);
-        return database.Database.ProviderName == "Microsoft.EntityFrameworkCore.InMemory"
-            ? byTime.ThenByDescending(audit => Convert.ToHexString(audit.AuditId))
-            : byTime.ThenByDescending(audit => audit.AuditId);
-    }
+        => query.OrderByDescending(audit => audit.ChangedAt).ThenByDescending(audit => audit.AuditId);
 
     private Task<IReadOnlyDictionary<string, string>> LoadAuditActorNamesAsync(
         IReadOnlyCollection<AuditLog> logs,

@@ -5,6 +5,7 @@ import { InlineBanner } from '../../components/ui/inline-banner';
 import { Modal } from '../../components/ui/modal';
 import { Select } from '../../components/ui/select';
 import { PaginationBar } from '../../components/workbench/PaginationBar';
+import { useDeferredSkeleton } from '../../hooks/useDeferredSkeleton';
 import { toVietnameseDate } from '../../utils/dates';
 import { downloadAuthenticatedFile } from '../../utils/fileDownload';
 
@@ -28,6 +29,7 @@ export function MrxCookingExportModal({ batchId, weekStartDate, initialShift, on
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
+  const showCatalogLoading = useDeferredSkeleton(pending);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -90,7 +92,7 @@ export function MrxCookingExportModal({ batchId, weekStartDate, initialShift, on
       </div>
       <fieldset className="min-w-0 space-y-1" disabled={pending || downloading || Boolean(catalogError)} aria-busy={pending || undefined}>
         <legend className="text-sm font-medium">Lô cần xuất</legend>
-        {pending && <p role="status" className="text-sm">Đang tải danh sách lô…</p>}
+        {pending && <p role="status" className={showCatalogLoading ? 'text-sm' : 'sr-only'}>Đang tải danh sách lô…</p>}
         {!pending && !catalogError && catalog?.items.length === 0 && <p className="text-sm">Không có thêm lô trong tuần này.</p>}
         {catalog && catalog.items.length > 0 && <div key={catalog.pageNumber} className="mrx-cooking-export-lots"
           role="region" aria-label="Danh sách lô để xuất Excel" tabIndex={pending || downloading || catalogError ? -1 : 0}>{catalog.items.map(batch => <label key={batch.batchId}
@@ -102,7 +104,7 @@ export function MrxCookingExportModal({ batchId, weekStartDate, initialShift, on
               setSelected(previous => checked ? [...previous, batch.batchId] : previous.filter(id => id !== batch.batchId));
               setDownloadError(null);
             }} />
-          <span className="min-w-0">{batch.customerCode} · {batch.customerName}{batch.batchId === batchId ? ' (lô đang xem)' : ` (phiên bản ${batch.version})`}</span>
+          <span className="min-w-0">{batch.customerCode} · {batch.customerName}{batch.batchId === batchId ? ' (lô đang xem)' : ''}</span>
         </label>)}</div>}
       </fieldset>
       {catalog && catalog.totalPages > 1 && <PaginationBar label="Phân trang lô trong tuần" placement="toolbar" page={catalog.pageNumber} pageSize={50}

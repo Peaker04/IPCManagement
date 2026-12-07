@@ -355,10 +355,11 @@ export const weeklyMenuApi = {
     return results;
   },
 
-  getWeeklyMenuTemplateUrl(customerId?: string, weekStartDate?: string): string {
+  getWeeklyMenuTemplateUrl(customerId?: string, weekStartDate?: string, priceTierAmount?: number | null): string {
     const params = new URLSearchParams();
     if (customerId) params.set('customerId', customerId);
     if (weekStartDate) params.set('weekStartDate', weekStartDate);
+    if (priceTierAmount != null) params.set('priceTierAmount', String(priceTierAmount));
     return `/api/coordination/weekly-menu/template?${params.toString()}`;
   },
 
@@ -369,13 +370,15 @@ export const weeklyMenuApi = {
   },
 
   async publishMenuSchedule(menuScheduleId: string, reason = 'Xuất bản thực đơn tuần'): Promise<unknown> {
-    return apiClient(
+    const result = await apiClient(
       `/coordination/menu-schedules/${encodeURIComponent(menuScheduleId)}/version`,
       {
         method: 'PATCH',
         body: JSON.stringify({ status: 'ACTIVE', reason }),
       }
     );
+    invalidateMrxCaches();
+    return result;
   },
 
   async bulkUpdateWeeklyMenu(payload: BulkUpdateWeeklyMenuPayload): Promise<string[]> {
@@ -411,8 +414,10 @@ export const weeklyMenuApi = {
   },
 
   async rollbackImport(menuVersionId: string): Promise<{ menuVersionId: string; menuSchedulesRemoved: number }> {
-    return apiClient<{ menuVersionId: string; menuSchedulesRemoved: number }>(`/coordination/weekly-menu/import/${encodeURIComponent(menuVersionId)}/rollback`, {
+    const result = await apiClient<{ menuVersionId: string; menuSchedulesRemoved: number }>(`/coordination/weekly-menu/import/${encodeURIComponent(menuVersionId)}/rollback`, {
       method: 'POST',
     });
+    invalidateMrxCaches();
+    return result;
   },
 };

@@ -5,6 +5,7 @@ using IPCManagement.Api.Data.Transactions;
 using IPCManagement.Api.Exceptions;
 using IPCManagement.Api.Features.SampleData.Contracts;
 using IPCManagement.Api.Features.SampleData.Services;
+using IPCManagement.Api.Features.SystemOperation.Services;
 using IPCManagement.Api.Helpers;
 using IPCManagement.Api.Models.Entities;
 using IPCManagement.Api.Security;
@@ -190,6 +191,8 @@ public sealed class MrxSourceChangeApplier(
             .SingleOrDefaultAsync(item => item.MenuAmendmentId.SequenceEqual(amendment.MenuAmendmentId), token);
         if (existing is not null)
         {
+            if (!string.Equals(existing.OriginMode, SystemOperationEligibility.MaterialReconciliation, StringComparison.Ordinal))
+                throw new UnauthorizedAccessException("Hồ sơ không thuộc chế độ Đối soát nguyên liệu.");
             if (existing.Status is not ("PENDING_REVIEW" or "RECONCILIATION_REQUIRED"))
                 throw new BusinessRuleException("Yêu cầu thay đổi không còn chờ duyệt.");
             return existing;
@@ -201,6 +204,7 @@ public sealed class MrxSourceChangeApplier(
         {
             MenuAmendmentId = amendment.MenuAmendmentId, CustomerId = amendment.CustomerId,
             WeekStartDate = amendment.WeekStartDate, BaseMenuVersionId = amendment.BaseMenuVersionId,
+            OriginMode = SystemOperationEligibility.MaterialReconciliation,
             Status = "APPROVED_FOR_EXECUTION", Reason = amendment.Reason, ImpactSnapshotJson = amendment.ImpactSnapshotJson,
             CreatedBy = amendment.CreatedBy, CreatedAt = amendment.CreatedAt,
             ReviewedBy = amendment.ReviewedBy, ReviewedAt = amendment.ReviewedAt,

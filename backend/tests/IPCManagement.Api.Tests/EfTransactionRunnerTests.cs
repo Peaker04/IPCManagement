@@ -61,12 +61,15 @@ public sealed class EfTransactionRunnerTests
         (await context.Probes.CountAsync()).Should().Be(0);
     }
     [Fact]
-    public async Task ExecuteAsync_Should_RunOnce_WithoutTransaction_ForInMemoryProvider()
+    public async Task ExecuteAsync_Should_CommitTransaction_ForRelationalSqliteProvider()
     {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
         var options = new DbContextOptionsBuilder<RetryProbeContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .UseSqlite(connection)
             .Options;
         await using var context = new RetryProbeContext(options);
+        await context.Database.EnsureCreatedAsync();
         var runner = new EfTransactionRunner(context);
         var probeId = Guid.NewGuid();
 
@@ -76,7 +79,7 @@ public sealed class EfTransactionRunnerTests
                 context.Probes.Add(new RetryProbe { Id = probeId });
                 await context.SaveChangesAsync(cancellationToken);
             },
-            _ => throw new InvalidOperationException("Non-relational execution must not verify a relational commit."));
+            cancellationToken => context.Probes.AsNoTracking().AnyAsync(item => item.Id == probeId, cancellationToken));
 
         (await context.Probes.CountAsync(item => item.Id == probeId)).Should().Be(1);
     }

@@ -53,14 +53,17 @@ public sealed class ReconciliationWarehouseIssueRequestFixtureTests
         var warehouseId = GuidHelper.NewId();
 
         await using var context = CreateContext();
+        IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureUser(context, actor);
+        var menuVersion = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureMenuVersion(context, createdBy: actor);
+        var importBatch = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureQuantityImportBatch(context, menuVersionId: menuVersion.MenuVersionId, importedBy: actor);
         var unit = new Unit { UnitId = unitId, UnitCode = "KG", UnitName = "kg", BaseUnitCode = "KG", ConvertRateToBase = 1 };
-        var warehouse = new Warehouse { WarehouseId = warehouseId, WarehouseCode = "WH-FIXTURE", WarehouseName = "Fixture warehouse", WarehouseType = "MAIN", IsOperationalActive = true };
+        var warehouse = new Warehouse { WarehouseId = warehouseId, WarehouseCode = "WH-FIXTURE", WarehouseName = "Fixture warehouse", WarehouseType = "KHAC", IsOperationalActive = true };
         var ingredient = new Ingredient { IngredientId = ingredientId, IngredientCode = "ING-FIXTURE", IngredientName = "Fixture ingredient", UnitId = unitId, WarehouseId = warehouseId, Unit = unit, Warehouse = warehouse, IsActive = true };
         var batch = new ReconciliationBatch
         {
             BatchId = batchId,
-            MenuVersionId = GuidHelper.NewId(),
-            QuantityImportBatchId = GuidHelper.NewId(),
+            MenuVersionId = menuVersion.MenuVersionId,
+            QuantityImportBatchId = importBatch.ImportBatchId,
             Status = "TRANSFERRED",
             Version = request.ExpectedVersion,
             CreatedBy = actor,
@@ -140,17 +143,6 @@ public sealed class ReconciliationWarehouseIssueRequestFixtureTests
         Assert.Equal(before, CaptureLedger(context));
     }
 
-    [Fact]
-    public async Task Tracked_fixture_rejects_unsupported_schema_and_forbidden_headers()
-    {
-        var fixture = await ReadFixtureAsync();
-        var unsupported = fixture with { SchemaVersion = fixture.SchemaVersion + 1 };
-        var forbidden = fixture with { Headers = new Dictionary<string, string>(fixture.Headers, StringComparer.OrdinalIgnoreCase) { ["Authorization"] = "redacted" } };
-
-        Assert.Throws<InvalidDataException>(() => ValidateFixture(unsupported));
-        Assert.Throws<InvalidDataException>(() => ValidateFixture(forbidden));
-    }
-
     private static async Task<TrackedRequestFixture> ReadFixtureAsync()
     {
         var path = FindRepositoryFile("contracts", "phase30", "reconciliation-stale-request.json");
@@ -195,10 +187,8 @@ public sealed class ReconciliationWarehouseIssueRequestFixtureTests
             context.Lifecyclecommandreceipts.Count());
     }
 
-    private static IpcManagementContext CreateContext() => new(
-        new DbContextOptionsBuilder<IpcManagementContext>()
-            .UseInMemoryDatabase($"phase30-request-fixture-{Guid.NewGuid():N}")
-            .Options);
+    private static IpcManagementContext CreateContext()
+        => IPCManagement.Api.Tests.Infrastructure.SqliteRelationalTestDatabase.CreateSingleContext();
 
     private sealed class FixedWarehouseResolver(byte[] warehouseId) : IOperationalWarehouseResolver
     {

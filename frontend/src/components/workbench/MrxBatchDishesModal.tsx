@@ -57,7 +57,8 @@ function MrxBatchDishesDialog({
     if (!isOpen || !batchId) return;
     if (attempt === 0) {
       const warm = serverStateCache.get<MrxBatchDishSummary[]>(cacheKey);
-      if (warm && !warm.isStale) return;
+      const warmItems = getCachedArray<MrxBatchDishSummary>(cacheKey);
+      if (warm && !warm.isStale && warmItems) return;
     }
     let ignore = false;
     mrxApi.getBatchDishes(batchId)
@@ -127,10 +128,10 @@ function MrxBatchDishesDialog({
       description={`${customerName || 'Lô đã chọn'}${!isLoading && !error ? ` · ${dishes.length} món ăn` : ''}`}
       maxWidth="max-w-4xl"
       className="h-[min(40rem,85dvh)]"
-      bodyClassName="min-h-0"
+      bodyClassName="min-h-0 flex flex-col"
       footer={<Button variant="outline" size="sm" onClick={onClose}>Đóng</Button>}
     >
-      <div className="space-y-4">
+      <div className="flex flex-1 min-h-0 flex-col space-y-4">
         {isLoading ? (
           <WorkbenchSkeleton geometry={{ kind: 'split', columns: 3, rows: 6, splitRatio: '40/60' }} />
         ) : error ? (
@@ -153,7 +154,7 @@ function MrxBatchDishesDialog({
             <p className="text-xs text-slate-500 italic">Lô chưa có món ăn đã đóng băng.</p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-0 md:grid-cols-12">
+          <div className="grid grid-cols-1 gap-0 md:grid-cols-12 flex-1 min-h-0">
             {/* Dish list and filters share the dialog's vertical scroll owner. */}
             <div className="md:col-span-5 min-w-0 flex flex-col bg-white">
               <div className="p-2 border-b border-slate-200 bg-slate-50 space-y-1.5 shrink-0">

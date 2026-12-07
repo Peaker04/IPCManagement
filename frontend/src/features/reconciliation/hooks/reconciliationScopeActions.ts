@@ -1,9 +1,9 @@
 import type { Dispatch, SetStateAction } from 'react';
 import type { useSearchParams } from 'react-router-dom';
-import { getCachedArray, serverStateCache } from '../../../store/serverStateCache';
+import { serverStateCache } from '../../../store/serverStateCache';
 import { workspaceSessionStore } from '../../../store/workspaceSessionStore';
 import type { MrxBatchSummary, ReconciliationBatchSummary } from '../../../api/mrxApi';
-import { isServiceDate, weekStartFor } from '../../../utils/dates';
+import { isServiceDate, isIsoDate, weekStartFor } from '../../../utils/dates';
 import type { CustomerOption } from '../../../types';
 import type { LineStatusFilter } from '../ReconciliationLinesFilterToolbar';
 
@@ -15,7 +15,7 @@ export function belongsToCustomer(batch: { customerCode?: string; customerId?: s
 
 export function classifyReconciliationScopeError(scopeError: Error | null | undefined) {
   const isForbidden = scopeError instanceof ApiError && scopeError.status === 403;
-  const isModeConflict = scopeError instanceof ApiError && scopeError.status === 409 && (scopeError.message.includes('chế độ') || scopeError.message.includes('Đối chiếu') || scopeError.message.includes('MRX') || scopeError.message.includes('DEFAULT'));
+  const isModeConflict = scopeError instanceof ApiError && scopeError.status === 409 && scopeError.code === 'MODE_UNAVAILABLE';
   const isConflict = scopeError instanceof ApiError && scopeError.status === 409 && !isModeConflict;
   const displayedError = isForbidden || isConflict || isModeConflict ? null : scopeError;
   return { isForbidden, isModeConflict, isConflict, displayedError };
@@ -66,8 +66,11 @@ export function useReconciliationScopeActions({
     setError(null);
     setLineStatusFilter('ALL');
     setCustomerCode(nextCode);
-    const warmBatches = c?.customerId
-      ? (getCachedArray<MrxBatchSummary>(`mrx_recon_month_batches_${c.customerId}_${selectedMonth}`) ?? null)
+    const warmBatchesEntry = c?.customerId
+      ? serverStateCache.get<MrxBatchSummary[]>(`mrx_recon_month_batches_${c.customerId}_${selectedMonth}`)
+      : null;
+    const warmBatches = warmBatchesEntry && !warmBatchesEntry.isStale && Array.isArray(warmBatchesEntry.data)
+      ? warmBatchesEntry.data
       : null;
     const warmTargetBatch = warmBatches?.[0];
     const warmMatchedByWeek = warmTargetBatch?.weekStartDate === weekStartFor(serviceDate);
@@ -77,9 +80,12 @@ export function useReconciliationScopeActions({
       : (warmTargetBatch?.weekStartDate || serviceDate);
     const warmSummaryKey = warmBatchId ? `mrx_recon_${warmBatchId}_${warmDate}` : '';
     const warmFallbackKey = warmBatchId && warmTargetBatch ? `mrx_recon_${warmBatchId}_${warmTargetBatch.weekStartDate}` : '';
-    const warmSummary = (warmSummaryKey ? serverStateCache.get<ReconciliationBatchSummary>(warmSummaryKey)?.data : null)
-      ?? (warmFallbackKey && warmFallbackKey !== warmSummaryKey ? serverStateCache.get<ReconciliationBatchSummary>(warmFallbackKey)?.data : null);
-    const resolvedWarmDate = warmSummary && !serverStateCache.get<ReconciliationBatchSummary>(warmSummaryKey)?.data && warmTargetBatch
+    const warmSummaryEntry = warmSummaryKey ? serverStateCache.get<ReconciliationBatchSummary>(warmSummaryKey) : null;
+    const warmFallbackEntry = warmFallbackKey && warmFallbackKey !== warmSummaryKey ? serverStateCache.get<ReconciliationBatchSummary>(warmFallbackKey) : null;
+    const primaryWarmSummary = warmSummaryEntry && !warmSummaryEntry.isStale ? warmSummaryEntry.data : null;
+    const fallbackWarmSummary = warmFallbackEntry && !warmFallbackEntry.isStale ? warmFallbackEntry.data : null;
+    const warmSummary = primaryWarmSummary ?? fallbackWarmSummary;
+    const resolvedWarmDate = warmSummary && !primaryWarmSummary && warmTargetBatch
       ? warmTargetBatch.weekStartDate
       : warmDate;
     const resolvedWarmKey = warmBatchId ? `mrx_recon_${warmBatchId}_${resolvedWarmDate}` : '';
@@ -141,7 +147,8 @@ export function useReconciliationScopeActions({
   const handleSelectBatch = (b: MrxBatchSummary) => {
     const nextId = b.batchId;
     const nextDate = b?.weekStartDate || serviceDate;
-    const cached = serverStateCache.get<ReconciliationBatchSummary>(`mrx_recon_${nextId}_${nextDate}`)?.data;
+    const cachedEntry = serverStateCache.get<ReconciliationBatchSummary>(`mrx_recon_${nextId}_${nextDate}`);
+    const cached = cachedEntry && !cachedEntry.isStale ? cachedEntry.data : undefined;
     setHasUserSwitchedScope(true);
     if (!cached && activeReportTab === 'lines') setIsLoading(true);
     else if (activeReportTab !== 'lines') {
@@ -189,14 +196,15 @@ export function useReconciliationScopeActions({
       next.set('month', month);
       next.set('date', `${month}-01`);
       return next;
-    });
+    }, { replace: true });
   };
 
   const handleSelectDate = (date: string) => {
-    if (!batchId || !isServiceDate(date) || weekStartFor(date) !== selectedWeek || catalogLoading || catalogError) return;
+    if (!batchId || !isIsoDate(date) || weekStartFor(date) !== selectedWeek || catalogLoading || catalogError) return;
     setError(null);
     const nextKey = `mrx_recon_${batchId}_${date}`;
-    const cached = serverStateCache.get<ReconciliationBatchSummary>(nextKey)?.data;
+    const entry = serverStateCache.get<ReconciliationBatchSummary>(nextKey);
+    const cached = entry && !entry.isStale ? entry.data : undefined;
     if (cached) {
       setData(cached);
       setLoadedScope(nextKey);

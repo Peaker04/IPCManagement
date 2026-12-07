@@ -3479,6 +3479,7 @@ export interface paths {
             readonly parameters: {
                 readonly query?: {
                     readonly customerId?: string;
+                    readonly priceTierAmount?: number;
                     readonly weekStartDate?: string;
                 };
                 readonly header?: never;
@@ -8480,6 +8481,7 @@ export interface paths {
             readonly parameters: {
                 readonly query?: {
                     readonly batchId?: string;
+                    readonly search?: string;
                 };
                 readonly header?: never;
                 readonly path?: never;
@@ -8515,6 +8517,7 @@ export interface paths {
             readonly parameters: {
                 readonly query?: {
                     readonly batchId?: string;
+                    readonly search?: string;
                 };
                 readonly header?: never;
                 readonly path?: never;
@@ -8593,8 +8596,6 @@ export interface paths {
             readonly parameters: {
                 readonly query?: {
                     readonly CustomerId?: string;
-                    readonly pageNumber?: number;
-                    readonly pageSize?: number;
                     readonly WeekFrom?: string;
                     readonly WeekTo?: string;
                 };
@@ -18847,6 +18848,21 @@ export interface components {
             readonly quantityPlanLineId: string;
             readonly reason?: string | null;
         };
+        readonly QuantityDiagnosticGroupDto: {
+            readonly code: string;
+            readonly dishCode?: string | null;
+            readonly dishId?: string | null;
+            readonly dishName: string;
+            /** Format: int32 */
+            readonly occurrenceCount: number;
+            readonly occurrences: readonly components["schemas"]["QuantityDiagnosticOccurrenceDto"][];
+            readonly summary: string;
+        };
+        readonly QuantityDiagnosticOccurrenceDto: {
+            /** Format: date */
+            readonly serviceDate: string;
+            readonly shift: string;
+        };
         readonly QuantityImportBatch: {
             readonly batchCode: string;
             readonly contentFingerprint?: string | null;
@@ -18927,6 +18943,7 @@ export interface components {
         };
         readonly QuantityImportPreviewDto: {
             readonly contentFingerprint: string;
+            readonly diagnosticGroups?: readonly components["schemas"]["QuantityDiagnosticGroupDto"][] | null;
             readonly diagnostics: readonly string[];
             /** Format: date-time */
             readonly expiresAt: string;
@@ -18978,6 +18995,7 @@ export interface components {
         };
         readonly QuantityMaterialInspectionDtoQuantityInspectionPageDto: {
             readonly contentFingerprint: string;
+            readonly diagnosticGroups?: readonly components["schemas"]["QuantityDiagnosticGroupDto"][] | null;
             readonly diagnostics: readonly string[];
             /** Format: int32 */
             readonly fingerprintFormatVersion: number;
@@ -19011,6 +19029,7 @@ export interface components {
         };
         readonly QuantityPlanInspectionDtoQuantityInspectionPageDto: {
             readonly contentFingerprint: string;
+            readonly diagnosticGroups?: readonly components["schemas"]["QuantityDiagnosticGroupDto"][] | null;
             readonly diagnostics: readonly string[];
             /** Format: int32 */
             readonly fingerprintFormatVersion: number;
@@ -20274,6 +20293,8 @@ export interface components {
         };
         readonly ReviewMenuAmendmentRequest: {
             readonly approved: boolean;
+            /** Format: int64 */
+            readonly expectedBatchVersion?: number | null;
             readonly reason?: string | null;
         };
         readonly RevokeTokenRequest: {

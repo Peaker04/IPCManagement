@@ -1,5 +1,7 @@
 using IPCManagement.Api.Data;
+using IPCManagement.Api.Data.Transactions;
 using IPCManagement.Api.Features.Reports.Contracts;
+using IPCManagement.Api.Features.SystemOperation.Services;
 using IPCManagement.Api.Helpers;
 using IPCManagement.Api.Models.Entities;
 using IPCManagement.Api.Shared.Contracts;
@@ -11,24 +13,29 @@ public class AuditReportService : IAuditReportService
 {
     private readonly IpcManagementContext _context;
     private readonly AuditChangeQueryReader _changeQueryReader;
+    private readonly SystemOperationRequestContext? _requestContext;
 
-    public AuditReportService(IpcManagementContext context)
+    public AuditReportService(IpcManagementContext context, SystemOperationRequestContext? requestContext = null)
     {
         _context = context;
         _changeQueryReader = new AuditChangeQueryReader(context);
+        _requestContext = requestContext;
     }
 
-    public async Task<IReadOnlyList<AuditChangeReportDto>> GetAuditChangesAsync(WorkflowReportQueryDto query)
+    public Task<IReadOnlyList<AuditChangeReportDto>> GetAuditChangesAsync(WorkflowReportQueryDto query)
+        => GetAuditChangesCoreAsync(query, enforceLimitCap: true);
+
+    private async Task<IReadOnlyList<AuditChangeReportDto>> GetAuditChangesCoreAsync(WorkflowReportQueryDto query, bool enforceLimitCap)
     {
         var dateFrom = ParseDateTimeStart(query.DateFrom);
         var dateToExclusive = ParseDateTimeEndExclusive(query.DateTo);
-        var limit = NormalizeLimit(query.Limit);
+        var limit = enforceLimitCap ? NormalizeLimit(query.Limit) : (int?)null;
         var ascending = IsAscending(query);
         var cursorSkip = query.CursorOffset ?? 0;
         var cursorDate = ResolveCursorBoundary(ParseCursorDateTime(query.CursorDate), query.CursorOffset, ascending);
         // Nguồn nào cũng phải lấy dư đúng bằng số dòng sẽ bị bỏ qua: sau khi trộn 8 nguồn, `cursorSkip`
         // dòng đầu tiên là phần đã trả ở trang trước, nên nếu chỉ lấy `limit` thì trang này bị hụt.
-        var sourceLimit = limit + cursorSkip;
+        int? sourceLimit = limit is int capped ? capped + cursorSkip : null;
         var actorFilter = NormalizeFilter(query.Actor);
         var businessAreaFilter = NormalizeFilter(query.BusinessArea);
         var entityNameFilter = NormalizeFilter(query.EntityName);
@@ -88,8 +95,7 @@ public class AuditReportService : IAuditReportService
             ? approvals.OrderBy(item => item.ActionAt).ThenBy(item => item.ApprovalHistoryId)
             : approvals.OrderByDescending(item => item.ActionAt).ThenByDescending(item => item.ApprovalHistoryId);
 
-        var approvalRows = await orderedApprovals
-            .Take(sourceLimit)
+        var approvalRows = await (sourceLimit is int takeApprovals ? orderedApprovals.Take(takeApprovals) : orderedApprovals)
             .Select(item => new AuditChangeReportDto
             {
                 AuditId = GuidHelper.ToGuidString(item.ApprovalHistoryId),
@@ -144,8 +150,7 @@ public class AuditReportService : IAuditReportService
             ? receipts.OrderBy(item => item.CreatedAt).ThenBy(item => item.ReceiptId)
             : receipts.OrderByDescending(item => item.CreatedAt).ThenByDescending(item => item.ReceiptId);
 
-        var receiptRows = await orderedReceipts
-            .Take(sourceLimit)
+        var receiptRows = await (sourceLimit is int takeReceipts ? orderedReceipts.Take(takeReceipts) : orderedReceipts)
             .Select(item => new AuditChangeReportDto
             {
                 AuditId = GuidHelper.ToGuidString(item.ReceiptId),
@@ -198,22 +203,35 @@ public class AuditReportService : IAuditReportService
             issues = issues.Where(item => (item.ShiftName ?? "FULLDAY").Contains(fieldNameFilter));
         }
 
-        var sourceFamilyFilter = NormalizeFilter(query.SourceFamily);
+        var requestedSourceFamily = NormalizeFilter(query.SourceFamily);
+        var inMrxMode = string.Equals(_requestContext?.Mode, SystemOperationEligibility.MaterialReconciliation, StringComparison.Ordinal);
+        var sourceFamilyFilter = inMrxMode
+            ? requestedSourceFamily?.ToUpperInvariant() switch
+            {
+                "ALL" => "ALL",
+                "DEFAULT" or "MATERIAL_RECONCILIATION" or "LEGACY_UNCLASSIFIED" => requestedSourceFamily.ToUpperInvariant(),
+                _ => "MATERIAL_RECONCILIATION"
+            }
+            : requestedSourceFamily?.ToUpperInvariant();
         if (sourceFamilyFilter is not null && !sourceFamilyFilter.Equals("ALL", StringComparison.OrdinalIgnoreCase))
         {
-            issues = sourceFamilyFilter.ToUpperInvariant() switch
+            issues = sourceFamilyFilter switch
             {
                 "DEFAULT" => issues.Where(item => item.MaterialRequestId != null &&
                                                    item.ReconciliationBatchId == null &&
+                                                   item.Inventoryissuelines.Any() &&
                                                    item.Inventoryissuelines.All(line => line.MaterialRequestLineId != null && line.ReconciliationBatchLineId == null)),
                 "MATERIAL_RECONCILIATION" => issues.Where(item => item.MaterialRequestId == null &&
                                                                   item.ReconciliationBatchId != null &&
+                                                                  item.Inventoryissuelines.Any() &&
                                                                   item.Inventoryissuelines.All(line => line.MaterialRequestLineId == null && line.ReconciliationBatchLineId != null)),
                 "LEGACY_UNCLASSIFIED" => issues.Where(item => !(item.MaterialRequestId != null &&
                                                                  item.ReconciliationBatchId == null &&
+                                                                 item.Inventoryissuelines.Any() &&
                                                                  item.Inventoryissuelines.All(line => line.MaterialRequestLineId != null && line.ReconciliationBatchLineId == null)) &&
                                                                !(item.MaterialRequestId == null &&
                                                                  item.ReconciliationBatchId != null &&
+                                                                 item.Inventoryissuelines.Any() &&
                                                                  item.Inventoryissuelines.All(line => line.MaterialRequestLineId == null && line.ReconciliationBatchLineId != null))),
                 _ => issues.Where(_ => false)
             };
@@ -227,12 +245,12 @@ public class AuditReportService : IAuditReportService
         List<AuditChangeReportDto> issueRows;
         if (eventMode)
         {
-            var eventRows = await orderedIssues
+            var baseEvents = orderedIssues
                 .Where(item => item.MaterialRequestId == null &&
                                item.ReconciliationBatchId != null &&
                                item.Inventoryissuelines.Any() &&
-                               item.Inventoryissuelines.All(line => line.MaterialRequestLineId == null && line.ReconciliationBatchLineId != null))
-                .Take(sourceLimit)
+                               item.Inventoryissuelines.All(line => line.MaterialRequestLineId == null && line.ReconciliationBatchLineId != null));
+            var eventRows = await (sourceLimit is int takeEvents ? baseEvents.Take(takeEvents) : baseEvents)
                 .Select(item => new AuditChangeReportDto
                 {
                     AuditId = GuidHelper.ToGuidString(item.IssueId),
@@ -257,18 +275,18 @@ public class AuditReportService : IAuditReportService
                 })
                 .ToListAsync();
 
-            var flatDocuments = await orderedIssues
+            var baseFlat = orderedIssues
                 .Where(item => !(item.MaterialRequestId == null &&
                                  item.ReconciliationBatchId != null &&
                                  item.Inventoryissuelines.Any() &&
-                                 item.Inventoryissuelines.All(line => line.MaterialRequestLineId == null && line.ReconciliationBatchLineId != null)))
-                .Take(sourceLimit)
+                                 item.Inventoryissuelines.All(line => line.MaterialRequestLineId == null && line.ReconciliationBatchLineId != null)));
+            var flatDocuments = await (sourceLimit is int takeFlat ? baseFlat.Take(takeFlat) : baseFlat)
                 .ToListAsync();
             issueRows = eventRows.Concat(ProjectFlatIssueRows(flatDocuments)).ToList();
         }
         else
         {
-            var issueDocuments = await orderedIssues.Take(sourceLimit).ToListAsync();
+            var issueDocuments = await (sourceLimit is int takeDocs ? orderedIssues.Take(takeDocs) : orderedIssues).ToListAsync();
             issueRows = ProjectFlatIssueRows(issueDocuments);
         }
 
@@ -309,8 +327,7 @@ public class AuditReportService : IAuditReportService
             ? quantityAdjustments.OrderBy(item => item.AdjustedAt).ThenBy(item => item.AdjustmentId)
             : quantityAdjustments.OrderByDescending(item => item.AdjustedAt).ThenByDescending(item => item.AdjustmentId);
 
-        var quantityRows = await orderedQuantityAdjustments
-            .Take(sourceLimit)
+        var quantityRows = await (sourceLimit is int takeQty ? orderedQuantityAdjustments.Take(takeQty) : orderedQuantityAdjustments)
             .Select(item => new AuditChangeReportDto
             {
                 AuditId = GuidHelper.ToGuidString(item.AdjustmentId),
@@ -374,8 +391,7 @@ public class AuditReportService : IAuditReportService
             ? bomAdjustments.OrderBy(item => item.AdjustedAt).ThenBy(item => item.BomAdjustmentId)
             : bomAdjustments.OrderByDescending(item => item.AdjustedAt).ThenByDescending(item => item.BomAdjustmentId);
 
-        var bomRows = await orderedBomAdjustments
-            .Take(sourceLimit)
+        var bomRows = await (sourceLimit is int takeBom ? orderedBomAdjustments.Take(takeBom) : orderedBomAdjustments)
             .Select(item => new AuditChangeReportDto
             {
                 AuditId = GuidHelper.ToGuidString(item.BomAdjustmentId),
@@ -405,11 +421,10 @@ public class AuditReportService : IAuditReportService
             row.SourceFamily ??= "NOT_APPLICABLE";
         }
 
-        var sourceFamily = query.SourceFamily?.Trim();
-        if (!string.IsNullOrWhiteSpace(sourceFamily) && !sourceFamily.Equals("ALL", StringComparison.OrdinalIgnoreCase))
+        if (sourceFamilyFilter is not null && !sourceFamilyFilter.Equals("ALL", StringComparison.OrdinalIgnoreCase))
         {
             rows = rows
-                .Where(item => string.Equals(item.SourceFamily, sourceFamily, StringComparison.OrdinalIgnoreCase))
+                .Where(item => string.Equals(item.SourceFamily, sourceFamilyFilter, StringComparison.OrdinalIgnoreCase))
                 .ToList();
         }
 
@@ -417,12 +432,11 @@ public class AuditReportService : IAuditReportService
         // so keeping the fixed source concatenation order for equal timestamps makes cursor offsets repeatable.
         // Re-sorting ties by the display GUID string would disagree with binary database ordering and could
         // duplicate or omit rows when a tied timestamp spans pages.
-        var selectedRows = (ascending
+        var orderedSelected = (ascending
                 ? rows.OrderBy(item => item.ChangedAt)
                 : rows.OrderByDescending(item => item.ChangedAt))
-            .Skip(cursorDate is null ? 0 : cursorSkip)
-            .Take(limit)
-            .ToList();
+            .Skip(cursorDate is null ? 0 : cursorSkip);
+        var selectedRows = (limit is int cappedLimit ? orderedSelected.Take(cappedLimit) : orderedSelected).ToList();
 
         return AuditPrivacyProjection.Project(selectedRows);
     }
@@ -436,9 +450,9 @@ public class AuditReportService : IAuditReportService
 
     public async Task<ReportFileContent> ExportAuditChangesCsvAsync(WorkflowReportQueryDto query)
     {
-        var flatQuery = CloneQuery(query, 1000);
+        var flatQuery = CloneQuery(query, 100);
         flatQuery.GroupBy = null;
-        var rows = await GetAuditChangesAsync(flatQuery);
+        var rows = await GetAuditChangesCoreAsync(flatQuery, enforceLimitCap: false);
         var generatedAt = DateTime.Now;
         return new ReportFileContent(
             AuditCsvExporter.Build(rows),
@@ -468,13 +482,13 @@ public class AuditReportService : IAuditReportService
                 Reason = $"Ngày xuất {item.IssueDate:yyyy-MM-dd}",
                 SourceFamily = item.MaterialRequestId != null &&
                                item.ReconciliationBatchId == null &&
-                               line.MaterialRequestLineId != null &&
-                               line.ReconciliationBatchLineId == null
+                               item.Inventoryissuelines.Any() &&
+                               item.Inventoryissuelines.All(l => l.MaterialRequestLineId != null && l.ReconciliationBatchLineId == null)
                     ? "DEFAULT"
                     : item.MaterialRequestId == null &&
                       item.ReconciliationBatchId != null &&
-                      line.MaterialRequestLineId == null &&
-                      line.ReconciliationBatchLineId != null
+                      item.Inventoryissuelines.Any() &&
+                      item.Inventoryissuelines.All(l => l.MaterialRequestLineId == null && l.ReconciliationBatchLineId != null)
                         ? "MATERIAL_RECONCILIATION"
                         : "LEGACY_UNCLASSIFIED",
                 MaterialRequestId = item.MaterialRequestId != null && item.ReconciliationBatchId == null

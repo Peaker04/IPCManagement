@@ -27,12 +27,18 @@ internal static class WeeklyMenuTemplateWorkbookBuilder
         IReadOnlyList<string> Slots);
 
     public static byte[] Build(DateOnly weekStartDate, string? customerCode)
+        => BuildCore(weekStartDate, customerCode, PriceTiers);
+
+    public static byte[] BuildForPriceTier(DateOnly weekStartDate, string? customerCode, decimal priceTierAmount)
+        => BuildCore(weekStartDate, customerCode, [MenuPriceTierPolicy.Normalize(priceTierAmount)]);
+
+    private static byte[] BuildCore(DateOnly weekStartDate, string? customerCode, decimal[] tiers)
     {
         var profile = ResolveProfile(customerCode);
         using var output = new MemoryStream();
         using (var archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
         {
-            AddEntry(archive, "[Content_Types].xml", BuildContentTypesXml());
+            AddEntry(archive, "[Content_Types].xml", BuildContentTypesXml(tiers.Length));
             AddEntry(archive, "_rels/.rels", """
                 <?xml version="1.0" encoding="UTF-8"?>
                 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
@@ -56,16 +62,16 @@ internal static class WeeklyMenuTemplateWorkbookBuilder
                   <Application>IPC Management</Application>
                 </Properties>
                 """);
-            AddEntry(archive, "xl/workbook.xml", BuildWorkbookXml(profile));
-            AddEntry(archive, "xl/_rels/workbook.xml.rels", BuildWorkbookRelationshipsXml());
+            AddEntry(archive, "xl/workbook.xml", BuildWorkbookXml(profile, tiers));
+            AddEntry(archive, "xl/_rels/workbook.xml.rels", BuildWorkbookRelationshipsXml(tiers.Length));
             AddEntry(archive, "xl/styles.xml", BuildStylesXml());
 
-            for (var index = 0; index < PriceTiers.Length; index++)
+            for (var index = 0; index < tiers.Length; index++)
             {
                 AddEntry(
                     archive,
                     $"xl/worksheets/sheet{index + 1}.xml",
-                    BuildSheetXml(profile, PriceTiers[index], weekStartDate));
+                    BuildSheetXml(profile, tiers[index], weekStartDate));
             }
         }
 
@@ -85,9 +91,9 @@ internal static class WeeklyMenuTemplateWorkbookBuilder
         };
     }
 
-    private static string BuildContentTypesXml()
+    private static string BuildContentTypesXml(int sheetCount)
     {
-        var worksheetOverrides = string.Concat(Enumerable.Range(1, PriceTiers.Length)
+        var worksheetOverrides = string.Concat(Enumerable.Range(1, sheetCount)
             .Select(index => FormattableString.Invariant($"""
                 <Override PartName="/xl/worksheets/sheet{index}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
                 """)));
@@ -106,14 +112,14 @@ internal static class WeeklyMenuTemplateWorkbookBuilder
             """;
     }
 
-    private static string BuildWorkbookXml(CustomerTemplateProfile profile)
+    private static string BuildWorkbookXml(CustomerTemplateProfile profile, decimal[] tiers)
     {
-        var sheets = string.Concat(PriceTiers.Select((priceTier, index) => FormattableString.Invariant($"""
+        var sheets = string.Concat(tiers.Select((priceTier, index) => FormattableString.Invariant($"""
             <sheet name="{Escape(FormatPriceTier(priceTier))}" sheetId="{index + 1}" r:id="rId{index + 1}"/>
             """)));
 
         var lastRow = 8 + (4 * (profile.Slots.Count + 1));
-        var printNames = string.Concat(PriceTiers.Select((priceTier, index) => FormattableString.Invariant($"""
+        var printNames = string.Concat(tiers.Select((priceTier, index) => FormattableString.Invariant($"""
             <definedName name="_xlnm.Print_Area" localSheetId="{index}">'{Escape(FormatPriceTier(priceTier))}'!$C$2:$I${lastRow}</definedName>
             <definedName name="_xlnm.Print_Titles" localSheetId="{index}">'{Escape(FormatPriceTier(priceTier))}'!$1:$7</definedName>
             """)));
@@ -128,9 +134,9 @@ internal static class WeeklyMenuTemplateWorkbookBuilder
             """;
     }
 
-    private static string BuildWorkbookRelationshipsXml()
+    private static string BuildWorkbookRelationshipsXml(int sheetCount)
     {
-        var worksheetRelationships = string.Concat(Enumerable.Range(1, PriceTiers.Length)
+        var worksheetRelationships = string.Concat(Enumerable.Range(1, sheetCount)
             .Select(index => FormattableString.Invariant($"""
                 <Relationship Id="rId{index}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet{index}.xml"/>
                 """)));
@@ -139,7 +145,7 @@ internal static class WeeklyMenuTemplateWorkbookBuilder
             <?xml version="1.0" encoding="UTF-8"?>
             <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
               {{worksheetRelationships}}
-              <Relationship Id="rId{{PriceTiers.Length + 1}}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+              <Relationship Id="rId{{sheetCount + 1}}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
             </Relationships>
             """;
     }

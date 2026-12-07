@@ -495,11 +495,11 @@ describe('Warehouse MRX transitions', () => {
       batchId: 'batch-empty-day',
       batchStatus: 'IN_PROGRESS',
       sourceVersion: 5,
-      weeklyStatus: 'COMPLETE',
-      compatibility: { canRead: true, canIssueByDate: true },
+      weeklyStatus: 'WEEK_COMPLETE',
+      compatibility: { canRead: true, canIssueByDate: true, reasonCode: null },
       dates: [{
         serviceDate: '2026-09-14',
-        status: 'NO_DEMAND',
+        status: 'NO_REQUIREMENT',
         isApplicable: false,
         requiredQuantity: 0,
         issuedQuantity: 0,
@@ -546,7 +546,7 @@ describe('Warehouse MRX transitions', () => {
     const { container } = renderWarehouse('/warehouse?view=mrx-issues');
     expect(await screen.findByText('Chưa có lịch sử thay đổi nguồn')).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
-    const iconBadge = container.querySelector('main [aria-hidden="true"]');
+    const iconBadge = container.querySelector('[data-slot="workspace-body"] [aria-hidden="true"]');
     expect(iconBadge).not.toBeNull();
     expect(iconBadge?.querySelector('svg')).not.toBeNull();
   });

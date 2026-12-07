@@ -101,13 +101,10 @@ public sealed class ReconciliationBatchService(
             .Include(x => x.Lines).ThenInclude(x => x.CanonicalUnit)
             .SingleOrDefaultAsync(x => x.BatchId == bytes, token);
         if (batch is null) return null;
-        var inMemory = string.Equals(context.Database.ProviderName, "Microsoft.EntityFrameworkCore.InMemory", StringComparison.Ordinal);
         var batchLines = batch.Lines.Count > 0
             ? batch.Lines.ToList()
-            : inMemory
-                ? (await context.Reconciliationbatchlines.AsNoTracking().ToListAsync(token)).Where(line => line.BatchId != null && line.BatchId.SequenceEqual(bytes)).ToList()
-                : await context.Reconciliationbatchlines.AsNoTracking().Include(line => line.Ingredient).Include(line => line.CanonicalUnit)
-                    .Where(line => line.BatchId == bytes).ToListAsync(token);
+            : await context.Reconciliationbatchlines.AsNoTracking().Include(line => line.Ingredient).Include(line => line.CanonicalUnit)
+                .Where(line => line.BatchId == bytes).ToListAsync(token);
         var actuals = await context.Reconciliationactuals.AsNoTracking().Where(x => x.BatchLine.BatchId == bytes).ToListAsync(token);
         var dispositions = await context.Reconciliationdispositions.AsNoTracking()
             .Where(x => x.InvalidatedAt == null && x.BatchLine.BatchId == bytes).ToListAsync(token);
@@ -192,6 +189,19 @@ public sealed class ReconciliationBatchService(
                     }
 
                     var batch = await MaterializeDraftAsync(batchId, menuVersionId, importBatchId, actor, operationToken);
+                    context.Auditlogs.Add(new AuditLog
+                    {
+                        AuditId = GuidHelper.NewId(),
+                        ChangedAt = batch.CreatedAt,
+                        ChangedBy = actor,
+                        BusinessArea = "MATERIAL_RECONCILIATION",
+                        EntityName = nameof(ReconciliationBatch),
+                        EntityId = batch.BatchId,
+                        FieldName = nameof(ReconciliationBatch.Status),
+                        OldValue = null,
+                        NewValue = "DRAFT",
+                        Reason = $"Tạo lô đối chiếu nháp v{batch.Version}."
+                    });
                     await context.SaveChangesAsync(operationToken);
                     return Map(batch, [], []);
                 },
@@ -236,6 +246,19 @@ public sealed class ReconciliationBatchService(
             .AsSplitQuery()
             .ToListAsync(token);
         if (sourceLines.Count == 0) throw new BusinessRuleException("Đợt nhập không có dòng số suất thuộc phiên bản thực đơn đã chọn.");
+
+        var scopeInfo = await context.Menuversions.AsNoTracking()
+            .Where(x => x.MenuVersionId == menuVersionId)
+            .Select(x => new { x.CustomerId, x.WeekStartDate })
+            .SingleOrDefaultAsync(token);
+        if (scopeInfo is not null && await context.Reconciliationbatches.AsNoTracking()
+                .AnyAsync(x => x.QuantityImportBatchId != importBatchId
+                    && context.Menuversions.Any(mv => mv.MenuVersionId == x.MenuVersionId
+                        && mv.CustomerId == scopeInfo.CustomerId
+                        && mv.WeekStartDate == scopeInfo.WeekStartDate), token))
+        {
+            throw new BusinessRuleException("Khách hàng và tuần này đã có lô đối chiếu tồn tại.");
+        }
 
         var tolerances = await context.Reconciliationtolerances.AsNoTracking().ToListAsync(token);
         var batch = new ReconciliationBatch
@@ -327,7 +350,21 @@ public sealed class ReconciliationBatchService(
                         || x.Contributors.Count == 0
                         || x.Contributors.Any(contributor => contributor.DailyLineId is null || contributor.SourceQuantity <= 0)))
                     throw new InvalidOperationException("Lô chưa có đủ dòng nguyên liệu theo ngày hợp lệ để sẵn sàng đối chiếu.");
-                batch.Status = "READY"; batch.Version++; batch.ReadyBy = actor; batch.ReadyAt = DateTime.UtcNow;
+                var now = DateTime.UtcNow;
+                batch.Status = "READY"; batch.Version++; batch.ReadyBy = actor; batch.ReadyAt = now;
+                context.Auditlogs.Add(new AuditLog
+                {
+                    AuditId = GuidHelper.NewId(),
+                    ChangedAt = now,
+                    ChangedBy = actor,
+                    BusinessArea = "MATERIAL_RECONCILIATION",
+                    EntityName = nameof(ReconciliationBatch),
+                    EntityId = batch.BatchId,
+                    FieldName = nameof(ReconciliationBatch.Status),
+                    OldValue = "DRAFT",
+                    NewValue = "READY",
+                    Reason = $"Xác nhận sẵn sàng lô đối chiếu v{batch.Version}."
+                });
                 await context.SaveChangesAsync(operationToken);
                 return Map(batch, [], []);
             },
@@ -353,9 +390,10 @@ public sealed class ReconciliationBatchService(
                     .Include(item => item.Lines).ThenInclude(line => line.CanonicalUnit)
                     .SingleOrDefaultAsync(item => item.BatchId == batchId, operationToken)
                     ?? throw new KeyNotFoundException();
-                if (source.Status == "TRANSFERRED") return source;
+                if (source.Status == "TRANSFERRED" && source.Version == request.ExpectedVersion + 1) return source;
                 if (source.Status != "READY" || source.Version != request.ExpectedVersion)
                     throw new DbUpdateConcurrencyException("Lô đối chiếu đã thay đổi hoặc chưa sẵn sàng chuyển sang Kho.");
+                context.Entry(source).Property(item => item.Version).OriginalValue = request.ExpectedVersion;
                 source.Status = "TRANSFERRED";
                 source.Version++;
                 context.Auditlogs.Add(new AuditLog
@@ -374,7 +412,8 @@ public sealed class ReconciliationBatchService(
                 await context.SaveChangesAsync(operationToken);
                 return source;
             },
-            verifySucceeded: verifyToken => context.Reconciliationbatches.AsNoTracking().AnyAsync(item => item.BatchId == batchId && item.Status == "TRANSFERRED", verifyToken),
+            verifySucceeded: verifyToken => context.Reconciliationbatches.AsNoTracking().AnyAsync(
+                item => item.BatchId == batchId && item.Status == "TRANSFERRED" && item.Version >= request.ExpectedVersion, verifyToken),
             isolationLevel: IsolationLevel.Serializable,
             cancellationToken: token);
         return MapTransfer(batch);
@@ -519,17 +558,6 @@ public sealed class ReconciliationBatchService(
             .SingleOrDefaultAsync(token);
         if (mv is null) return (null, null);
         return ((GuidHelper.ToGuidString(mv.CustomerId), mv.CustomerName, mv.CustomerCode), mv.WeekStartDate);
-    }
-
-    private async Task<(string? CustomerId, string? CustomerName, string? CustomerCode)?> TryGetCustomerAsync(byte[] menuVersionId, CancellationToken token)
-    {
-        if (context.Model.FindEntityType(typeof(MenuVersion)) is null) return null;
-        var menuVersion = await context.Menuversions.AsNoTracking().Where(mv => mv.MenuVersionId == menuVersionId).Select(mv => new { mv.CustomerId }).SingleOrDefaultAsync(token);
-        if (menuVersion is null) return null;
-        var customerId = GuidHelper.ToGuidString(menuVersion.CustomerId);
-        if (context.Model.FindEntityType(typeof(Customer)) is null) return (customerId, null, null);
-        var customer = await context.Customers.AsNoTracking().Where(c => c.CustomerId == menuVersion.CustomerId).Select(c => new { c.CustomerName, c.CustomerCode }).SingleOrDefaultAsync(token);
-        return (customerId, customer?.CustomerName, customer?.CustomerCode);
     }
 
     private async Task<IReadOnlyDictionary<string, DateOnly>> LoadWeeksForBatchesAsync(IReadOnlyList<ReconciliationBatch> batches, CancellationToken token)

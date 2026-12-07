@@ -365,6 +365,22 @@ describe('Core UI Primitives & Composites (WCAG 2.1 AA & Zero AI-Slop)', () => {
     expect(handleClose).not.toHaveBeenCalled();
   });
 
+  it('Modal: mounts discard alertdialog outside the modal border frame above sticky headers', async () => {
+    const handleClose = vi.fn();
+    render(
+      <Modal isOpen isDirty onClose={handleClose} title="Xuất bổ sung">
+        <table>
+          <thead><tr><th>Còn thiếu</th></tr></thead>
+        </table>
+      </Modal>
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Đóng hộp thoại' }));
+    const confirmDialog = screen.getByRole('alertdialog', { name: 'Hủy thay đổi chưa lưu?' });
+    const modalPanel = screen.getByRole('heading', { name: 'Xuất bổ sung' }).closest('.rounded-lg');
+    expect(confirmDialog).toHaveClass('fixed', 'z-[60]');
+    expect(modalPanel?.contains(confirmDialog)).toBe(false);
+  });
+
   it('Tabs: renders segmented switcher and switches active tab', async () => {
     const handleTabChange = vi.fn();
     render(

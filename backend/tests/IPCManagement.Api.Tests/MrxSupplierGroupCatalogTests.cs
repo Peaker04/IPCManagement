@@ -1,5 +1,6 @@
 using IPCManagement.Api.Data;
 using IPCManagement.Api.Shared.Contracts;
+using IPCManagement.Api.Tests.Infrastructure;
 using IPCManagement.Api.Models.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -52,8 +53,7 @@ public sealed class MrxSupplierGroupCatalogTests
         var repo = Substitute.For<IInventoryReceiptRepository>();
         repo.GetByIdWithLinesAsync(Arg.Any<byte[]>()).Returns(receipt);
         var operation = new SystemOperationRequestContext { Mode = SystemOperationEligibility.MaterialReconciliation };
-        using var context = new IpcManagementContext(new DbContextOptionsBuilder<IpcManagementContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        using var context = SqliteRelationalTestDatabase.CreateSingleContext();
         var service = new InventoryReceiptService(repo, Substitute.For<IUnitOfWork>(), Substitute.For<IStockLedgerService>(),
             new EfTransactionRunner(context), Substitute.For<IOperationalWarehouseResolver>(), requestContext: operation);
         var id = GuidHelper.ToGuidString(receipt.ReceiptId);
@@ -142,9 +142,12 @@ public sealed class MrxSupplierGroupCatalogTests
         Assert.Equal(label, current.MrxSupplierGroup.Label);
         Assert.Equal("UNCLASSIFIED", current.PreparationGroupCode);
         Assert.Single(await context.Auditlogs.AsNoTracking().Where(a => a.FieldName == nameof(Ingredient.MrxSupplierGroupCode)).ToListAsync());
-        var legacyAudit = await new AuditChangeQueryReader(context).ReadInitialSourcesAsync(
-            null, null, null, false, 50, null, MrxSupplierGroups.AuditBusinessArea, null, null);
-        Assert.Empty(legacyAudit);
+        var defaultAudit = await new AuditReportService(context, new SystemOperationRequestContext { Mode = SystemOperationEligibility.Default })
+            .GetAuditChangePageAsync(new() { BusinessArea = MrxSupplierGroups.AuditBusinessArea, SourceFamily = "DEFAULT" });
+        Assert.Empty(defaultAudit.Items);
+        var mrxAudit = await new AuditReportService(context, operation)
+            .GetAuditChangePageAsync(new() { BusinessArea = MrxSupplierGroups.AuditBusinessArea });
+        Assert.Single(mrxAudit.Items);
 
         operation.Mode = SystemOperationEligibility.Default;
         Assert.Null((await service.GetByIdAsync(fixture.IngredientIdString))!.MrxSupplierGroup);

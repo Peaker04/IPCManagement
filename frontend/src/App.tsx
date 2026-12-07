@@ -2,6 +2,7 @@ import { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './store/authContext';
 import { useAuth } from './store/useAuth';
+import { BootstrapLoadingView } from './components/workbench/BootstrapLoadingView';
 import { ProtectedRoute } from './routes/ProtectedRoute';
 import { AppShell } from './components/workbench/AppShell';
 import { RouteWorkbenchLoadingFallback } from './routes/RouteWorkbenchLoadingFallback';
@@ -53,6 +54,10 @@ function AuthorizedAppShell() {
   return <AppShell navigation={eligibleRoutes} homePath="/" loadingFallback={<RouteWorkbenchLoadingFallback />} />;
 }
 
+function DeferredBootstrapFallback() {
+  return <BootstrapLoadingView />;
+}
+
 export function App() {
   return (
     <AuthProvider
@@ -62,13 +67,7 @@ export function App() {
     >
       <BrowserRouter>
         <DirtyNavigationProvider>
-        <Suspense
-          fallback={
-            <div className="app-bootstrap" role="status">
-              Đang tải không gian làm việc…
-            </div>
-          }
-        >
+        <Suspense fallback={<DeferredBootstrapFallback />}>
         <Routes>
           {/* Public routes */}
           <Route path="/login" element={<LoginPage isReturnDestinationEligible={isEligibleDestination} />} />

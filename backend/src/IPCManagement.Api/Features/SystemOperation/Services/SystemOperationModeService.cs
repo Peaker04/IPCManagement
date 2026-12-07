@@ -72,7 +72,9 @@ public sealed class SystemOperationModeService(IpcManagementContext context, Sys
     }
 
     private Task<bool> HasWorkInProgressAsync(CancellationToken cancellationToken) =>
-        context.Reconciliationbatches.AsNoTracking().AnyAsync(x => x.Status == "DRAFT" || x.Status == "READY" || x.Status == "IN_PROGRESS", cancellationToken);
+        context.Reconciliationbatches.AsNoTracking().AnyAsync(
+            x => x.Status == "DRAFT" || x.Status == "READY" || x.Status == "TRANSFERRED" || x.Status == "IN_PROGRESS",
+            cancellationToken);
 
     public static string Label(string mode) => mode == SystemOperationEligibility.MaterialReconciliation ? "Đối chiếu nguyên liệu" : "Mặc định";
 }

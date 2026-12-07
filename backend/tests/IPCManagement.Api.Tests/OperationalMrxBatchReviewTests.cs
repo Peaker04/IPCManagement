@@ -11,6 +11,7 @@ using IPCManagement.Api.Data.Transactions;
 using IPCManagement.Api.Helpers;
 using IPCManagement.Api.Models.Entities;
 using IPCManagement.Api.Workflows.OperationalApprovals;
+using IPCManagement.Api.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 
@@ -70,7 +71,7 @@ public sealed class OperationalMrxBatchReviewTests
     public async Task Batch_review_denies_operating_roles(string role)
     {
         await using var db = Context();
-        var id = GuidHelper.NewId();
+        var id = db.EnsureUser().UserId;
         db.Systemoperationmodes.Add(new SystemOperationMode { Mode = "MATERIAL_RECONCILIATION", Version = 1, UpdatedBy = id });
         await db.SaveChangesAsync();
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Hub(db).GetPageAsync(Actor(id, role),
@@ -87,7 +88,7 @@ public sealed class OperationalMrxBatchReviewTests
         var menu = await db.Menuversions.SingleAsync();
         var customer = await db.Customers.SingleAsync();
         var amendment = new MenuAmendment { MenuAmendmentId = GuidHelper.NewId(), CustomerId = customer.CustomerId,
-            BaseMenuVersionId = menu.MenuVersionId, WeekStartDate = menu.WeekStartDate, Status = "PENDING_REVIEW",
+            BaseMenuVersionId = menu.MenuVersionId, OriginMode = "MATERIAL_RECONCILIATION", WeekStartDate = menu.WeekStartDate, Status = "PENDING_REVIEW",
             Reason = "Đổi món hai ngày", CreatedBy = fixture.ManagerId, CreatedAt = new DateTime(2026, 11, 16),
             ImpactSnapshotJson = System.Text.Json.JsonSerializer.Serialize(new IPCManagement.Api.Features.SampleData.Contracts.MenuAmendmentResultDto {
                 AffectedReconciliationBatchIds = [GuidHelper.ToGuidString(batch.BatchId)],
@@ -116,13 +117,13 @@ public sealed class OperationalMrxBatchReviewTests
         batch.CreatedAt = new DateTime(2030, 1, 1);
         for (var i = 0; i < 100; i++)
             db.Menuamendments.Add(new MenuAmendment { MenuAmendmentId = GuidHelper.NewId(), CustomerId = menu.CustomerId,
-                BaseMenuVersionId = menu.MenuVersionId, WeekStartDate = menu.WeekStartDate, Status = "PENDING_REVIEW",
+                BaseMenuVersionId = menu.MenuVersionId, OriginMode = "MATERIAL_RECONCILIATION", WeekStartDate = menu.WeekStartDate, Status = "PENDING_REVIEW",
                 Reason = "Earlier valid evidence", CreatedBy = fixture.ManagerId, CreatedAt = new DateTime(2026, 1, 1).AddSeconds(i),
                 ImpactSnapshotJson = System.Text.Json.JsonSerializer.Serialize(new IPCManagement.Api.Features.SampleData.Contracts.MenuAmendmentResultDto {
                     AffectedReconciliationBatchIds = [GuidHelper.ToGuidString(batch.BatchId)] }) });
         var brokenId = GuidHelper.NewId();
         db.Menuamendments.Add(new MenuAmendment { MenuAmendmentId = brokenId, CustomerId = menu.CustomerId,
-            BaseMenuVersionId = menu.MenuVersionId, WeekStartDate = menu.WeekStartDate, Status = "PENDING_REVIEW",
+            BaseMenuVersionId = menu.MenuVersionId, OriginMode = "MATERIAL_RECONCILIATION", WeekStartDate = menu.WeekStartDate, Status = "PENDING_REVIEW",
             Reason = "Invalid historical snapshot", CreatedBy = fixture.ManagerId, CreatedAt = new DateTime(2027, 1, 1),
             ImpactSnapshotJson = "{invalid-json" });
         await db.SaveChangesAsync();
@@ -140,7 +141,7 @@ public sealed class OperationalMrxBatchReviewTests
         await using var fixture = await ReconciliationSupplementalDemandTests.Fixture.CreateAsync();
         var db = fixture.Db; var menu = await db.Menuversions.SingleAsync();
         var item = new MenuAmendment { MenuAmendmentId = GuidHelper.NewId(), CustomerId = menu.CustomerId,
-            BaseMenuVersionId = menu.MenuVersionId, WeekStartDate = menu.WeekStartDate, Status = "PENDING_REVIEW",
+            BaseMenuVersionId = menu.MenuVersionId, OriginMode = "MATERIAL_RECONCILIATION", WeekStartDate = menu.WeekStartDate, Status = "PENDING_REVIEW",
             Reason = "First source request before batch creation", CreatedBy = fixture.WarehouseId,
             CreatedAt = new DateTime(2026, 11, 16), ImpactSnapshotJson = "{}" };
         db.Menuamendments.Add(item); await db.SaveChangesAsync();
@@ -161,6 +162,7 @@ public sealed class OperationalMrxBatchReviewTests
         var db = fixture.Db; var menu = await db.Menuversions.SingleAsync();
         var item = new MenuAmendment { MenuAmendmentId = GuidHelper.NewId(), CustomerId = menu.CustomerId,
             BaseMenuVersionId = action == "mrx-reject-default" ? null : menu.MenuVersionId,
+            OriginMode = action == "mrx-reject-default" ? "DEFAULT" : "MATERIAL_RECONCILIATION",
             WeekStartDate = menu.WeekStartDate, Status = action == "default-execute-mrx" ? "APPROVED_FOR_EXECUTION" : "PENDING_REVIEW",
             Reason = "Mode boundary probe", CreatedBy = fixture.WarehouseId, ReviewedBy = fixture.WarehouseId,
             ReviewedAt = DateTime.UtcNow, CreatedAt = DateTime.UtcNow, ImpactSnapshotJson = "{}" };
@@ -287,7 +289,7 @@ public sealed class OperationalMrxBatchReviewTests
         var menu = await f.Db.Menuversions.SingleAsync();
         var start = new DateTime(2026, 11, 1);
         var amendments = Enumerable.Range(0, 151).Select(index => new MenuAmendment {
-            MenuAmendmentId = GuidHelper.NewId(), CustomerId = menu.CustomerId, BaseMenuVersionId = menu.MenuVersionId,
+            MenuAmendmentId = GuidHelper.NewId(), CustomerId = menu.CustomerId, BaseMenuVersionId = menu.MenuVersionId, OriginMode = "MATERIAL_RECONCILIATION",
             WeekStartDate = menu.WeekStartDate, Status = "PENDING_REVIEW", Reason = "Đổi món",
             CreatedBy = f.ManagerId, CreatedAt = start.AddMinutes(Math.Min(index, 149)), ImpactSnapshotJson = "{}"
         }).ToList();
@@ -330,8 +332,7 @@ public sealed class OperationalMrxBatchReviewTests
         return (batches, new(db, batches, request));
     }
 
-    private static IpcManagementContext Context() => new(new DbContextOptionsBuilder<IpcManagementContext>()
-        .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+    private static IpcManagementContext Context() => SqliteRelationalTestDatabase.CreateSingleContext();
     private static OperationalApprovalService Hub(IpcManagementContext db) => new(db,
         Substitute.For<IApprovalInboxService>(), Substitute.For<IApprovalWorkflowService>(),
         Substitute.For<IMenuAmendmentService>(), Substitute.For<IApprovalRoutingService>());
@@ -339,12 +340,13 @@ public sealed class OperationalMrxBatchReviewTests
         new Claim(ClaimTypes.NameIdentifier, GuidHelper.ToGuidString(id)), new Claim(ClaimTypes.Role, role)], "test"));
     private static ReconciliationBatch AddBatch(IpcManagementContext db, byte[] actor, string code, string status)
     {
-        var customer = new Customer { CustomerId = GuidHelper.NewId(), CustomerCode = code, CustomerName = code, IsActive = true };
-        var menu = new MenuVersion { MenuVersionId = GuidHelper.NewId(), Customer = customer, CustomerId = customer.CustomerId,
-            WeekStartDate = new DateOnly(2026, 11, 30), Status = "PUBLISHED" };
+        db.EnsureUser(actor);
+        var customer = db.EnsureCustomer(code: code, name: code);
+        var menu = db.EnsureMenuVersion(customerId: customer.CustomerId, createdBy: actor, weekStartDate: new DateOnly(2026, 11, 30));
+        var importBatch = db.EnsureQuantityImportBatch(menuVersionId: menu.MenuVersionId, importedBy: actor);
         var batch = new ReconciliationBatch { BatchId = GuidHelper.NewId(), MenuVersionId = menu.MenuVersionId,
-            QuantityImportBatchId = GuidHelper.NewId(), Status = status, Version = 2, CreatedBy = actor, CreatedAt = new DateTime(2026, 11, 16) };
-        db.Customers.Add(customer); db.Menuversions.Add(menu); db.Reconciliationbatches.Add(batch);
+            QuantityImportBatchId = importBatch.ImportBatchId, Status = status, Version = 2, CreatedBy = actor, CreatedAt = new DateTime(2026, 11, 16) };
+        db.Reconciliationbatches.Add(batch);
         return batch;
     }
 }

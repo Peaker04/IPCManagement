@@ -155,9 +155,15 @@ public sealed class ReconciliationReportsService(
         }
 
         var customerOptions = await context.Customers.AsNoTracking()
-            .Where(customer => (canReadSource && customer.IsActive != false)
+            .Where(customer => (customerId != null && customer.CustomerId == customerId)
                 || context.Menuversions.Any(menu => menu.CustomerId == customer.CustomerId
-                    && context.Reconciliationbatches.Any(batch => batch.MenuVersionId == menu.MenuVersionId)))
+                    && (request.WeekFrom == null || menu.WeekStartDate >= request.WeekFrom)
+                    && (request.WeekTo == null || menu.WeekStartDate <= request.WeekTo)
+                    && context.Reconciliationbatches.Any(batch => batch.MenuVersionId == menu.MenuVersionId))
+                || (canDecide && MrxMenuAmendmentCoordinator.PendingSourceChanges(context).Any(m =>
+                    m.CustomerId == customer.CustomerId
+                    && (request.WeekFrom == null || m.WeekStartDate >= request.WeekFrom)
+                    && (request.WeekTo == null || m.WeekStartDate <= request.WeekTo))))
             .OrderBy(customer => customer.CustomerCode)
             .Select(customer => new MrxCustomerOptionDto(GuidHelper.ToGuidString(customer.CustomerId), customer.CustomerCode, customer.CustomerName))
             .ToListAsync(token);
@@ -309,6 +315,8 @@ public sealed class ReconciliationReportsService(
             if (diff == 0 && status is not ("PURPOSE_SHORTAGE" or "ALLOCATION_REQUIRES_REVIEW")) continue;
 
             dailyDispositions.TryGetValue(dHex, out var disp);
+            if (disp is not null && !ReconciliationDailyIssuePolicy.IsActiveDispositionValid(disp.Reason, disp.DisposedAt, netIssue.LatestReturnReceivedAt))
+                disp = null;
             var notes = auditNotes.GetValueOrDefault(GuidHelper.ToGuidString(d.DailyLineId)) ?? [];
 
             var shiftName = shiftNameByDailyHex.GetValueOrDefault(dHex, "Cả ngày");
@@ -457,17 +465,19 @@ public sealed class ReconciliationReportsService(
             var mvHex = Convert.ToHexString(b.MenuVersionId);
             menuVersions.TryGetValue(mvHex, out var mv);
 
-            var totalReq = b.Lines.Sum(l => l.RequiredQuantity) + extraByBatch.GetValueOrDefault(Convert.ToHexString(b.BatchId));
+            var unitName = b.Lines.Select(line => Convert.ToHexString(line.CanonicalUnitId)).Distinct().Count() == 1
+                ? b.Lines.First().CanonicalUnit.UnitName : null;
+            var totalReq = DecimalPolicy.RoundQuantity(b.Lines.Sum(l => l.RequiredQuantity) + extraByBatch.GetValueOrDefault(Convert.ToHexString(b.BatchId)));
             dailyLinesByBatch.TryGetValue(Convert.ToHexString(b.BatchId), out var batchDailyLines);
             decimal? totalIss = null;
             if (batchDailyLines is { Count: > 0 }
-                && batchDailyLines.Sum(line => line.RequiredQuantity + extraByDaily.GetValueOrDefault(Convert.ToHexString(line.DailyLineId))) == totalReq
+                && DecimalPolicy.RoundQuantity(batchDailyLines.Sum(line => line.RequiredQuantity + extraByDaily.GetValueOrDefault(Convert.ToHexString(line.DailyLineId)))) == totalReq
                 && batchDailyLines.All(line => line.RequiredQuantity + extraByDaily.GetValueOrDefault(Convert.ToHexString(line.DailyLineId)) <= 0
                     || netIssues.ContainsKey(Convert.ToHexString(line.DailyLineId))))
             {
-                totalIss = batchDailyLines.Sum(line =>
+                totalIss = DecimalPolicy.RoundQuantity(batchDailyLines.Sum(line =>
                     netIssues.TryGetValue(Convert.ToHexString(line.DailyLineId), out var netIssue)
-                        ? netIssue.NetIssuedQuantity : 0m);
+                        ? netIssue.NetIssuedQuantity : 0m));
             }
             var diff = totalIss is { } issued
                 ? DecimalPolicy.RoundQuantity(issued - totalReq)
@@ -496,8 +506,7 @@ public sealed class ReconciliationReportsService(
                 totalIss,
                 diff)
             {
-                QuantityUnitName = b.Lines.Select(line => Convert.ToHexString(line.CanonicalUnitId)).Distinct().Count() == 1
-                    ? b.Lines.First().CanonicalUnit.UnitName : null
+                QuantityUnitName = unitName
             });
         }
 
@@ -534,11 +543,12 @@ public sealed class ReconciliationReportsService(
 
     public async IAsyncEnumerable<MrxAuditTrailRowDto> StreamAuditTrailExportAsync(
         string? batchId,
+        string? search = null,
         [EnumeratorCancellation] CancellationToken token = default)
     {
         EnsureReconciliationMode();
         var reader = new MrxAuditTrailReader(context, LoadUserNamesByIdsAsync);
-        await foreach (var row in reader.StreamAuditTrailExportAsync(batchId, token))
+        await foreach (var row in reader.StreamAuditTrailExportAsync(batchId, search, token))
             yield return row;
     }
 
@@ -549,10 +559,7 @@ public sealed class ReconciliationReportsService(
         var distinctIds = userIds.Distinct(ByteArrayComparer.Instance).ToList();
         if (distinctIds.Count == 0)
             return new Dictionary<string, string>(StringComparer.Ordinal);
-        var users = string.Equals(context.Database.ProviderName, "Microsoft.EntityFrameworkCore.InMemory", StringComparison.Ordinal)
-            ? (await context.Users.AsNoTracking().ToListAsync(token))
-                .Where(user => distinctIds.Any(id => id.AsSpan().SequenceEqual(user.UserId))).ToList()
-            : await context.Users.AsNoTracking().Where(user => distinctIds.Contains(user.UserId)).ToListAsync(token);
+        var users = await context.Users.AsNoTracking().Where(user => distinctIds.Contains(user.UserId)).ToListAsync(token);
         return users.ToDictionary(
             user => Convert.ToHexString(user.UserId),
             user => user.FullName ?? user.Username,

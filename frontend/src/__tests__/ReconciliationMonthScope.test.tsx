@@ -346,4 +346,47 @@ describe('Reconciliation business-month scope', () => {
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'Chọn lô đối soát' })).toHaveValue('linked'));
     expect(screen.getByLabelText('Địa chỉ đối soát')).toHaveTextContent('batchId=linked');
   });
+
+  it('switches cleanly to an unbatched customer from an explicit batchId link without snapping back', async () => {
+    const wl = { customerId: 'customer-wl', customerCode: 'WL', customerName: 'WENDLER' };
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname.endsWith('/system-operation-mode')) {
+        return Response.json({ success: true, data: { mode: 'MATERIAL_RECONCILIATION', label: 'Đối soát', version: 1, updatedAt: '2026-09-21', reasonRequired: false, capabilities: { navigation: [], pageTabs: {} } } });
+      }
+      if (url.pathname.endsWith('/coordination/customers')) {
+        return Response.json({ success: true, data: [...customers, wl] });
+      }
+      if (url.pathname.endsWith('/reconciliation/batches')) {
+        const cid = url.searchParams.get('CustomerId');
+        const rows = cid === 'customer-1' ? [batch('dav-batch', '2026-09-21', customers[0])] : [];
+        return Response.json({ success: true, data: page(rows, 1, 5) });
+      }
+      if (url.pathname.endsWith('/reconciliation/batches/dav-batch')) {
+        return Response.json({ success: true, data: batch('dav-batch', '2026-09-21', customers[0]) });
+      }
+      throw new Error(`Unexpected request: ${url.pathname}`);
+    });
+    open('/reconciliation?batchId=dav-batch&date=2026-09-21&month=2026-09');
+    expect(await screen.findByText('Nguyên liệu dav-batch')).toBeVisible();
+    const customerSelect = screen.getByRole('combobox', { name: 'Chọn khách hàng đối soát' });
+    expect(customerSelect).toHaveValue('DAV');
+    await userEvent.selectOptions(customerSelect, 'WL');
+    expect(await screen.findByRole('heading', { name: 'Chưa có lô đối soát cho tháng 09/2026' })).toBeVisible();
+    expect(customerSelect).toHaveValue('WL');
+    expect(fetchSpy.mock.calls.filter(([input]) => String(input).includes('/reconciliation/batches/dav-batch'))).toHaveLength(1);
+  });
+
+  it('recovers the target batch after round-tripping months 11 -> 9 -> 11', async () => {
+    const novBatch = batch('nov-batch', '2026-11-23', customers[1]);
+    const septBatch = batch('sept-batch', '2026-09-21', customers[1]);
+    transport([novBatch, septBatch]);
+    open('/reconciliation?customerId=customer-2&month=2026-11&date=2026-11-23&batchId=nov-batch');
+    expect(await screen.findByText('Nguyên liệu nov-batch')).toBeVisible();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Tháng đối soát' }), '9');
+    expect(await screen.findByText('Nguyên liệu sept-batch')).toBeVisible();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Tháng đối soát' }), '11');
+    expect(await screen.findByText('Nguyên liệu nov-batch')).toBeVisible();
+    expect(screen.getByRole('combobox', { name: 'Chọn lô đối soát' })).toHaveValue('nov-batch');
+  });
 });

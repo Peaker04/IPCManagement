@@ -312,14 +312,17 @@ test(`@G6-Direct-Source-Edit ${schedule}: source correction preserves issued dat
   const outputs: Record<string, string[][]> = {};
   for (const format of ['csv', 'xlsx'] as const) {
     const download = beptruongPage.waitForEvent('download');
-    if (format === 'csv') await beptruongPage.getByRole('button', { name: 'Tải CSV cả lô', exact: true }).click();
+    if (format === 'csv') {
+      await beptruongPage.getByRole('button', { name: 'Tải / In', exact: true }).click();
+      await beptruongPage.getByRole('button', { name: 'Tải CSV cả lô', exact: true }).click();
+    }
     else await downloadRetainedMrxWorkbook(beptruongPage, `/api/reconciliation/batches/${batchId}/kitchen-cooking/xlsx`);
     const file = path.join(evidence, `source-tail-menu.${format}`);
     await (await download).saveAs(file);
     outputs[format] = parseCookingFile(file, format);
     expect(outputs[format]).toHaveLength(cooking.rows.length + 1);
     expect(outputs[format][0]).toHaveLength(14);
-    for (const row of outputs[format].slice(1)) expect(row.slice(11)).toEqual([identity.label, date(0).split('-').reverse().join('/'), date(6).split('-').reverse().join('/')]);
+    for (const row of outputs[format].slice(1)) expect(row.slice(11)).toEqual([identity.label, date(0).split('-').reverse().join('/'), date(5).split('-').reverse().join('/')]);
   }
   expect(outputs.xlsx).toEqual(outputs.csv);
   expect(dbVerifier.query('CHECKSUM TABLE currentstock,currentstocklots,stockmovements,inventoryissues,inventoryissuelines,reconciliationbatches,reconciliationbatchdailylines;')).toEqual(beforeChef);
@@ -899,7 +902,7 @@ test(`@G6-Menu-Coverage ${scenario}: four sections preserve source and independe
     unitName: row.unitName, bom: row.bomQuantityPerServing?.toFixed(6), waste: row.wasteRatePercent?.toFixed(6), total: row.totalRequiredQuantity.toFixed(6) }))))
     .toEqual(sortedRows([...wantedCooking]));
   const fileRows = wantedCooking.map((row) => {
-    const day = new Date(`${row.serviceDate}T00:00:00Z`), last = new Date(`${scope.weekStartDate}T00:00:00Z`); last.setUTCDate(last.getUTCDate() + 6);
+    const day = new Date(`${row.serviceDate}T00:00:00Z`), last = new Date(`${scope.weekStartDate}T00:00:00Z`); last.setUTCDate(last.getUTCDate() + 5);
     const formatted = (value: string) => value.slice(0, 10).split('-').reverse().join('/');
     return [formatted(row.serviceDate), `Thứ ${day.getUTCDay() + 1}`, row.shiftName, row.menuVariant, row.dishName, String(row.servings), row.ingredientName,
       row.unitName, row.bom, row.waste, row.total, 'ANV - AMANN', formatted(scope.weekStartDate), formatted(last.toISOString())];
@@ -907,7 +910,10 @@ test(`@G6-Menu-Coverage ${scenario}: four sections preserve source and independe
   const exports: Record<string, string[][]> = {};
   for (const format of ['csv', 'xlsx'] as const) {
     const download = beptruongPage.waitForEvent('download');
-    if (format === 'csv') await beptruongPage.getByRole('button', { name: 'Tải CSV cả lô', exact: true }).click();
+    if (format === 'csv') {
+      await beptruongPage.getByRole('button', { name: 'Tải / In', exact: true }).click();
+      await beptruongPage.getByRole('button', { name: 'Tải CSV cả lô', exact: true }).click();
+    }
     else await downloadRetainedMrxWorkbook(beptruongPage, `/api/reconciliation/batches/${batchId}/kitchen-cooking/xlsx`);
     const file = path.join(evidence, `menu-coverage-chef.${format}`); await (await download).saveAs(file);
     exports[format] = parseCookingFile(file, format);

@@ -77,6 +77,7 @@ public sealed class ReviewMenuAmendmentRequest
 {
     public bool Approved { get; set; }
     public string? Reason { get; set; }
+    public long? ExpectedBatchVersion { get; set; }
 }
 
 public sealed class BreakGlassMenuAmendmentRequest

@@ -216,7 +216,7 @@ internal sealed class WeeklyMenuImportService(
         decimal priceTierAmount,
         CancellationToken cancellationToken)
     {
-        var result = await resultBuilder.BuildAsync(plan, customer, committed: false, cancellationToken);
+        var result = await resultBuilder.BuildAsync(plan, customer, committed: false, cancellationToken, priceTierAmount);
         var analysis = await AnalyzeMrxReimportAsync(plan, customer, priceTierAmount, cancellationToken);
         result.MrxDayOutcomes = analysis?.Outcomes;
         return result;
@@ -279,6 +279,7 @@ internal sealed class WeeklyMenuImportService(
                 {
                     MenuAmendmentId = GuidHelper.NewId(), CustomerId = prepared.Customer.CustomerId,
                     WeekStartDate = prepared.Plan.WeekStartDate, BaseMenuVersionId = analysis.Batch.MenuVersionId,
+                    OriginMode = SystemOperationEligibility.MaterialReconciliation,
                     Status = "PENDING_REVIEW", Reason = request.Reason, ImpactSnapshotJson = JsonSerializer.Serialize(impact),
                     CreatedBy = actorId, CreatedAt = DateTime.UtcNow,
                     Lines = impact.ImpactLines.Select(item => new MenuAmendmentLine
@@ -363,9 +364,7 @@ internal sealed class WeeklyMenuImportService(
             || (weekTier is null && schedules.Count == 0))
             throw new BusinessRuleException("Import lại không hỗ trợ đổi định mức của tuần đã có lô đối soát. Vui lòng giữ định mức đã lưu.");
 
-        var locked = batch.Status == "COMPLETED"
-            ? schedules.Select(item => item.ServiceDate).ToHashSet()
-            : await sourceChangeGateway.GetLockedDatesAsync(batch.BatchId, cancellationToken);
+        var locked = await sourceChangeGateway.GetLockedDatesAsync(batch.BatchId, cancellationToken);
 
         var current = schedules.SelectMany(schedule => schedule.Menu.Menuitems.Select(item =>
         {

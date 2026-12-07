@@ -2478,6 +2478,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "priceTierAmount",
+            "in": "query",
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
           }
         ],
         "responses": {
@@ -11769,24 +11777,6 @@
         ],
         "parameters": [
           {
-            "name": "pageNumber",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "default": 1
-            }
-          },
-          {
-            "name": "pageSize",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "default": 50
-            }
-          },
-          {
             "name": "CustomerId",
             "in": "query",
             "schema": {
@@ -11888,6 +11878,13 @@
         "parameters": [
           {
             "name": "batchId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
             "in": "query",
             "schema": {
               "type": "string"
@@ -12073,6 +12070,13 @@
         "parameters": [
           {
             "name": "batchId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
             "in": "query",
             "schema": {
               "type": "string"
@@ -39368,6 +39372,63 @@
         },
         "additionalProperties": false
       },
+      "QuantityDiagnosticGroupDto": {
+        "required": [
+          "code",
+          "dishName",
+          "occurrenceCount",
+          "occurrences",
+          "summary"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "dishId": {
+            "type": "string",
+            "nullable": true
+          },
+          "dishCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "dishName": {
+            "type": "string"
+          },
+          "occurrenceCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "occurrences": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuantityDiagnosticOccurrenceDto"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "QuantityDiagnosticOccurrenceDto": {
+        "required": [
+          "serviceDate",
+          "shift"
+        ],
+        "type": "object",
+        "properties": {
+          "serviceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "shift": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "QuantityImportBatch": {
         "required": [
           "batchCode",
@@ -39691,6 +39752,13 @@
             "items": {
               "type": "string"
             }
+          },
+          "diagnosticGroups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuantityDiagnosticGroupDto"
+            },
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -39873,6 +39941,13 @@
           },
           "page": {
             "$ref": "#/components/schemas/QuantityMaterialInspectionDtoPagedResponseDto"
+          },
+          "diagnosticGroups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuantityDiagnosticGroupDto"
+            },
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -39994,6 +40069,13 @@
           },
           "page": {
             "$ref": "#/components/schemas/QuantityPlanInspectionDtoPagedResponseDto"
+          },
+          "diagnosticGroups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuantityDiagnosticGroupDto"
+            },
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -44357,6 +44439,11 @@
           },
           "reason": {
             "type": "string",
+            "nullable": true
+          },
+          "expectedBatchVersion": {
+            "type": "integer",
+            "format": "int64",
             "nullable": true
           }
         },

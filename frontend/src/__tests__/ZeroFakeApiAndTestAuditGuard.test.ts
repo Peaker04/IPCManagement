@@ -2,8 +2,10 @@ import { describe, it, expect, vi } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import ts from 'typescript';
 
 const API_DIR = path.resolve(__dirname, '../api');
+const TESTS_DIR = path.resolve(__dirname);
 const FRONTEND_DIR = path.resolve(__dirname, '../..');
 const REPO_ROOT = path.resolve(FRONTEND_DIR, '..');
 
@@ -20,8 +22,128 @@ const BANNED_PATTERNS = [
   /['"]wh-1['"]/,
 ];
 
-describe('Rule TA-5: Zero Fake API Data & Anti-Bogus Verification Gate', () => {
-  it('strictly forbids any fake baseline generators, mock seeds, or synthetic fixtures in src/api/*.ts', () => {
+const TA1_BANNED_TEST_TOKENS = [
+  "'TRIGGER_VARIANCE'",
+  '"TRIGGER_VARIANCE"',
+  "'DAILY_LINEAGE_READY'",
+  '"DAILY_LINEAGE_READY"',
+  "'LEGACY_DAILY_DECOMPOSITION_MISSING'",
+  '"LEGACY_DAILY_DECOMPOSITION_MISSING"',
+  "'mock-admin-token'",
+  '"mock-admin-token"',
+];
+
+const TRANSPORT_IDENTIFIERS = new Set([
+  'apiClient',
+  'apiClientWithMeta',
+  'downloadAuthenticatedFile',
+  'fetch',
+]);
+
+function getPropertyNameText(name: ts.PropertyName | undefined): string {
+  if (!name) return '<anonymous>';
+  if (ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name)) {
+    return name.text;
+  }
+  return name.getText();
+}
+
+function collectAstViolationsForApiFile(fileName: string, content: string): string[] {
+  const violations: string[] = [];
+  const sourceFile = ts.createSourceFile(fileName, content, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+
+  const inspectCatchClause = (catchNode: ts.CatchClause) => {
+    const checkReturn = (node: ts.Node) => {
+      if (ts.isReturnStatement(node) && node.expression) {
+        const expr = node.expression;
+        if (
+          ts.isObjectLiteralExpression(expr) ||
+          ts.isArrayLiteralExpression(expr) ||
+          expr.kind === ts.SyntaxKind.TrueKeyword ||
+          (ts.isCallExpression(expr) && /baseline|mock|fallback/i.test(expr.expression.getText(sourceFile)))
+        ) {
+          violations.push(`${fileName}: CatchClause returns synthetic fallback value: ${node.getText(sourceFile)}`);
+        }
+      }
+      ts.forEachChild(node, checkReturn);
+    };
+    ts.forEachChild(catchNode.block, checkReturn);
+  };
+
+  const inspectApiObject = (apiName: string, objLiteral: ts.ObjectLiteralExpression) => {
+    const siblingMethods = new Set<string>();
+    for (const prop of objLiteral.properties) {
+      if ((ts.isMethodDeclaration(prop) || ts.isPropertyAssignment(prop)) && prop.name) {
+        siblingMethods.add(getPropertyNameText(prop.name));
+      }
+    }
+
+    for (const prop of objLiteral.properties) {
+      if (!ts.isMethodDeclaration(prop) && !ts.isPropertyAssignment(prop)) continue;
+      const memberName = getPropertyNameText(prop.name);
+      const bodyNode = ts.isMethodDeclaration(prop) ? prop.body : prop.initializer;
+      if (!bodyNode) continue;
+
+      let callsTransport = false;
+      let callsSiblingOrOtherApi = false;
+      let buildsApiUrl = false;
+
+      if (memberName.endsWith('Url')) {
+        if (ts.isArrowFunction(bodyNode) && !ts.isBlock(bodyNode.body)) {
+          if (bodyNode.body.getText(sourceFile).includes('/api/')) buildsApiUrl = true;
+        }
+      }
+      const visitBody = (node: ts.Node) => {
+        if (ts.isCallExpression(node)) {
+          const callee = node.expression;
+          if (ts.isIdentifier(callee) && TRANSPORT_IDENTIFIERS.has(callee.text)) {
+            callsTransport = true;
+          } else if (ts.isPropertyAccessExpression(callee)) {
+            const target = callee.expression;
+            const method = callee.name.text;
+            if (target.kind === ts.SyntaxKind.ThisKeyword && siblingMethods.has(method)) {
+              callsSiblingOrOtherApi = true;
+            } else if (ts.isIdentifier(target) && (target.text.endsWith('Api') || TRANSPORT_IDENTIFIERS.has(target.text))) {
+              callsSiblingOrOtherApi = true;
+            }
+          }
+        }
+        if (memberName.endsWith('Url') && ts.isReturnStatement(node) && node.expression) {
+          const retText = node.expression.getText(sourceFile);
+          if (retText.includes('/api/')) buildsApiUrl = true;
+        }
+        ts.forEachChild(node, visitBody);
+      };
+      ts.forEachChild(bodyNode, visitBody);
+
+      if (!callsTransport && !callsSiblingOrOtherApi && !buildsApiUrl) {
+        violations.push(`${fileName}: ${apiName}.${memberName} does not invoke apiClient/fetch or a sibling *Api transport method.`);
+      }
+    }
+  };
+
+  const walk = (node: ts.Node) => {
+    if (ts.isCatchClause(node)) {
+      inspectCatchClause(node);
+    }
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.name.text.endsWith('Api') &&
+      node.initializer &&
+      ts.isObjectLiteralExpression(node.initializer)
+    ) {
+      inspectApiObject(node.name.text, node.initializer);
+    }
+    ts.forEachChild(node, walk);
+  };
+
+  ts.forEachChild(sourceFile, walk);
+  return violations;
+}
+
+describe('Rule TA-5 & TA-1: Zero Fake API Data & Anti-Bogus Verification Gate', () => {
+  it('strictly forbids fake baseline generators, mock seeds, or synthetic catch fallbacks in src/api/*.ts via TypeScript AST', () => {
     const apiFiles = fs
       .readdirSync(API_DIR)
       .filter((file: string) => file.endsWith('.ts') && !file.endsWith('.test.ts') && file !== 'client.ts');
@@ -32,42 +154,54 @@ describe('Rule TA-5: Zero Fake API Data & Anti-Bogus Verification Gate', () => {
       const filePath = path.join(API_DIR, file);
       const content = fs.readFileSync(filePath, 'utf-8');
 
-      // 1. Check for banned patterns
       for (const pattern of BANNED_PATTERNS) {
         const match = content.match(pattern);
-        expect(
-          match,
-          `File ${file} contains banned fake data pattern: ${pattern}`
-        ).toBeNull();
+        expect(match, `File ${file} contains banned fake data pattern: ${pattern}`).toBeNull();
       }
 
-      // 2. Check for catch blocks swallowing errors to return fake data or fake success
-      const catchMatches = content.match(/catch\s*(?:\([^)]*\))?\s*\{([^}]*)\}/g) || [];
-      for (const catchBlock of catchMatches) {
-        expect(
-          catchBlock,
-          `File ${file} contains a catch block returning fallback dummy data: ${catchBlock}`
-        ).not.toMatch(/return\s+(?:\{|\[|getBaseline)/);
-      }
+      const astViolations = collectAstViolationsForApiFile(file, content);
+      expect(astViolations, `AST violations in ${file}:\n${astViolations.join('\n')}`).toEqual([]);
     }
   });
 
-  it('strictly ensures every exported API method invokes apiClient', () => {
-    const apiFiles = fs
-      .readdirSync(API_DIR)
-      .filter((file: string) => file.endsWith('.ts') && !file.endsWith('.test.ts') && file !== 'client.ts');
+  it('forbids retired TA-1 fake tokens and non-Admin wildcard permissions in src/__tests__ and tests/browser', () => {
+    const dirsToScan = [TESTS_DIR, path.resolve(FRONTEND_DIR, 'tests/browser')];
+    const testFiles = dirsToScan.flatMap((dir) =>
+      fs.existsSync(dir)
+        ? fs
+            .readdirSync(dir)
+            .filter((file: string) => (file.endsWith('.ts') || file.endsWith('.tsx')) && file !== 'ZeroFakeApiAndTestAuditGuard.test.ts')
+            .map((file: string) => path.join(dir, file))
+        : []
+    );
 
-    for (const file of apiFiles) {
-      const filePath = path.join(API_DIR, file);
-      const content = fs.readFileSync(filePath, 'utf-8');
+    expect(testFiles.length).toBeGreaterThan(10);
 
-      // Every exported API object must use the real client; pure helpers may share this folder.
-      if (/export\s+const\s+\w+Api\s*=/.test(content)) {
-        expect(
-          content.includes('apiClient'),
-          `File ${file} exports an API object without apiClient network calls!`
-        ).toBe(true);
+    for (const fullPath of testFiles) {
+      const file = path.relative(FRONTEND_DIR, fullPath);
+      const content = fs.readFileSync(fullPath, 'utf-8');
+      for (const token of TA1_BANNED_TEST_TOKENS) {
+        expect(content.includes(token), `Test file ${file} contains retired TA-1 token ${token}`).toBe(false);
       }
+
+      const sourceFile = ts.createSourceFile(file, content, ts.ScriptTarget.Latest, true, file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+      const walk = (node: ts.Node) => {
+        if (ts.isObjectLiteralExpression(node)) {
+          let isNonAdmin = false;
+          let hasWildcardPerms = false;
+          for (const prop of node.properties) {
+            if (!ts.isPropertyAssignment(prop) || !prop.name) continue;
+            const key = getPropertyNameText(prop.name);
+            const val = prop.initializer.getText(sourceFile).trim();
+            if (key === 'isAdminFullAccess' && val === 'false') isNonAdmin = true;
+            if (key === 'roleCode' && !['ADMIN', 'Admin'].includes(val.replace(/['"]/g, ''))) isNonAdmin = true;
+            if (key === 'permissions' && /^\[\s*['"]\*['"]\s*\]$/.test(val)) hasWildcardPerms = true;
+          }
+          expect(isNonAdmin && hasWildcardPerms, `${file} pairs non-Admin role with wildcard permissions: ['*']`).toBe(false);
+        }
+        ts.forEachChild(node, walk);
+      };
+      ts.forEachChild(sourceFile, walk);
     }
   });
 

@@ -12,11 +12,12 @@ import { VietnameseDateInput } from '../../components/ui/vietnamese-date-input';
 import { weeklyMenuApi, type WeeklyMenuImportHistoryItem, type WeeklyMenuImportSnapshot } from '../../api/weeklyMenuApi';
 import { isWeekStartDate, toIsoDate, toVietnameseDate } from '../../utils/dates';
 import { downloadAuthenticatedFile } from '../../utils/fileDownload';
-import type { CustomerOption } from '../../types';
+import type { CustomerOption, OperationalMode } from '../../types';
 import { useSupportedPriceTiers } from '../../hooks/useSupportedPriceTiers';
 import { useWeeklyMenuImportItems } from './hooks/useWeeklyMenuImportItems';
 import { WeeklyMenuImportPreview } from './WeeklyMenuImportPreview';
 import { getMrxDishSlotLabel, getMrxShiftLabel } from '../../constants/mrxConstants';
+import { useOptionalAuth } from '../../store/useAuth';
 
 interface WeeklyMenuImportModalProps {
   isOpen: boolean;
@@ -43,6 +44,8 @@ export function WeeklyMenuImportModal({
   blockedScope,
   onImportSuccess,
 }: WeeklyMenuImportModalProps) {
+  const auth = useOptionalAuth();
+  const operationalMode = auth?.operationalMode ?? ((typeof localStorage !== 'undefined' ? localStorage.getItem('ipc_v3_mode') : null) as OperationalMode) ?? 'DEFAULT';
   const { tiers, isLoading: isLoadingTiers, error: tierError, retry: retryTiers } = useSupportedPriceTiers(isOpen);
   const imports = useWeeklyMenuImportItems({ customerId: initialCustomerId || customers[0]?.customerId || '', weekStartDate: initialWeekStartDate, scopeIntent: initialScopeIntent }, tierError || isLoadingTiers ? [] : tiers, blockedScope);
   const [selectedItemId, setSelectedItemId] = useState('');
@@ -145,11 +148,11 @@ export function WeeklyMenuImportModal({
   };
 
   const handleDownloadTemplate = async () => {
-    if (!hasValidWeek || isDownloading) return;
+    if (!selectedCustomerId || !hasValidWeek || item.priceTierAmount === null || isDownloading) return;
     setIsDownloading(true);
     setError(null);
     try {
-      const url = weeklyMenuApi.getWeeklyMenuTemplateUrl(selectedCustomerId, toIsoDate(weekStartDate));
+      const url = weeklyMenuApi.getWeeklyMenuTemplateUrl(selectedCustomerId, toIsoDate(weekStartDate), item.priceTierAmount);
       await downloadAuthenticatedFile(url);
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Không thể tải mẫu thực đơn. Vui lòng thử lại.'); }
     finally { setIsDownloading(false); }
@@ -206,7 +209,8 @@ export function WeeklyMenuImportModal({
               variant="outline"
               size="sm"
               onClick={() => void handleDownloadTemplate()}
-              disabled={isDownloading || !selectedCustomerId || !hasValidWeek}
+              disabled={isDownloading || !selectedCustomerId || !hasValidWeek || item.priceTierAmount === null}
+              title={item.priceTierAmount === null ? 'Chọn mức giá suất ăn trước khi tải file mẫu' : `Tải file mẫu Excel (${item.priceTierAmount / 1000}k)`}
             >
               Tải file mẫu Excel
             </Button>
@@ -560,7 +564,7 @@ export function WeeklyMenuImportModal({
               disabled={isLoading || isRollingBack || imports.items.length > 1}
               onChange={(e) => setAutoPublish(e.target.checked)}
             />
-            <span>Tự động xuất bản thực đơn sau khi nhập (Để sẵn sàng lập lô MRX)</span>
+            <span>Tự động xuất bản thực đơn sau khi nhập{operationalMode === 'MATERIAL_RECONCILIATION' ? ' (Để sẵn sàng lập lô MRX)' : ''}</span>
           </label>
         </div>}
 

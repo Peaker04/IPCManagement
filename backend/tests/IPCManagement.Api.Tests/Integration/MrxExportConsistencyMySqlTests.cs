@@ -77,8 +77,7 @@ public sealed class MrxExportConsistencyMySqlTests
                         .OrderBy(batch => batch.CreatedAt).Select(batch => batch.BatchId).FirstOrDefaultAsync(token);
                     if (writerId is null)
                     {
-                        results.Add(new { schedule, verdict = "NOT_RUN", reason = "No existing eligible unlocked other-customer batch; no replacement fixture created." });
-                        continue;
+                        throw new Xunit.Sdk.XunitException("Expected an unlocked other-customer MRX batch for unrelated-customer-during-read export consistency verification; silent NOT_RUN skips are forbidden.");
                     }
                 }
                 var readSql = new ReadGate(schedule.EndsWith("during-read", StringComparison.Ordinal));

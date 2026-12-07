@@ -6,6 +6,7 @@ import { Button } from '../../../components/ui/button';
 import { Badge } from '../../../components/ui/badge';
 import { MRX_STATUS_LABELS } from '../../../constants/mrxConstants';
 import { isServiceDate, toVietnameseDate } from '../../../utils/dates';
+import { useDeferredSkeleton } from '../../../hooks/useDeferredSkeleton';
 import type { MrxBatchSummary } from '../../../api/mrxApi';
 
 export interface MrxDailyHeaderBranchProps {
@@ -28,6 +29,7 @@ export interface MrxDailyHeaderBranchProps {
   onFillAll: () => void;
   onSubmit: () => void | Promise<void>;
   canSubmit: boolean;
+  submitBlockedReason?: string;
   saving: boolean;
   scopeLocked?: boolean;
   linesCount: number;
@@ -56,6 +58,7 @@ export function MrxDailyHeaderBranch({
   onFillAll,
   onSubmit,
   canSubmit,
+  submitBlockedReason,
   saving,
   scopeLocked = false,
   linesCount,
@@ -81,7 +84,10 @@ export function MrxDailyHeaderBranch({
   const previousPresentation = retainPreviousPresentation ? settled : null;
   const visibleAction = isPending ? previousPresentation?.action : action;
   const visibleStatus = isPending ? previousPresentation?.status : currentStatus;
+  const showPendingActionBadge = useDeferredSkeleton(!scopeError && !visibleAction);
   const commandsLocked = scopeLocked || isPending;
+  const submitDisabled = isPending || (!canSubmit && !saving);
+  const submitReason = submitDisabled ? (isPending ? 'Đang xác minh phạm vi lô đối soát.' : submitBlockedReason) : undefined;
 
   return (
     <WorkspaceHeader
@@ -92,7 +98,7 @@ export function MrxDailyHeaderBranch({
       contextSelectors={
         <>
           <div className="mrx-batch-group flex flex-wrap items-center gap-2 min-w-0">
-          <div className="mrx-batch-selector w-72 max-w-full shrink-0">
+          <div className="mrx-batch-selector w-64 max-w-full">
           <Select
             aria-label="Chọn lô đối soát xuất kho"
             options={activeBatchId && !batches.some((batch) => batch.batchId === activeBatchId)
@@ -133,7 +139,7 @@ export function MrxDailyHeaderBranch({
       }
       actions={
         <WorkspaceHeader.Actions className="mrx-command-slot">
-          {scopeError ? <Badge variant="danger" size="default">Không xác minh được lô</Badge> : !visibleAction ? <Badge variant="neutral" size="default">Đang xác minh lệnh xuất kho…</Badge> : visibleAction === 'historical' ? (
+          {scopeError ? <Badge variant="danger" size="default">Không xác minh được lô</Badge> : !visibleAction ? (showPendingActionBadge ? <Badge variant="neutral" size="default">Đang xác minh lệnh xuất kho…</Badge> : <span role="status" className="sr-only">Đang xác minh lệnh xuất kho…</span>) : visibleAction === 'historical' ? (
             <Badge variant="neutral" size="default">Ngày lịch sử · Chỉ xem</Badge>
           ) : visibleAction === 'weekly' ? (
             <Badge variant="neutral" size="default" className="h-9 px-3 text-xs flex items-center">
@@ -160,16 +166,26 @@ export function MrxDailyHeaderBranch({
               >
                 Điền đủ toàn bộ
               </Button>
-              <Button
-                variant="default"
-                size="default"
-                onClick={() => void onSubmit()}
-                disabled={isPending || (!canSubmit && !saving)}
-                loading={saving}
-                loadingText="Đang ghi…"
+              <span
+                className="inline-flex rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                tabIndex={submitDisabled && submitReason ? 0 : undefined}
+                title={submitReason}
+                aria-describedby={submitReason ? 'mrx-daily-submit-reason' : undefined}
               >
-                Xác nhận xuất kho
-              </Button>
+                <Button
+                  variant="default"
+                  size="default"
+                  onClick={() => void onSubmit()}
+                  disabled={submitDisabled}
+                  title={submitReason}
+                  aria-describedby={submitReason ? 'mrx-daily-submit-reason' : undefined}
+                  loading={saving}
+                  loadingText="Đang ghi…"
+                >
+                  Xác nhận xuất kho
+                </Button>
+              </span>
+              {submitReason && <span id="mrx-daily-submit-reason" className="sr-only">{submitReason}</span>}
             </>
           )}
         </WorkspaceHeader.Actions>

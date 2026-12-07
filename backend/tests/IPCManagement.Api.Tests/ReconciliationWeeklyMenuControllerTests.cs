@@ -147,7 +147,5 @@ public sealed class ReconciliationWeeklyMenuControllerTests
     }
 
     private static IpcManagementContext CreateContext()
-        => new(new DbContextOptionsBuilder<IpcManagementContext>()
-            .UseInMemoryDatabase($"weekly-menu-controller-{Guid.NewGuid():N}")
-            .Options);
+        => IPCManagement.Api.Tests.Infrastructure.SqliteRelationalTestDatabase.CreateSingleContext();
 }

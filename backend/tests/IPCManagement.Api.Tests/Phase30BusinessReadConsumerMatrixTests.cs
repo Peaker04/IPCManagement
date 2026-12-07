@@ -401,30 +401,37 @@ public sealed class Phase30BusinessReadConsumerMatrixTests
         expectedIds.Should().OnlyContain(id => csv.Contains(id, StringComparison.Ordinal));
     }
 
-    [Theory]
-    [InlineData("DEFAULT", true, false, true, false)]
-    [InlineData("MATERIAL_RECONCILIATION", false, true, false, true)]
-    [InlineData("LEGACY_UNCLASSIFIED", false, false, false, false)]
-    public void SharedAuditMatrix_Should_Not_Fabricate_SourceIdentities(
-        string sourceFamily,
-        bool hasMaterialRequest,
-        bool hasReconciliationBatch,
-        bool hasMaterialRequestLine,
-        bool hasReconciliationBatchLine)
+    [Fact]
+    public async Task SharedAuditMatrix_Should_Not_Fabricate_SourceIdentities()
     {
-        var row = new AuditChangeReportDto
-        {
-            SourceFamily = sourceFamily,
-            MaterialRequestId = hasMaterialRequest ? Guid.NewGuid().ToString() : null,
-            ReconciliationBatchId = hasReconciliationBatch ? Guid.NewGuid().ToString() : null,
-            MaterialRequestLineId = hasMaterialRequestLine ? Guid.NewGuid().ToString() : null,
-            ReconciliationBatchLineId = hasReconciliationBatchLine ? Guid.NewGuid().ToString() : null
-        };
+        await using var fixture = await WorkflowGenerationTests.WorkflowFixture.CreateAsync();
+        await fixture.SeedMenuWithDemandAsync(includeMissingDish: false);
+        await using var context = fixture.CreateContext();
+        await SeedCollidingIssuesAsync(context, fixture);
+        var service = new AuditReportService(context);
 
-        (row.MaterialRequestId is not null).Should().Be(hasMaterialRequest);
-        (row.ReconciliationBatchId is not null).Should().Be(hasReconciliationBatch);
-        (row.MaterialRequestLineId is not null).Should().Be(hasMaterialRequestLine);
-        (row.ReconciliationBatchLineId is not null).Should().Be(hasReconciliationBatchLine);
+        var defaultRows = await service.GetAuditChangesAsync(new WorkflowReportQueryDto
+        {
+            BusinessArea = "Issue",
+            SourceFamily = "DEFAULT"
+        });
+        var mrxRows = await service.GetAuditChangesAsync(new WorkflowReportQueryDto
+        {
+            BusinessArea = "Issue",
+            SourceFamily = "MATERIAL_RECONCILIATION"
+        });
+
+        defaultRows.Should().NotBeEmpty();
+        defaultRows.Should().OnlyContain(row =>
+            row.SourceFamily == "DEFAULT" &&
+            row.MaterialRequestId != null &&
+            row.ReconciliationBatchId == null);
+
+        mrxRows.Should().NotBeEmpty();
+        mrxRows.Should().OnlyContain(row =>
+            row.SourceFamily == "MATERIAL_RECONCILIATION" &&
+            row.ReconciliationBatchId != null &&
+            row.MaterialRequestId == null);
     }
 
     private static Task<List<PhysicalStockSnapshot>> ReadPhysicalStocksAsync(IpcManagementContext context)

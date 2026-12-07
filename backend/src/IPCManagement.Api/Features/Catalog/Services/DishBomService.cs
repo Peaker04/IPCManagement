@@ -84,7 +84,8 @@ public sealed class DishBomService : IDishBomService
 
         var effectiveFrom = dto.EffectiveFrom ?? ServiceCalendar.Today();
         var bomStatus = DishBomPolicy.NormalizeStatus(dto.BomStatus);
-        var priceTier = DishBomPolicy.NormalizePriceTier(dto.PriceTierAmount ?? 25000m);
+        var priceTier = DishBomPolicy.NormalizePriceTier(
+            dto.PriceTierAmount ?? throw new ArgumentException("Cần chọn định mức suất ăn."));
         var customerId = DishBomPolicy.ParseOptionalCustomerId(dto.CustomerId);
         if (dto.EffectiveTo is not null && dto.EffectiveTo < effectiveFrom)
         {

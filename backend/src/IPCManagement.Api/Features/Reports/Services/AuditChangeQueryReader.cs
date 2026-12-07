@@ -16,12 +16,26 @@ internal sealed class AuditChangeQueryReader
         _context = context;
     }
 
-    internal async Task<List<AuditChangeReportDto>> ReadInitialSourcesAsync(
+    public Task<IReadOnlyList<AuditChangeReportDto>> ReadInitialSourcesAsync(
         DateTime? dateFrom,
         DateTime? dateToExclusive,
         DateTime? cursorDate,
         bool ascending,
-        int sourceLimit,
+        int? sourceLimit,
+        string? actorFilter,
+        string? businessAreaFilter,
+        string? entityNameFilter,
+        string? fieldNameFilter)
+        => ReadInitialSourcesCoreAsync(
+            dateFrom, dateToExclusive, cursorDate, ascending, sourceLimit,
+            actorFilter, businessAreaFilter, entityNameFilter, fieldNameFilter);
+
+    private async Task<IReadOnlyList<AuditChangeReportDto>> ReadInitialSourcesCoreAsync(
+        DateTime? dateFrom,
+        DateTime? dateToExclusive,
+        DateTime? cursorDate,
+        bool ascending,
+        int? sourceLimit,
         string? actorFilter,
         string? businessAreaFilter,
         string? entityNameFilter,
@@ -29,7 +43,6 @@ internal sealed class AuditChangeQueryReader
     {
         var changes = _context.Auditlogs
             .AsNoTracking()
-            .Where(item => item.BusinessArea != MrxSupplierGroups.AuditBusinessArea)
             .Include(item => item.ChangedByNavigation)
             .AsQueryable();
 
@@ -79,8 +92,8 @@ internal sealed class AuditChangeQueryReader
             ? changes.OrderBy(item => item.ChangedAt).ThenBy(item => item.AuditId)
             : changes.OrderByDescending(item => item.ChangedAt).ThenByDescending(item => item.AuditId);
 
-        var auditRows = await orderedChanges
-            .Take(sourceLimit)
+        var limitedChanges = sourceLimit is int takeAudit ? orderedChanges.Take(takeAudit) : orderedChanges;
+        var auditRows = await limitedChanges
             .Select(item => new AuditChangeReportDto
             {
                 AuditId = GuidHelper.ToGuidString(item.AuditId),
@@ -98,7 +111,8 @@ internal sealed class AuditChangeQueryReader
                 OldValue = item.OldValue,
                 NewValue = item.NewValue,
                 Reason = item.Reason,
-                CorrelationId = item.CorrelationId
+                CorrelationId = item.CorrelationId,
+                SourceFamily = ResolveAuditLogSourceFamily(item.BusinessArea, item.EntityName)
             })
             .ToListAsync();
 
@@ -146,8 +160,8 @@ internal sealed class AuditChangeQueryReader
             ? importBatches.OrderBy(item => item.ImportedAt).ThenBy(item => item.ImportBatchId)
             : importBatches.OrderByDescending(item => item.ImportedAt).ThenByDescending(item => item.ImportBatchId);
 
-        var importRows = await orderedImportBatches
-            .Take(sourceLimit)
+        var limitedImportBatches = sourceLimit is int takeImport ? orderedImportBatches.Take(takeImport) : orderedImportBatches;
+        var importRows = await limitedImportBatches
             .Select(item => new AuditChangeReportDto
             {
                 AuditId = GuidHelper.ToGuidString(item.ImportBatchId),
@@ -162,7 +176,10 @@ internal sealed class AuditChangeQueryReader
                 FieldName = item.SourceType,
                 OldValue = null,
                 NewValue = $"{item.BatchCode} - {item.Status}; {item.Mealquantityplans.Count} plans",
-                Reason = item.SourceCompanyName
+                Reason = item.SourceCompanyName,
+                SourceFamily = _context.Reconciliationbatches.Any(b => b.QuantityImportBatchId == item.ImportBatchId)
+                    ? "MATERIAL_RECONCILIATION"
+                    : "NOT_APPLICABLE"
             })
             .ToListAsync();
 
@@ -206,13 +223,21 @@ internal sealed class AuditChangeQueryReader
             ? menuImports.OrderBy(item => item.CreatedAt).ThenBy(item => item.MenuVersionId)
             : menuImports.OrderByDescending(item => item.CreatedAt).ThenByDescending(item => item.MenuVersionId);
 
-        var menuImportVersions = await orderedMenuImports
-            .Take(sourceLimit)
+        var limitedMenuImports = sourceLimit is int takeMenu ? orderedMenuImports.Take(takeMenu) : orderedMenuImports;
+        var menuImportVersions = await limitedMenuImports
             .ToListAsync();
         var menuImportActorKeys = menuImportVersions
             .Where(item => item.CreatedBy is not null)
             .Select(item => item.CreatedBy!)
             .ToList();
+        var mrxMenuVersionIds = menuImportVersions.Count == 0
+            ? []
+            : (await _context.Reconciliationbatches.AsNoTracking()
+                .Where(b => menuImportVersions.Select(m => m.MenuVersionId).Contains(b.MenuVersionId))
+                .Select(b => b.MenuVersionId)
+                .ToListAsync())
+                .Select(Convert.ToHexString)
+                .ToHashSet(StringComparer.Ordinal);
         var menuImportActors = (await _context.Users
                 .AsNoTracking()
                 .Where(user => menuImportActorKeys.Contains(user.UserId))
@@ -236,7 +261,10 @@ internal sealed class AuditChangeQueryReader
                     FieldName = "WeeklyMenu",
                     OldValue = item.SourceFileName,
                     NewValue = $"{item.SourceImportBatch ?? $"V{item.VersionNo}"} - {item.Status}",
-                    Reason = item.SourceChecksum
+                    Reason = item.SourceChecksum,
+                    SourceFamily = mrxMenuVersionIds.Contains(Convert.ToHexString(item.MenuVersionId))
+                        ? "MATERIAL_RECONCILIATION"
+                        : "NOT_APPLICABLE"
                 };
             })
             .ToList();
@@ -245,6 +273,27 @@ internal sealed class AuditChangeQueryReader
             .Concat(importRows)
             .Concat(menuImportRows)
             .ToList();
+    }
+
+    private static string ResolveAuditLogSourceFamily(string? businessArea, string? entityName)
+    {
+        if (string.Equals(businessArea, MrxSupplierGroups.AuditBusinessArea, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(businessArea, "RECONCILIATION", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(businessArea, "MATERIAL_RECONCILIATION", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(businessArea, "SYSTEM_OPERATION", StringComparison.OrdinalIgnoreCase))
+        {
+            return "MATERIAL_RECONCILIATION";
+        }
+        return entityName switch
+        {
+            nameof(ReconciliationBatch) or nameof(ReconciliationBatchLine) or nameof(ReconciliationBatchDailyLine)
+                or nameof(ReconciliationBatchContributor) or nameof(ReconciliationSourceRevision) or nameof(ReconciliationSourceDelta)
+                or nameof(ReconciliationDisposition) or nameof(ReconciliationDailyDisposition)
+                or nameof(ReconciliationActual) or nameof(ReconciliationActualRevision)
+                or nameof(ReconciliationSupplementalDemand) or nameof(SystemOperationMode)
+                or nameof(MrxHistoricalPurposeProposal) or nameof(QuantityImportBatch) => "MATERIAL_RECONCILIATION",
+            _ => "NOT_APPLICABLE"
+        };
     }
 
     private static bool SourceMatchesConstant(string value, string? filter)

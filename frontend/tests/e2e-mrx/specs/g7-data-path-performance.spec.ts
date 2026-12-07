@@ -69,8 +69,10 @@ test('@G7-Data-Path bounded production route and equivalent fresh-scope observat
         }
         expect(values).toHaveLength(count);
         const apiLatency = summarizeSamples(apiValues);
-        samples.push({ route: route.name, condition, settled: summarizeSamples(values), apiLatency, apiBudgetMs: 300,
-          apiVerdict: apiLatency.p75 === null ? 'NEEDS_EVIDENCE' : apiLatency.p75 <= 300 ? 'PASS' : 'FAIL' });
+        const apiVerdict = apiLatency.p75 === null ? 'NEEDS_EVIDENCE' : apiLatency.p75 <= 300 ? 'PASS' : 'FAIL';
+        samples.push({ route: route.name, condition, settled: summarizeSamples(values), apiLatency, apiBudgetMs: 300, apiVerdict });
+        expect(apiLatency.p75, `${route.name} (${condition}) p75 API latency must be measured`).not.toBeNull();
+        expect(apiLatency.p75!, `${route.name} (${condition}) p75 API latency exceeded 300ms budget`).toBeLessThanOrEqual(300);
       } finally { await warm?.close(); }
     }
     // Each mutation series starts with a different absent customer/week source; no replay or warmed revision is timed as a fresh import.

@@ -1,3 +1,8 @@
+using System.Reflection;
+using IPCManagement.Api.Migrations;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
+
 namespace IPCManagement.Api.Tests;
 
 public sealed class Phase30MigrationTests
@@ -5,41 +10,26 @@ public sealed class Phase30MigrationTests
     [Fact]
     public void Closed_loop_lineage_migration_is_additive_discoverable_and_has_source_family_fences()
     {
-        var root = FindRoot();
-        var migration = Directory.GetFiles(
-            Path.Combine(root, "backend", "src", "IPCManagement.Api", "Migrations"),
-            "*ClosedLoopReconciliationIssueLineage.cs").Single();
-        var designer = Path.ChangeExtension(migration, ".Designer.cs");
-        var source = File.ReadAllText(migration);
-        var metadata = File.ReadAllText(designer);
+        var migration = new ClosedLoopReconciliationIssueLineage();
+        var builder = new MigrationBuilder("Pomelo.EntityFrameworkCore.MySql");
+        typeof(ClosedLoopReconciliationIssueLineage)
+            .GetMethod("Up", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(migration, [builder]);
+        var ops = builder.Operations;
 
-        Assert.Contains("reconciliationBatchId", source);
-        Assert.Contains("reconciliationBatchLineId", source);
-        Assert.Contains("ckInventoryIssuesSourceFamily", source);
-        Assert.Contains("ckInventoryIssueLinesSourceFamily", source);
-        Assert.Contains("ixInventoryIssuesReconciliationBatch", source);
-        Assert.Contains("uxInventoryIssueLinesReconciliationBatchLine", source);
-        Assert.Contains("inventoryissues_ibfk_5", source);
-        Assert.Contains("inventoryissuelines_ibfk_5", source);
-        Assert.Contains("information_schema.KEY_COLUMN_USAGE", source);
-        Assert.Contains("COLUMN_NAME = 'materialRequestId'", source);
-        Assert.Contains("REFERENCED_TABLE_NAME = 'materialrequests'", source);
-        Assert.DoesNotContain(
-            "migrationBuilder.DropForeignKey(\r\n                name: \"inventoryissues_ibfk_2\"",
-            source[..source.IndexOf("protected override void Down", StringComparison.Ordinal)]);
-        Assert.DoesNotContain("UpdateData", source);
-        Assert.DoesNotContain("DeleteData", source);
-        Assert.DoesNotContain("USE ", source, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("CreateDatabase", source);
-        Assert.DoesNotContain("DropDatabase", source);
-        Assert.Contains("ClosedLoopReconciliationIssueLineage", metadata);
-    }
-
-    private static string FindRoot()
-    {
-        var directory = new DirectoryInfo(Directory.GetCurrentDirectory());
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "package.json")))
-            directory = directory.Parent;
-        return directory?.FullName ?? throw new DirectoryNotFoundException();
+        Assert.Contains(ops.OfType<AddColumnOperation>(), col => col.Table == "inventoryissues" && col.Name == "reconciliationBatchId");
+        Assert.Contains(ops.OfType<AddColumnOperation>(), col => col.Table == "inventoryissuelines" && col.Name == "reconciliationBatchLineId");
+        Assert.Contains(ops.OfType<AddCheckConstraintOperation>(), ck => ck.Name == "ckInventoryIssuesSourceFamily");
+        Assert.Contains(ops.OfType<AddCheckConstraintOperation>(), ck => ck.Name == "ckInventoryIssueLinesSourceFamily");
+        Assert.Contains(ops.OfType<CreateIndexOperation>(), idx => idx.Name == "ixInventoryIssuesReconciliationBatch");
+        Assert.Contains(ops.OfType<CreateIndexOperation>(), idx => idx.Name == "uxInventoryIssueLinesReconciliationBatchLine" && idx.IsUnique);
+        Assert.Contains(ops.OfType<AddForeignKeyOperation>(), fk => fk.Name == "inventoryissues_ibfk_5");
+        Assert.Contains(ops.OfType<AddForeignKeyOperation>(), fk => fk.Name == "inventoryissuelines_ibfk_5");
+        Assert.Contains(ops.OfType<SqlOperation>(), sql =>
+            sql.Sql.Contains("information_schema.KEY_COLUMN_USAGE", StringComparison.Ordinal) &&
+            sql.Sql.Contains("COLUMN_NAME = 'materialRequestId'", StringComparison.Ordinal) &&
+            sql.Sql.Contains("REFERENCED_TABLE_NAME = 'materialrequests'", StringComparison.Ordinal));
+        Assert.DoesNotContain(ops.OfType<DropForeignKeyOperation>(), fk => fk.Name == "inventoryissues_ibfk_2");
+        Assert.DoesNotContain(ops, op => op is UpdateDataOperation or DeleteDataOperation);
     }
 }

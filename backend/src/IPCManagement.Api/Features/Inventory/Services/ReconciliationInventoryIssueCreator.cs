@@ -272,7 +272,7 @@ internal sealed class ReconciliationInventoryIssueCreator
                 disposition.InvalidationReason = "Supplemental inventory issue changed the daily linked issued quantity.";
             }
         }
-        foreach (var item in resolved.Where(item => item.VarianceReason is not null))
+        foreach (var item in resolved.Where(item => !string.IsNullOrWhiteSpace(item.VarianceReason)))
             _context.Auditlogs.Add(new AuditLog
             {
                 AuditId = GuidHelper.NewId(),

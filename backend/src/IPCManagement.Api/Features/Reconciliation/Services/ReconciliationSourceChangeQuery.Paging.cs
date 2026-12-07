@@ -35,7 +35,6 @@ internal static partial class ReconciliationSourceChangeQuery
             if (takeAudit)
             {
                 auditCursor.Advance();
-                if (sources.InMemoryPredicate is not null && !sources.InMemoryPredicate(audit!)) continue;
                 if (await HasCanonicalAdjustmentAsync(sources.Adjustments, audit!, token)) continue;
                 if (total >= skip && selectedAudits.Count + selectedAdjustments.Count < page.PageSize) selectedAudits.Add(audit!);
             }

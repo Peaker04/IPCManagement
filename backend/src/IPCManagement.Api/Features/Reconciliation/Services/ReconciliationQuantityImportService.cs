@@ -45,7 +45,7 @@ public sealed class ReconciliationQuantityImportService(
             notBefore: now.UtcDateTime,
             expires: expiresAt.UtcDateTime,
             signingCredentials: new SigningCredentials(PreviewKey, SecurityAlgorithms.HmacSha256)));
-        return new(previewToken, expiresAt, fingerprint, CurrentFingerprintFormatVersion, snapshot.Plans.Select(Map).ToList(), snapshot.Diagnostics);
+        return new(previewToken, expiresAt, fingerprint, CurrentFingerprintFormatVersion, snapshot.Plans.Select(Map).ToList(), snapshot.Diagnostics, snapshot.DiagnosticGroups);
     }
 
     public async Task<QuantityInspectionPageDto<QuantityMaterialInspectionDto>> GetMaterialInspectionAsync(
@@ -72,7 +72,7 @@ public sealed class ReconciliationQuantityImportService(
             .OrderBy(x => x.IngredientName, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.IngredientId, StringComparer.Ordinal)
             .ThenBy(x => x.CanonicalUnitId, StringComparer.Ordinal).ToList();
         return new(GuidHelper.ToGuidString(snapshot.MenuVersionId), Fingerprint(snapshot), CurrentFingerprintFormatVersion,
-            snapshot.Diagnostics, Page(rows, request));
+            snapshot.Diagnostics, Page(rows, request), snapshot.DiagnosticGroups);
     }
 
     public async Task<QuantityInspectionPageDto<QuantityPlanInspectionDto>> GetPlanInspectionAsync(
@@ -90,7 +90,7 @@ public sealed class ReconciliationQuantityImportService(
             .OrderBy(x => x.ServiceDate).ThenBy(x => x.Line.Shift == "MORNING" ? 0 : x.Line.Shift == "AFTERNOON" ? 1 : 2)
             .ThenBy(x => x.Line.Shift, StringComparer.Ordinal).ThenBy(x => x.Line.QuantityPlanLineId, StringComparer.Ordinal).ToList();
         return new(GuidHelper.ToGuidString(snapshot.MenuVersionId), Fingerprint(snapshot), CurrentFingerprintFormatVersion,
-            snapshot.Diagnostics, Page(rows, request));
+            snapshot.Diagnostics, Page(rows, request), snapshot.DiagnosticGroups);
     }
 
     private static PagedResponseDto<T> Page<T>(IReadOnlyList<T> rows, PagedRequestDto request)
@@ -196,7 +196,7 @@ public sealed class ReconciliationQuantityImportService(
         var projection = ReconciliationMaterialProjection.Inspect(sourceLines);
         return new(menuVersionId, plans.Select(plan => new CanonicalPlan(
             plan,
-            projection.Lines.Where(line => line.Source.QuantityPlanId.AsSpan().SequenceEqual(plan.QuantityPlanId)).ToList())).ToList(), projection.Diagnostics);
+            projection.Lines.Where(line => line.Source.QuantityPlanId.AsSpan().SequenceEqual(plan.QuantityPlanId)).ToList())).ToList(), projection.Diagnostics, projection.DiagnosticGroups);
     }
 
     private async Task<QuantityImportCommitDto?> ExistingAsync(string fingerprint, CancellationToken token)
@@ -241,6 +241,7 @@ public sealed class ReconciliationQuantityImportService(
                             .Append(GuidHelper.ToGuidString(bom.IngredientId)).Append(':').Append(GuidHelper.ToGuidString(bom.UnitId)).Append(':')
                             .Append(GuidHelper.ToGuidString(bom.Ingredient.UnitId)).Append(':')
                             .Append(bom.GrossQtyPerServing.ToString(CultureInfo.InvariantCulture)).Append(':')
+                            .Append(bom.WasteRatePercent.ToString(CultureInfo.InvariantCulture)).Append(':')
                             .Append(bom.Unit.ConvertRateToBase.ToString(CultureInfo.InvariantCulture)).Append(':')
                             .Append(bom.Ingredient.Unit.ConvertRateToBase.ToString(CultureInfo.InvariantCulture)).Append(':')
                             .Append(bom.PriceTierAmount.ToString(CultureInfo.InvariantCulture)).Append(':')
@@ -321,6 +322,6 @@ public sealed class ReconciliationQuantityImportService(
     }
 
     private sealed record PreviewTicket(byte[] MenuVersionId, string Fingerprint);
-    private sealed record CanonicalSnapshot(byte[] MenuVersionId, IReadOnlyList<CanonicalPlan> Plans, IReadOnlyList<string> Diagnostics);
+    private sealed record CanonicalSnapshot(byte[] MenuVersionId, IReadOnlyList<CanonicalPlan> Plans, IReadOnlyList<string> Diagnostics, IReadOnlyList<QuantityDiagnosticGroupDto> DiagnosticGroups);
     private sealed record CanonicalPlan(MealQuantityPlan Entity, IReadOnlyList<ProjectedSourceLine> Lines);
 }

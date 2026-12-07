@@ -62,7 +62,8 @@ internal sealed class MenuAmendmentService(
     public async Task<IReadOnlyList<MenuAmendmentInboxItemDto>> GetInboxAsync(string? status, CancellationToken cancellationToken = default)
     {
         var items = await context.Menuamendments.AsNoTracking().Include(item => item.Customer)
-            .Where(item => item.BaseMenuVersionId == null && (string.IsNullOrWhiteSpace(status) || item.Status == status))
+            .Where(item => item.OriginMode == SystemOperationEligibility.Default
+                && (string.IsNullOrWhiteSpace(status) || item.Status == status))
             .OrderBy(item => item.CreatedAt).ToListAsync(cancellationToken);
         return items.Select(item =>
         {
@@ -96,9 +97,23 @@ internal sealed class MenuAmendmentService(
     {
         var id = GuidHelper.ParseGuidString(amendmentId) ?? throw new ArgumentException("Mã yêu cầu thay đổi không hợp lệ.");
         var actorId = GuidHelper.ParseGuidString(actorUserId) ?? throw new UnauthorizedAccessException("Không xác định được người thực thi.");
-        var amendment = await context.Menuamendments.Include(item => item.Lines).SingleOrDefaultAsync(item => item.MenuAmendmentId.SequenceEqual(id), cancellationToken) ?? throw new KeyNotFoundException("Không tìm thấy yêu cầu thay đổi thực đơn.");
-        if (amendment.BaseMenuVersionId is not null)
-            throw new UnauthorizedAccessException("Hồ sơ thuộc chế độ Đối soát nguyên liệu.");
+        var runner = transactionRunner ?? new EfTransactionRunner(context);
+        return await runner.ExecuteAsync(async token =>
+        {
+            var amendment = await context.Menuamendments.Include(item => item.Lines)
+                .SingleOrDefaultAsync(item => item.MenuAmendmentId.SequenceEqual(id), token)
+                ?? throw new KeyNotFoundException("Không tìm thấy yêu cầu thay đổi thực đơn.");
+            if (!string.Equals(amendment.OriginMode, SystemOperationEligibility.Default, StringComparison.Ordinal))
+                throw new UnauthorizedAccessException("Hồ sơ thuộc chế độ Đối soát nguyên liệu.");
+            return await ExecuteCoreInternalAsync(amendmentId, actorUserId, amendment, actorId, breakGlassReason, token);
+        },
+        verifyToken => context.Menuamendments.AsNoTracking().AnyAsync(item => item.MenuAmendmentId.SequenceEqual(id) && item.Status == "EXECUTED", verifyToken),
+        IsolationLevel.Serializable,
+        cancellationToken);
+    }
+
+    private async Task<MenuAmendmentResultDto> ExecuteCoreInternalAsync(string amendmentId, string? actorUserId, MenuAmendment amendment, byte[] actorId, string? breakGlassReason, CancellationToken cancellationToken)
+    {
         var isBreakGlass = breakGlassReason is not null;
         if (!isBreakGlass && amendment.Status != "APPROVED_FOR_EXECUTION") throw new BusinessRuleException("Yêu cầu thay đổi chưa đủ điều kiện thực thi.");
         if (isBreakGlass && amendment.Status is not ("PENDING_REVIEW" or "APPROVED_FOR_EXECUTION"))
@@ -233,7 +248,7 @@ internal sealed class MenuAmendmentService(
         var id = GuidHelper.ParseGuidString(amendmentId) ?? throw new ArgumentException("Mã yêu cầu thay đổi không hợp lệ.");
         var actorId = GuidHelper.ParseGuidString(actorUserId) ?? throw new UnauthorizedAccessException("Không xác định được người hậu kiểm.");
         var amendment = await context.Menuamendments.FindAsync([id], cancellationToken) ?? throw new KeyNotFoundException("Không tìm thấy yêu cầu thay đổi thực đơn.");
-        if (amendment.BaseMenuVersionId is not null)
+        if (!string.Equals(amendment.OriginMode, SystemOperationEligibility.Default, StringComparison.Ordinal))
             throw new UnauthorizedAccessException("Hồ sơ thuộc chế độ Đối soát nguyên liệu.");
         if (amendment.Status is not ("PENDING_REVIEW" or "RECONCILIATION_REQUIRED")) throw new BusinessRuleException("Yêu cầu thay đổi không còn chờ review.");
         if (actorId.SequenceEqual(amendment.CreatedBy))
@@ -369,7 +384,7 @@ internal sealed class MenuAmendmentService(
             item.PriceTierAmount,
             GuidHelper.ToGuidString(item.RequestLineId))), documentIds);
         var result = new MenuAmendmentResultDto { Status = requiresReconciliation ? "RECONCILIATION_REQUIRED" : "PENDING_REVIEW", RequiresReconciliation = requiresReconciliation, AffectedDemandCount = materialRequests.Count, AffectedPurchaseRequestCount = purchaseRequestIds.Count, HasPurchaseOrder = hasPurchaseOrder, HasReceipt = hasReceipt, HasIssue = hasIssue, AffectedDocumentIds = documentIds, AffectedSourceLineIds = sourceLines.Select(item => GuidHelper.ToGuidString(item.RequestLineId)).ToArray(), AffectedReconciliationBatchIds = preview.AffectedReconciliationBatchIds, ImpactLines = preview.ImpactLines, DecisionScopes = scopes };
-        var amendment = new MenuAmendment { MenuAmendmentId = GuidHelper.NewId(), CustomerId = customerId, WeekStartDate = request.WeekStartDate, BaseMenuVersionId = baseVersionId, Status = result.Status, Reason = request.Reason.Trim(), ImpactSnapshotJson = JsonSerializer.Serialize(result), CreatedBy = actorId, CreatedAt = DateTime.UtcNow, Lines = mappedLines };
+        var amendment = new MenuAmendment { MenuAmendmentId = GuidHelper.NewId(), CustomerId = customerId, WeekStartDate = request.WeekStartDate, BaseMenuVersionId = baseVersionId, OriginMode = SystemOperationEligibility.Default, Status = result.Status, Reason = request.Reason.Trim(), ImpactSnapshotJson = JsonSerializer.Serialize(result), CreatedBy = actorId, CreatedAt = DateTime.UtcNow, Lines = mappedLines };
         context.Menuamendments.Add(amendment);
         if (requiresReconciliation)
         {

@@ -256,16 +256,16 @@ export function DishBomBatchImportModal({
         )}
 
         {missingDishesDiagnostics && missingDishesDiagnostics.length > 0 && (
-          <div className="p-3 bg-amber-50/80 border border-amber-200 rounded text-xs space-y-1">
-            <span className="font-semibold text-amber-900 block">
-              Các món đang thiếu định mức BOM cần bổ sung ({missingDishesDiagnostics.length} món):
-            </span>
-            <ul className="list-disc pl-4 text-amber-800 space-y-0.5">
+          <InlineBanner
+            variant="warning"
+            title={`Các món đang thiếu định mức BOM cần bổ sung (${missingDishesDiagnostics.length} món)`}
+          >
+            <ul className="mt-1 max-h-36 list-disc space-y-0.5 overflow-y-auto pl-4 pr-1">
               {missingDishesDiagnostics.map((d, idx) => (
                 <li key={idx}>{d}</li>
               ))}
             </ul>
-          </div>
+          </InlineBanner>
         )}
 
         {/* Form controls: 3 price tiers & Scope */}

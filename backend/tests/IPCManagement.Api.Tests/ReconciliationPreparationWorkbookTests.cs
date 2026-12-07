@@ -1073,13 +1073,25 @@ public sealed class ReconciliationPreparationWorkbookTests
         var runner = Substitute.For<IEfTransactionRunner>();
         runner.ExecuteAsync(Arg.Any<Func<CancellationToken, Task<InitializationResult>>>(), Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<System.Data.IsolationLevel>(), Arg.Any<CancellationToken>())
             .Returns(call => call.ArgAt<Func<CancellationToken, Task<InitializationResult>>>(0)(CancellationToken.None));
+
+        var largerId = Enumerable.Repeat((byte)0xFE, 16).ToArray();
+        var smallerId = Enumerable.Repeat((byte)0x01, 16).ToArray();
+        context.Warehouses.AddRange(
+            new Warehouse { WarehouseId = largerId, WarehouseCode = "WH-Z", WarehouseName = "Kho Z", WarehouseType = "MAIN", IsOperationalActive = true },
+            new Warehouse { WarehouseId = smallerId, WarehouseCode = "WH-A", WarehouseName = "Kho A", WarehouseType = "MAIN", IsOperationalActive = true });
+        await context.SaveChangesAsync();
+
         var actorId = Guid.NewGuid().ToString();
         var modeInit = new SystemOperationModeInitializer(context, runner);
-        var modeRes = await modeInit.InitializeAsync(actorId);
-        modeRes.Mode.Should().NotBeNullOrWhiteSpace();
+        var modeFirst = await modeInit.InitializeAsync(actorId);
+        var modeSecond = await modeInit.InitializeAsync(actorId);
+        modeFirst.Mode.Should().Be("DEFAULT");
+        modeFirst.Inserted.Should().BeTrue();
+        modeSecond.Inserted.Should().BeFalse();
+
         var warehouseRepo = new IPCManagement.Api.Data.Repositories.WarehouseRepository(context);
         var candidates = await warehouseRepo.GetOperationalCandidatesAsync(2);
-        candidates.Should().NotBeNull();
+        candidates.Select(w => w.WarehouseCode).Should().Equal("WH-A", "WH-Z");
     }
 
     [Fact]

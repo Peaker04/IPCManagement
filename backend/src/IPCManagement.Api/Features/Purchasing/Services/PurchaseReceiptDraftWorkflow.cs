@@ -23,7 +23,6 @@ internal sealed class PurchaseReceiptDraftWorkflow(
     private const string StatusPartiallyReceived = "PARTIALLY_RECEIVED";
     private const string StatusReceived = "RECEIVED";
     private const string StatusCancelled = "CANCELLED";
-    private static readonly ConcurrentDictionary<string, SemaphoreSlim> InMemoryOrderLocks = new(StringComparer.Ordinal);
 
     public async Task<WarehousePurchaseReceiptResultDto> RecordAsync(
         RecordWarehousePurchaseReceiptRequest request,
@@ -44,30 +43,15 @@ internal sealed class PurchaseReceiptDraftWorkflow(
             ?? throw new ArgumentException("Không xác định được người ghi nhận nhập kho.");
         var normalizedKey = request.IdempotencyKey.Trim();
         var receiptId = PurchaseReceivingMapper.BuildReceiptId(purchaseOrderId, normalizedKey);
-        var lockKey = Convert.ToHexString(purchaseOrderId);
 
-        SemaphoreSlim? inMemoryLock = null;
-        if (queries.IsInMemoryProvider())
-        {
-            inMemoryLock = InMemoryOrderLocks.GetOrAdd(lockKey, static _ => new SemaphoreSlim(1, 1));
-            await inMemoryLock.WaitAsync(cancellationToken);
-        }
-
-        try
-        {
-            return await RecordCoreAsync(
-                request,
-                normalizedKey,
-                purchaseOrderId,
-                warehouseId,
-                actorId,
-                receiptId,
-                cancellationToken);
-        }
-        finally
-        {
-            inMemoryLock?.Release();
-        }
+        return await RecordCoreAsync(
+            request,
+            normalizedKey,
+            purchaseOrderId,
+            warehouseId,
+            actorId,
+            receiptId,
+            cancellationToken);
     }
 
     private async Task<WarehousePurchaseReceiptResultDto> RecordCoreAsync(
@@ -79,8 +63,6 @@ internal sealed class PurchaseReceiptDraftWorkflow(
         byte[] receiptId,
         CancellationToken cancellationToken)
     {
-        var mutationStarted = false;
-
         try
         {
             return await transactionRunner.ExecuteAsync(
@@ -191,7 +173,6 @@ internal sealed class PurchaseReceiptDraftWorkflow(
                         ReceiptId = receiptId,
                         CreatedAt = receipt.CreatedAt
                     }));
-                    mutationStarted = true;
                     await InjectFaultAsync("AfterReceipt", token);
 
                     lifecycleRecorder.Stage(new LifecycleTransitionRequest(
@@ -218,7 +199,7 @@ internal sealed class PurchaseReceiptDraftWorkflow(
                 IsolationLevel.Serializable,
                 cancellationToken);
         }
-        catch (DbUpdateException) when (context.Database.IsRelational())
+        catch (DbUpdateException)
         {
             context.ChangeTracker.Clear();
             foreach (var sourceLineId in request.Lines
@@ -237,10 +218,7 @@ internal sealed class PurchaseReceiptDraftWorkflow(
         }
         catch
         {
-            if (mutationStarted || context.Database.IsRelational())
-            {
-                context.ChangeTracker.Clear();
-            }
+            context.ChangeTracker.Clear();
             throw;
         }
     }

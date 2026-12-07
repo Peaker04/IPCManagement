@@ -87,7 +87,7 @@ describe('AdminCustomersBranch Component Tests (Rule TA-2 & TA-4)', () => {
     expect(screen.getByLabelText('Mã khách hàng', { exact: true })).toHaveValue('NEW');
     fireEvent.click(submit);
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(apiTransport.apiClient).toHaveBeenCalledWith('/coordination/customers/contract', { method: 'POST', body: JSON.stringify({ customerCode: 'NEW', customerName: 'Khách hàng mới', isActive: true }) });
+    expect(apiTransport.apiClient).toHaveBeenCalledWith('/coordination/customers/contract', { method: 'POST', body: JSON.stringify({ customerCode: 'NEW', customerName: 'Khách hàng mới', isActive: true, serviceShiftNames: ['MORNING', 'AFTERNOON'] }) });
     expect(vi.mocked(apiTransport.apiClient).mock.calls.some(([path]) => path === '/Dishes/bom-price-tiers')).toBe(false);
     localStorage.removeItem('ipc_v3_mode');
   });
@@ -104,9 +104,17 @@ describe('AdminCustomersBranch Component Tests (Rule TA-2 & TA-4)', () => {
     render(<AuthProvider><AdminCustomersBranch /></AuthProvider>);
     await screen.findByText('Công ty May Amann');
     fireEvent.click(screen.getByRole('button', { name: 'Thêm khách hàng mới' }));
+    const morning = screen.getByRole('checkbox', { name: 'Sáng' });
+    const afternoon = screen.getByRole('checkbox', { name: 'Chiều' });
+    expect(morning).toBeChecked();
+    expect(afternoon).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Hủy bỏ' }));
+    expect(screen.queryByRole('heading', { name: 'Hủy thay đổi chưa lưu?' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Thêm khách hàng mới' }));
     fireEvent.change(screen.getByLabelText('Mã khách hàng', { exact: true }), { target: { value: 'NEW' } });
     fireEvent.change(screen.getByLabelText('Tên khách hàng', { exact: true }), { target: { value: 'Khách hàng mới' } });
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Chiều' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Sáng' }));
     fireEvent.click(screen.getByRole('button', { name: 'Tạo khách hàng' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(apiTransport.apiClient).toHaveBeenCalledWith('/coordination/customers/contract', {

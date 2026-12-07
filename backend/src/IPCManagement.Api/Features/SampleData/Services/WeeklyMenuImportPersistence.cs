@@ -40,7 +40,7 @@ internal sealed class WeeklyMenuImportPersistence(
             customer,
             actorUserId,
             cancellationToken);
-        var result = await resultBuilder.BuildAsync(plan, customer, committed: true, cancellationToken);
+        var result = await resultBuilder.BuildAsync(plan, customer, committed: true, cancellationToken, priceTierAmount);
         WeeklyMenuImportProjection.ApplyMenuVersion(result, version);
 
         var existingDishes = await context.Dishes
@@ -135,17 +135,11 @@ internal sealed class WeeklyMenuImportPersistence(
                 version.MenuVersionId);
         }
 
-        var invalidatedCount = await InvalidateWorkflowDocumentsForMenuReimportAsync(
-            customer,
-            plan.WeekStartDate,
-            plan.WeekEndDate,
-            version,
-            actorUserId,
-            cancellationToken);
-        if (invalidatedCount > 0)
+        if (!string.Equals(operationContext?.Mode, SystemOperationEligibility.MaterialReconciliation, StringComparison.Ordinal))
         {
-            result.Warnings.Add(
-                $"Đã đánh dấu {invalidatedCount} demand/PR cũ là CANCELLED vì thực đơn tuần được import lại. Vui lòng tạo lại demand và danh sách mua thêm.");
+            var invalidatedCount = await InvalidateWorkflowDocumentsForMenuReimportAsync(customer, plan.WeekStartDate, plan.WeekEndDate, version, actorUserId, cancellationToken);
+            if (invalidatedCount > 0)
+                result.Warnings.Add($"Đã đánh dấu {invalidatedCount} demand/PR cũ là CANCELLED vì thực đơn tuần được import lại. Vui lòng tạo lại demand và danh sách mua thêm.");
         }
 
         version.SuccessRowCount = plan.Items.Count;

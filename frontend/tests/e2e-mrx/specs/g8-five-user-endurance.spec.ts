@@ -48,7 +48,13 @@ test('@G8-Five-User five distinct active browser actors, bounded 2–5s think ti
       originalTokens.set(role, originalToken);
       const actor = { role, context, page, identity, actions: [] as { elapsedMs: number; navigationMs: number; route: string }[], requests: [] as { status: number; durationMs: number; path: string }[], errors: [] as string[], sessions: 1 };
       page.on('response', (response) => {
-        if (response.status() === 429 || response.status() >= 500) { failures.push({ role, status: response.status(), path: new URL(response.url()).pathname }); aborted = true; stop.abort(); }
+        const status = response.status();
+        const pathname = new URL(response.url()).pathname;
+        if (pathname.startsWith('/api/') && status >= 400 && status !== 401) {
+          failures.push({ role, status, path: pathname });
+          aborted = true;
+          stop.abort();
+        }
       });
       page.on('requestfinished', async (request) => {
         const pathname = new URL(request.url()).pathname;
@@ -138,6 +144,9 @@ test('@G8-Five-User five distinct active browser actors, bounded 2–5s think ti
       summaries.push(summary);
       expect(actor.actions.length).toBeGreaterThanOrEqual(20);
       expect(actor.errors).toEqual([]);
+      if (summary.api.p95 !== null) {
+        expect(summary.api.p95, `${actor.role} endurance API p95 exceeded 800ms budget`).toBeLessThanOrEqual(800);
+      }
     }
     output('endurance-summary.json', { seconds, elapsedMs: Date.now() - start, verdict: seconds === 3600 && !aborted ? 'READ_WORKLOAD_COMPLETED' : 'DIAGNOSTIC_ONLY', summaries, failures, expiryProof, limitation: 'Active role-allowed browser navigation/read workload, not continuous terminal writes/source-edit throughput or full-shift certification. Cold/warm/action classes retained separately in raw routes; unsupported Web Vitals are unavailable.' });
     expect(aborted).toBe(false);

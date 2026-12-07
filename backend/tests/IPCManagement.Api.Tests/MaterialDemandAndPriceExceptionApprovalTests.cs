@@ -65,7 +65,8 @@ public class MaterialDemandAndPriceExceptionApprovalTests
         await using var context = CreateInboxContext();
         await SeedInboxDemandAsync(context, 1, "DRAFT");
         await SeedInboxDemandAsync(context, 2, "DRAFT");
-        var mode = new SystemOperationMode { Mode = "DEFAULT", Version = 1, UpdatedBy = GuidHelper.NewId() };
+        var modeActor = Infrastructure.RelationalTestSeedExtensions.EnsureUser(context);
+        var mode = new SystemOperationMode { Mode = "DEFAULT", Version = 1, UpdatedBy = modeActor.UserId };
         context.Systemoperationmodes.Add(mode);
         await context.SaveChangesAsync();
         var service = new ApprovalInboxService(context, Substitute.For<IApprovalRoutingService>());
@@ -137,11 +138,66 @@ public class MaterialDemandAndPriceExceptionApprovalTests
                 .SequenceEqual(new[] { nameof(PurchasePriceException.PurchaseLineSupplierDecisionId) }));
         decisionForeignKey.IsRequired.Should().BeTrue();
 
+        var actor = Infrastructure.RelationalTestSeedExtensions.EnsureUser(context);
+        var warehouse = Infrastructure.RelationalTestSeedExtensions.EnsureWarehouse(context);
+        var unit = Infrastructure.RelationalTestSeedExtensions.EnsureUnit(context);
+        var supplier = new Supplier
+        {
+            SupplierId = GuidHelper.NewId(),
+            SupplierCode = "SUP-EX-PERSIST",
+            SupplierName = "Supplier persist",
+            IsActive = true
+        };
+        var ingredient = Infrastructure.RelationalTestSeedExtensions.EnsureIngredient(context, unitId: unit.UnitId, warehouseId: warehouse.WarehouseId);
+        var mrLine = Infrastructure.RelationalTestSeedExtensions.EnsureMaterialRequestLine(context, ingredientId: ingredient.IngredientId, unitId: unit.UnitId);
+        var pr = new PurchaseRequest
+        {
+            PurchaseRequestId = GuidHelper.NewId(),
+            PurchaseRequestCode = "PR-EX-PERSIST",
+            RequestDate = new DateOnly(2026, 7, 20),
+            PurchaseForDate = new DateOnly(2026, 7, 21),
+            Status = "DRAFT",
+            CreatedBy = actor.UserId
+        };
+        var prLine = new PurchaseRequestLine
+        {
+            PurchaseRequestLineId = GuidHelper.NewId(),
+            PurchaseRequestId = pr.PurchaseRequestId,
+            MaterialRequestLineId = mrLine.RequestLineId,
+            IngredientId = ingredient.IngredientId,
+            UnitId = unit.UnitId,
+            RequiredQty = 10m,
+            PurchaseQty = 10m,
+            PurchaseRequest = pr,
+            Ingredient = ingredient,
+            Unit = unit
+        };
         var decisionId = GuidHelper.NewId();
+        var decision = new PurchaseLineSupplierDecision
+        {
+            PurchaseLineSupplierDecisionId = decisionId,
+            PurchaseRequestLineId = prLine.PurchaseRequestLineId,
+            SupplierId = supplier.SupplierId,
+            EvidenceType = "EFFECTIVE_QUOTATION",
+            EvidenceId = GuidHelper.NewId(),
+            EvidenceDate = new DateOnly(2026, 7, 20),
+            EvidenceReferencePrice = 100m,
+            ProposedUnitPrice = 118m,
+            ProposedDeliveryDate = new DateOnly(2026, 7, 21),
+            ConfirmedBy = actor.UserId,
+            ConfirmedAt = new DateTime(2026, 7, 20, 8, 0, 0, DateTimeKind.Utc),
+            DecisionFingerprint = new string('B', 64),
+            Version = 1,
+            Status = "CURRENT",
+            CurrentDecisionKey = prLine.PurchaseRequestLineId,
+            ConcurrencyVersion = 1
+        };
+        context.AddRange(supplier, pr, prLine, decision);
+        await context.SaveChangesAsync();
+
         var firstExceptionId = GuidHelper.NewId();
         var secondExceptionId = GuidHelper.NewId();
-        context.Purchasepriceexceptions.AddRange(
-            new PurchasePriceException
+        var firstException = new PurchasePriceException
             {
                 PurchasePriceExceptionId = firstExceptionId,
                 PurchaseLineSupplierDecisionId = decisionId,
@@ -154,13 +210,13 @@ public class MaterialDemandAndPriceExceptionApprovalTests
                 Reason = "Giá đề xuất vượt ngưỡng",
                 ProposalFingerprint = new string('C', 64),
                 ProposalVersion = 1,
-                RequestedBy = GuidHelper.NewId(),
+                RequestedBy = actor.UserId,
                 RequestedAt = new DateTime(2026, 7, 20, 9, 0, 0, DateTimeKind.Utc),
                 Status = "SUPERSEDED",
                 SupersededByExceptionId = secondExceptionId,
                 ConcurrencyVersion = 2
-            },
-            new PurchasePriceException
+            };
+        var secondException = new PurchasePriceException
             {
                 PurchasePriceExceptionId = secondExceptionId,
                 PurchaseLineSupplierDecisionId = decisionId,
@@ -173,12 +229,12 @@ public class MaterialDemandAndPriceExceptionApprovalTests
                 Reason = "Cập nhật báo giá",
                 ProposalFingerprint = new string('D', 64),
                 ProposalVersion = 2,
-                RequestedBy = GuidHelper.NewId(),
+                RequestedBy = actor.UserId,
                 RequestedAt = new DateTime(2026, 7, 21, 9, 0, 0, DateTimeKind.Utc),
                 Status = "PENDING",
                 ConcurrencyVersion = 1
-            });
-
+            };
+        context.Purchasepriceexceptions.AddRange(secondException, firstException);
         await context.SaveChangesAsync();
 
         (await context.Purchasepriceexceptions.AsNoTracking().OrderBy(item => item.ProposalVersion).ToListAsync())
@@ -653,7 +709,7 @@ public class MaterialDemandAndPriceExceptionApprovalTests
             setup.ActorId);
         var rejected = await context.Purchasepriceexceptions.SingleAsync();
         rejected.Status = "REJECTED";
-        rejected.DecidedBy = GuidHelper.NewId();
+        rejected.DecidedBy = setup.ActorIdBytes;
         rejected.DecisionReason = "Giá chưa hợp lệ";
         rejected.DecidedAt = DateTime.UtcNow;
         await context.SaveChangesAsync();
@@ -775,17 +831,22 @@ public class MaterialDemandAndPriceExceptionApprovalTests
             SupplierName = "Nhà cung cấp giá",
             IsActive = true
         };
+        var warehouse = Infrastructure.RelationalTestSeedExtensions.EnsureWarehouse(context);
         var ingredient = new Ingredient
         {
             IngredientId = ingredientId,
             IngredientCode = "ING-PRICE",
             IngredientName = "Nguyên liệu giá",
             UnitId = unitId,
-            WarehouseId = GuidHelper.NewId(),
+            WarehouseId = warehouse.WarehouseId,
             ReferencePrice = 100m,
             IsActive = true,
-            Unit = unit
+            Unit = unit,
+            Warehouse = warehouse
         };
+        context.AddRange(role, user, unit, supplier, ingredient);
+        var mrLine = Infrastructure.RelationalTestSeedExtensions.EnsureMaterialRequestLine(
+            context, ingredientId: ingredientId, unitId: unitId);
         var request = new PurchaseRequest
         {
             PurchaseRequestId = requestId,
@@ -800,7 +861,7 @@ public class MaterialDemandAndPriceExceptionApprovalTests
         {
             PurchaseRequestLineId = lineId,
             PurchaseRequestId = requestId,
-            MaterialRequestLineId = GuidHelper.NewId(),
+            MaterialRequestLineId = mrLine.RequestLineId,
             IngredientId = ingredientId,
             UnitId = unitId,
             RequiredQty = 10m,
@@ -823,7 +884,7 @@ public class MaterialDemandAndPriceExceptionApprovalTests
             Supplier = supplier,
             Ingredient = ingredient
         };
-        context.AddRange(role, user, unit, supplier, ingredient, request, line, quotation);
+        context.AddRange(request, line, quotation);
         await context.SaveChangesAsync();
 
         return new PriceExceptionConfirmationSetup(
@@ -1000,12 +1061,7 @@ public class MaterialDemandAndPriceExceptionApprovalTests
     }
 
     private static IpcManagementContext CreateInboxContext()
-    {
-        var options = new DbContextOptionsBuilder<IpcManagementContext>()
-            .UseInMemoryDatabase($"material-demand-inbox-{Guid.NewGuid():N}")
-            .Options;
-        return new IpcManagementContext(options);
-    }
+        => Infrastructure.SqliteRelationalTestDatabase.CreateSingleContext();
 
     private static async Task<MaterialRequest> SeedInboxDemandAsync(
         IpcManagementContext context,
@@ -1042,7 +1098,7 @@ public class MaterialDemandAndPriceExceptionApprovalTests
             WarehouseId = warehouseId,
             WarehouseCode = $"WH-{ordinal}",
             WarehouseName = "Kho chính",
-            WarehouseType = "MAIN"
+            WarehouseType = "KHAC"
         };
         var ingredient = new Ingredient
         {
@@ -1081,13 +1137,15 @@ public class MaterialDemandAndPriceExceptionApprovalTests
             Plan = plan
         };
 
-        request.Materialrequestlines.Add(CreateInboxLine(request, ingredient, unit, 4m));
+        context.AddRange(role, user, unit, warehouse, ingredient, plan);
+        var planLine = Infrastructure.RelationalTestSeedExtensions.EnsureProductionPlanLine(context, planId: planId);
+        request.Materialrequestlines.Add(CreateInboxLine(request, ingredient, unit, planLine.PlanLineId, 4m));
         if (twoLines)
         {
-            request.Materialrequestlines.Add(CreateInboxLine(request, ingredient, unit, 6m));
+            request.Materialrequestlines.Add(CreateInboxLine(request, ingredient, unit, planLine.PlanLineId, 6m));
         }
 
-        context.AddRange(role, user, unit, warehouse, ingredient, plan, request);
+        context.Materialrequests.Add(request);
         await context.SaveChangesAsync();
         return request;
     }
@@ -1096,12 +1154,13 @@ public class MaterialDemandAndPriceExceptionApprovalTests
         MaterialRequest request,
         Ingredient ingredient,
         Unit unit,
+        byte[] planLineId,
         decimal suggestedPurchaseQuantity)
         => new()
         {
             RequestLineId = GuidHelper.NewId(),
             RequestId = request.RequestId,
-            PlanLineId = GuidHelper.NewId(),
+            PlanLineId = planLineId,
             IngredientId = ingredient.IngredientId,
             UnitId = unit.UnitId,
             TotalServings = 100,

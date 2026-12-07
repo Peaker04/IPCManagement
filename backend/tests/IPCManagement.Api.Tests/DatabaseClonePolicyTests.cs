@@ -88,6 +88,28 @@ public class DatabaseClonePolicyTests
         }
     }
 
+    [Theory]
+    [InlineData("ipc_mrx_test_0123456789abcdef")]
+    [InlineData("ipc_mrx_test_0123456789abcdef0123456789abcdef")]
+    public void ValidateDisposableTestTarget_ShouldAllowDisposableTestNames(string database)
+    {
+        var action = () => DatabaseClonePolicy.ValidateDisposableTestTarget(database);
+        action.Should().NotThrow();
+    }
+
+    [Theory]
+    [InlineData("ipcmanagement")]
+    [InlineData("mysql")]
+    [InlineData("ipc_lane1")]
+    [InlineData("ipc_e2e_template")]
+    [InlineData("ipc_mrx_test_short")]
+    [InlineData("ipc_mrx_test_0123456789abcdef; DROP DATABASE ipcmanagement")]
+    public void ValidateDisposableTestTarget_ShouldRejectUnsafeOrPrimaryNames(string database)
+    {
+        var action = () => DatabaseClonePolicy.ValidateDisposableTestTarget(database);
+        action.Should().Throw<ArgumentException>();
+    }
+
     [Fact]
     public void TransactionTables_ShouldIncludeSupplierDecisionsBeforePurchaseRequestLines()
     {

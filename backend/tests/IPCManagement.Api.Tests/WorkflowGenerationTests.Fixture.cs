@@ -631,6 +631,7 @@ public partial class WorkflowGenerationTests
                     customerId BLOB NOT NULL,
                     weekStartDate TEXT NOT NULL,
                     baseMenuVersionId BLOB NULL,
+                    originMode TEXT NOT NULL DEFAULT 'DEFAULT',
                     status TEXT NOT NULL,
                     reason TEXT NOT NULL,
                     impactSnapshotJson TEXT NOT NULL,
@@ -1123,6 +1124,19 @@ public partial class WorkflowGenerationTests
                     reason TEXT NULL,
                     adjustedBy BLOB NOT NULL,
                     adjustedAt TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS reconciliationbatches (
+                    batchId BLOB PRIMARY KEY,
+                    menuVersionId BLOB NOT NULL,
+                    quantityImportBatchId BLOB NOT NULL,
+                    status TEXT NOT NULL,
+                    version INTEGER NOT NULL,
+                    createdBy BLOB NOT NULL,
+                    createdAt TEXT NOT NULL,
+                    readyBy BLOB NULL,
+                    readyAt TEXT NULL,
+                    completedBy BLOB NULL,
+                    completedAt TEXT NULL
                 );
                 """;
             await command.ExecuteNonQueryAsync();

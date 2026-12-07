@@ -4,6 +4,8 @@ using IPCManagement.Api.Data;
 using IPCManagement.Api.Data.Transactions;
 using IPCManagement.Api.Exceptions;
 using IPCManagement.Api.Features.Reconciliation.Contracts;
+using IPCManagement.Api.Helpers;
+using IPCManagement.Api.Models.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace IPCManagement.Api.Features.Reconciliation.Services;
@@ -28,7 +30,21 @@ public sealed class ReconciliationCompletionService(
                 if (batch.Status != "IN_PROGRESS" || batch.Version != request.ExpectedVersion || batch.Lines.Count == 0) throw new DbUpdateConcurrencyException("Lô chưa sẵn sàng hoàn tất hoặc đã thay đổi.");
                 var dailyProjection = await batches.GetWarehouseDailyAsync(id, operationToken);
                 await ReconciliationCompletionEligibility.RequireAsync(context, batch, dailyProjection, operationToken);
-                batch.Status = "COMPLETED"; batch.Version++; batch.CompletedBy = actor; batch.CompletedAt = DateTime.UtcNow;
+                var now = DateTime.UtcNow;
+                batch.Status = "COMPLETED"; batch.Version++; batch.CompletedBy = actor; batch.CompletedAt = now;
+                context.Auditlogs.Add(new AuditLog
+                {
+                    AuditId = GuidHelper.NewId(),
+                    ChangedAt = now,
+                    ChangedBy = actor,
+                    BusinessArea = "RECONCILIATION",
+                    EntityName = nameof(ReconciliationBatch),
+                    EntityId = batch.BatchId,
+                    FieldName = "Status",
+                    OldValue = "IN_PROGRESS",
+                    NewValue = "COMPLETED",
+                    Reason = $"Hoàn tất lô đối chiếu v{batch.Version}."
+                });
                 await context.SaveChangesAsync(operationToken);
                 return true;
             },

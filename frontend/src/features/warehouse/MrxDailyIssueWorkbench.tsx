@@ -28,7 +28,7 @@ import { MrxDailyLinesBranch } from './branches/MrxDailyLinesBranch';
 import { serverStateCache } from '../../store/serverStateCache';
 import { workspaceSessionStore } from '../../store/workspaceSessionStore';
 import { useMrxDailyWorkspace } from './hooks/useMrxDailyWorkspace';
-import { useAuth } from '../../store/useAuth';
+import { useDeferredSkeleton } from '../../hooks/useDeferredSkeleton';
 import type { MrxWarehouseDaily, MrxIssuePage } from '../../api/mrxApi';
 import type { MrxBatchSummary } from '../../api/mrxApi';
 import { ReconciliationBatchPicker } from '../../components/workbench/ReconciliationBatchPicker';
@@ -43,8 +43,6 @@ export function MrxDailyIssueWorkbench({
   serviceDate: propServiceDate = '',
 }: MrxDailyIssueWorkbenchProps) {
   const navigate = useNavigate();
-  const { canNavigate } = useAuth();
-  const canOpenSource = canNavigate('/weekly-menu', '?view=mrx-batch');
   const [, setSearchParams] = useSearchParams();
 
   const {
@@ -67,12 +65,14 @@ export function MrxDailyIssueWorkbench({
     daily,
     day,
     history,
+    historyCount,
     historyState,
     isHistoryPageStale,
     refetchHistory,
     historyPage,
     setHistoryPage,
     lines,
+    allDayLines,
     weeklyAggregateLines,
     hasInitialIssue,
     isLegacyMissing,
@@ -102,6 +102,7 @@ export function MrxDailyIssueWorkbench({
     handleFillAll,
     canIssueBatch,
     canSubmit,
+    submitBlockedReason,
     submit,
     handleSupplementalSubmit,
     recoverSupplemental,
@@ -126,7 +127,6 @@ export function MrxDailyIssueWorkbench({
   const isStaleIssue = isIssueConflict && mutationError.code === 'MRX_ISSUE_STALE';
   const displayWeekly = displayDate === 'ALL';
   const displayDay = displayDate === activeDate ? day : daily?.dates.find(item => item.serviceDate === displayDate);
-  const displayLines = displayDay === day ? lines : displayDay?.lines.filter(line => line.requiredQuantity > 0) ?? [];
   const isOutsideBatchDate = Boolean(daily?.batchId === activeBatchId && daily?.dates.length && !isWeeklyAll && !day);
   const dirtyNavigation = useOptionalDirtyNavigation();
   const registerDirty = dirtyNavigation?.registerDirty;
@@ -194,6 +194,13 @@ export function MrxDailyIssueWorkbench({
   ], [setInspectedIssueId]);
 
   const isScopePending = !stateProps.error && Boolean(activeBatchId && (daily?.batchId !== activeBatchId || stateProps.isLoading));
+  const showScopePendingText = useDeferredSkeleton(isScopePending);
+  const effectiveDisplayDay = displayDay ?? (isScopePending && daily
+    ? (daily.dates.find((item) => item.lines.some((line) => line.requiredQuantity > 0)) ?? daily.dates[0])
+    : undefined);
+  const effectiveDisplayLines = effectiveDisplayDay === day
+    ? lines
+    : effectiveDisplayDay?.lines.filter((line) => line.requiredQuantity > 0) ?? [];
   const preparationRange = !isWeeklyAll && isServiceDate(activeDate) ? 'day' : 'week';
   const rememberedScope = workspaceSessionStore.getScope();
   const preparationDate = preparationRange === 'day' ? activeDate : [
@@ -217,6 +224,28 @@ export function MrxDailyIssueWorkbench({
         if (newDate) next.set('date', newDate); else next.delete('date'); return next; });
     });
   };
+
+  const dailyMetadata = (!isScopePending || daily) ? (
+    <div className="mrx-metadata-slot mrx-metadata-slot-compact flex items-center gap-2 text-xs tabular-nums whitespace-nowrap">
+      {displayWeekly ? (
+        <>
+          <span className="text-slate-500">Mã lô:</span>
+          <strong className="font-mono text-slate-900">{daily?.batchId ? daily.batchId.slice(0, 8) : '—'}</strong>
+          <span className="text-slate-300">·</span>
+          <span className="text-slate-500">Tổng nguyên liệu:</span>
+          <strong className="inline-block min-w-[3ch] text-right font-mono text-slate-900">{daily ? weeklyAggregateLines.length : '—'}</strong>
+        </>
+      ) : (
+        <>
+          <span className="text-slate-500">Phiên bản:</span>
+          <strong className="inline-block min-w-[3ch] text-right font-mono text-slate-900">{daily?.sourceVersion ? `v${daily.sourceVersion}` : '—'}</strong>
+          <span className="text-slate-300">·</span>
+          <span className="text-slate-500">Mặt hàng ca:</span>
+          <strong className="inline-block min-w-[3ch] text-right font-mono text-slate-900">{effectiveDisplayDay ? effectiveDisplayLines.length : '—'}</strong>
+        </>
+      )}
+    </div>
+  ) : null;
 
   return (
     <WorkspaceFrame.Root className="select-text">
@@ -266,6 +295,7 @@ export function MrxDailyIssueWorkbench({
         availableDates={daily?.batchId === activeBatchId ? daily.dates.map((date) => date.serviceDate) : undefined}
         onSubmit={submit}
         canSubmit={canSubmit}
+        submitBlockedReason={submitBlockedReason}
         saving={saving}
         linesCount={lines.length}
         catalogNavigation={<><PaginationBar label="Phân trang danh sách lô xuất kho" placement="selector" page={catalogPaging?.pageNumber ?? catalogPage} pageSize={50}
@@ -290,7 +320,6 @@ export function MrxDailyIssueWorkbench({
 
       <TelemetrySubbar
         responsive
-        className="mrx-tools-subbar"
         leftControls={
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-1 bg-slate-200/70 p-0.5 rounded">
@@ -306,7 +335,7 @@ export function MrxDailyIssueWorkbench({
                 onClick={() => setActiveTab('history')}
                 className={clsx('px-2.5 py-1 text-xs font-semibold rounded cursor-pointer transition-colors', activeTab === 'history' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900')}
               >
-                Lịch sử phiếu (<Num value={history?.totalCount} />)
+                Lịch sử phiếu (<Num value={historyCount} />)
               </button>
             </div>
             <MrxDailyDateTabsBranch
@@ -327,27 +356,9 @@ export function MrxDailyIssueWorkbench({
               }}
               isWeeklyAll={displayWeekly}
             />
+            {isScopePending && <span role="status" className={daily ? 'sr-only' : showScopePendingText ? 'text-xs text-slate-500 whitespace-nowrap' : 'sr-only'}>Đang xác minh dữ liệu lô mới…</span>}
           </div>
         }
-        telemetryPills={<div className="mrx-metadata-slot mrx-metadata-slot-compact">{isScopePending ? <span role="status" className="text-xs">Đang xác minh dữ liệu lô mới…</span> :
-          isWeeklyAll ? (
-            <div className="flex items-center gap-2 text-xs tabular-nums">
-              <span className="text-slate-500">Mã lô:</span>
-              <strong className="font-mono text-slate-900">{daily?.batchId ? daily.batchId.slice(0, 8) : '—'}</strong>
-              <span className="text-slate-300">·</span>
-              <span className="text-slate-500">Tổng nguyên liệu:</span>
-              <strong className="inline-block min-w-[3ch] text-right font-mono text-slate-900">{daily ? weeklyAggregateLines.length : '—'}</strong>
-            </div>
-          ) : (
-            <div className="flex items-center gap-2 text-xs tabular-nums">
-              <span className="text-slate-500">Phiên bản:</span>
-              <strong className="inline-block min-w-[3ch] text-right font-mono text-slate-900">{daily?.sourceVersion ? `v${daily.sourceVersion}` : '—'}</strong>
-              <span className="text-slate-300">·</span>
-              <span className="text-slate-500">Mặt hàng ca:</span>
-              <strong className="inline-block min-w-[3ch] text-right font-mono text-slate-900">{day ? lines.length : '—'}</strong>
-            </div>
-          )}
-        </div>}
         rightActions={
           <Button
             variant="outline"
@@ -411,10 +422,10 @@ export function MrxDailyIssueWorkbench({
           {...stateProps}
           className={activeTab === 'demand' && isOutsideBatchDate ? 'justify-start! py-5!' : undefined}
           onRetry={() => { if (!activeBatchId && catalogError) retryCatalog(); else void load(true); }}
-          error={stateProps.error || (!activeBatchId ? catalogError : null)}
+          error={activeTab === 'history' ? null : (stateProps.error || (!activeBatchId ? catalogError : null))}
           hasExistingData={Boolean(daily || history)}
           isPreviousData={stateProps.isPreviousData}
-          isLoading={stateProps.isLoading || Boolean(!stateProps.error && activeBatchId && !daily && !history)}
+          isLoading={activeTab === 'history' ? false : (stateProps.isLoading || Boolean(!stateProps.error && activeBatchId && !daily && !history))}
           onResolveConflict={() => load(true)}
           loadingVariant="table"
           customSkeleton={<div className="flex-1 min-h-0 flex flex-col bg-white">
@@ -425,13 +436,13 @@ export function MrxDailyIssueWorkbench({
             }} />
           </div>}
           emptyIcon={Boxes}
-          isEmpty={activeTab === 'history' || (daily?.batchId === activeBatchId && day && !isLegacyMissing) ? false : stateProps.isEmpty || isLegacyMissing}
+          isEmpty={activeTab === 'history' || isScopePending || (daily?.batchId === activeBatchId && day && !isLegacyMissing) ? false : stateProps.isEmpty || isLegacyMissing}
           emptyTitle={activeTab === 'history' ? 'Chưa có phiếu xuất kho nào cho lô này.' : isLegacyMissing ? "Lô đối soát chưa có phân rã định lượng theo ngày" : (!isWeeklyAll && lines.length === 0 ? "Không có định lượng cần xuất cho ngày đã chọn" : stateProps.emptyTitle)}
-          emptyDescription={activeTab === 'history' ? 'Các phiếu xuất của lô đã chọn.' : isLegacyMissing ? "Lô thiếu dữ liệu theo ngày. Chọn lô khác để xuất kho." : isOutsideBatchDate ? 'Ngày đã chọn nằm ngoài tuần của lô. Chọn ngày trên lịch xuất ca hoặc xem tổng hợp cả tuần.' : (!isWeeklyAll && lines.length === 0 ? null : stateProps.emptyDescription)}
-          isPartial={isLegacyMissing}
+          emptyDescription={activeTab === 'history' ? 'Các phiếu xuất của lô đã chọn.' : isLegacyMissing ? "Lô thiếu dữ liệu theo ngày. Chọn lô khác để xuất kho hoặc xem lịch sử phiếu xuất." : isOutsideBatchDate ? 'Ngày đã chọn nằm ngoài tuần của lô. Chọn ngày trên lịch xuất ca hoặc xem tổng hợp cả tuần.' : (!isWeeklyAll && lines.length === 0 ? null : stateProps.emptyDescription)}
+          isPartial={activeTab === 'demand' && isLegacyMissing}
           partialMessage="Thiếu định lượng ca; chỉ xem được tổng hợp."
-          actionLabel={isLegacyMissing ? (canOpenSource ? 'Xem màn hình Điều phối lô' : undefined) : isOutsideBatchDate ? 'Xem cả tuần của lô' : (!activeBatchId || batches.length === 0 ? 'Xem tiến độ tại Bàn điều hành' : undefined)}
-          onAction={isLegacyMissing ? (canOpenSource ? () => navigate(`/weekly-menu?view=mrx-batch&batchId=${activeBatchId}`) : undefined) : isOutsideBatchDate ? () => {
+          actionLabel={isLegacyMissing ? 'Xem lịch sử phiếu' : isOutsideBatchDate ? 'Xem cả tuần của lô' : (!activeBatchId || batches.length === 0 ? 'Xem tiến độ tại Bàn điều hành' : undefined)}
+          onAction={isLegacyMissing ? () => setActiveTab('history') : isOutsideBatchDate ? () => {
             setActiveDate('ALL');
             setSearchParams(current => { const next = new URLSearchParams(current); next.set('date', 'ALL'); return next; }, { replace: true });
           } : (!activeBatchId || batches.length === 0 ? () => navigate('/') : undefined)}
@@ -441,7 +452,7 @@ export function MrxDailyIssueWorkbench({
               <MrxDailyLinesBranch
                 isWeeklyAll={displayWeekly}
                 weeklyAggregateLines={weeklyAggregateLines}
-                lines={displayLines}
+                lines={effectiveDisplayLines}
                 quantities={quantities}
                 setQuantities={setQuantities}
                 reasons={reasons}
@@ -451,6 +462,7 @@ export function MrxDailyIssueWorkbench({
                 lastRevisionAt={displayDay?.lastRevisionAt}
                 lastRevisionByName={displayDay?.lastRevisionByName}
                 lastRevisionByRole={displayDay?.lastRevisionByRole}
+                metadata={dailyMetadata}
               />
             </fieldset>
           ) : (
@@ -463,7 +475,9 @@ export function MrxDailyIssueWorkbench({
                 total={history?.items.length ?? 0}
                 clearLabel="Xóa tìm trong lịch sử phiếu"
                 scope="Tìm trong trang lịch sử phiếu xuất hiện tại."
-              />
+              >
+                {dailyMetadata && <div className="ml-auto flex items-center">{dailyMetadata}</div>}
+              </LocalFindBar>
               <StateBoundary
                 isPreviousData={historyState.isFetching || historyState.isLoading}
                 isFetching={historyState.isFetching}
@@ -496,7 +510,7 @@ export function MrxDailyIssueWorkbench({
         onClose={() => { if (!scopeLocked) setIsSupplementalOpen(false); }}
         activeBatchId={activeBatchId}
         activeDate={activeDate}
-        lines={lines}
+        lines={[...allDayLines]}
         suppError={suppError}
         isOutcomeUnknown={suppOutcomeUnknown}
         isSubmittingSupp={isSubmittingSupp}

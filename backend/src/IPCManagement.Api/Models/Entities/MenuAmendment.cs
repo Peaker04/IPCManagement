@@ -6,6 +6,7 @@ public sealed class MenuAmendment
     public byte[] CustomerId { get; set; } = null!;
     public DateOnly WeekStartDate { get; set; }
     public byte[]? BaseMenuVersionId { get; set; }
+    public string OriginMode { get; set; } = "DEFAULT";
     public string Status { get; set; } = null!;
     public string Reason { get; set; } = null!;
     public string ImpactSnapshotJson { get; set; } = null!;

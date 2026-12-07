@@ -1,4 +1,4 @@
-import { apiClient } from './client';
+import { apiClient, ApiError } from './client';
 import { getMrxCacheRevision, invalidateMrxCaches, notifyMrxWriteAcknowledged } from './mrxCacheInvalidation';
 import { serverStateCache } from '../store/serverStateCache';
 import { isServiceDate, weekStartFor } from '../utils/dates';
@@ -41,6 +41,7 @@ export interface MrxBatchPageQuery {
   pageSize?: number;
 }
 export type MrxDraftSource = Schema['ReconciliationDraftSourceDto'];
+export type MrxQuantityDiagnosticGroup = Schema['QuantityDiagnosticGroupDto'];
 export type MrxQuantityPreview = Schema['QuantityImportPreviewDto'];
 export type MrxMaterialInspectionPage = Schema['QuantityMaterialInspectionDtoQuantityInspectionPageDto'];
 export type MrxPlanInspectionPage = Schema['QuantityPlanInspectionDtoQuantityInspectionPageDto'];
@@ -92,6 +93,9 @@ export interface ReconciliationBatchSummary {
   status: string;
   version: number;
   weeklyStatus?: string;
+  hasDailyLineage?: boolean;
+  otherDaysNeedsReviewCount?: number;
+  historicalDates?: string[];
   canComplete?: boolean;
   completionBlocker?: string;
   lines: ReconciliationLineItem[];
@@ -100,14 +104,27 @@ export interface ReconciliationBatchSummary {
 export function mapBatchDtoToSummary(batch: MrxBatch, serviceDate?: string): ReconciliationBatchSummary {
   const sourceLines = batch.dailyReview?.lines || batch.lines || [];
   const hasDailyDate = sourceLines.some((line) => Boolean(line.serviceDate));
-  let lines = serviceDate && hasDailyDate
-    ? sourceLines.filter((line) => line.serviceDate === serviceDate)
+  const historicalDates = Array.from(new Set(
+    sourceLines.map((line) => line.serviceDate).filter((d): d is string => Boolean(d) && !isServiceDate(d))
+  )).sort();
+  let effectiveDate = serviceDate && hasDailyDate ? serviceDate : undefined;
+  let lines = effectiveDate
+    ? sourceLines.filter((line) => line.serviceDate === effectiveDate)
     : sourceLines;
   if (serviceDate && hasDailyDate && lines.length === 0 && sourceLines.length > 0
-      && (!isServiceDate(serviceDate) || (batch.weekStartDate && weekStartFor(serviceDate) !== batch.weekStartDate))) {
+      && ((!isServiceDate(serviceDate) && !historicalDates.includes(serviceDate))
+        || (batch.weekStartDate && weekStartFor(serviceDate) !== batch.weekStartDate))) {
     const fallbackDate = batch.weekStartDate || sourceLines[0]?.serviceDate;
-    if (fallbackDate) lines = sourceLines.filter((line) => line.serviceDate === fallbackDate);
+    if (fallbackDate) {
+      effectiveDate = fallbackDate;
+      lines = sourceLines.filter((line) => line.serviceDate === fallbackDate);
+    }
   }
+  const otherDaysNeedsReviewCount = batch.dailyReview && effectiveDate
+    ? (batch.dailyReview.lines || []).filter(
+        (l) => l.serviceDate !== effectiveDate && (l.issuedRequiredDifference ?? 0) > 0 && !l.disposition
+      ).length
+    : 0;
 
   return {
     batchId: batch.batchId,
@@ -119,6 +136,9 @@ export function mapBatchDtoToSummary(batch: MrxBatch, serviceDate?: string): Rec
     status: batch.status,
     version: batch.version,
     weeklyStatus: batch.dailyReview?.weeklyStatus,
+    hasDailyLineage: Boolean(batch.dailyReview),
+    otherDaysNeedsReviewCount,
+    historicalDates,
     canComplete: batch.canComplete ?? undefined,
     completionBlocker: batch.completionBlocker ?? undefined,
     lines: lines.map((line) => ({
@@ -357,11 +377,12 @@ export const mrxApi = {
     return batch;
   },
 
-  getBatchSummary: async (batchId: string, serviceDate?: string, forceRefresh = false): Promise<ReconciliationBatchSummary> => {
+  getBatchSummary: async (batchId: string, serviceDate?: string, forceRefresh = false, signal?: AbortSignal): Promise<ReconciliationBatchSummary> => {
     const cacheKey = `mrx_raw_batch_${batchId}`;
+    if (forceRefresh) serverStateCache.delete(cacheKey);
     const cached = !forceRefresh ? serverStateCache.get<MrxBatch>(cacheKey) : null;
     let batch = cached && !cached.isStale ? cached.data : null;
-    if (!batch) batch = await mrxApi.getBatch(batchId);
+    if (!batch) batch = await mrxApi.getBatch(batchId, signal);
     return mapBatchDtoToSummary(batch, serviceDate);
   },
 
@@ -506,7 +527,10 @@ export const mrxApi = {
   },
 
   getCompletedRegister: (pageNumber = 1, pageSize = 50, scope: { customerId?: string; weekFrom?: string; weekTo?: string } = {}, signal?: AbortSignal) => {
-    const params = new URLSearchParams({ pageNumber: String(pageNumber), pageSize: String(pageSize), ...scope });
+    const params = new URLSearchParams({ pageNumber: String(pageNumber), pageSize: String(pageSize) });
+    if (scope.customerId) params.set('customerId', scope.customerId);
+    if (scope.weekFrom) params.set('weekFrom', scope.weekFrom);
+    if (scope.weekTo) params.set('weekTo', scope.weekTo);
     return apiClient<MrxCompletedRegisterReport>(`/reconciliation/reports/completed-register?${params}`, { signal });
   },
 
@@ -531,14 +555,18 @@ export const mrxApi = {
   },
 
   async downloadKitchenCookingBlob(batchId: string, format: 'csv' | 'xlsx'): Promise<Blob> {
-    const token = typeof localStorage !== 'undefined' ? localStorage.getItem('ipc_v3_token') : null;
+    const token = typeof localStorage === 'undefined' ? null : localStorage.getItem('ipc_v3_token');
     const res = await fetch(`/api/reconciliation/batches/${encodeURIComponent(batchId)}/kitchen-cooking/${format}`, {
-      headers: {
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
+      credentials: 'same-origin',
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
     });
     if (!res.ok) {
-      throw new Error(`Tải file thất bại (HTTP ${res.status})`);
+      let message = `Tải file thất bại (HTTP ${res.status})`;
+      try {
+        const body = await res.json() as { message?: string };
+        if (typeof body?.message === 'string' && body.message.trim()) message = body.message;
+      } catch { /* Keep HTTP status message on non-JSON responses. */ }
+      throw new ApiError(res.status, message);
     }
     return res.blob();
   },

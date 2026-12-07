@@ -397,6 +397,7 @@ public partial class DishCatalogTests
         {
             IngredientId = GuidHelper.ToGuidString(fixture.IngredientId),
             UnitId = GuidHelper.ToGuidString(fixture.UnitId),
+            PriceTierAmount = 25000,
             GrossQtyPerServing = 0.14m,
             WasteRatePercent = 4,
             EffectiveFrom = new DateOnly(2026, 7, 15),
@@ -433,6 +434,7 @@ public partial class DishCatalogTests
         {
             IngredientId = GuidHelper.ToGuidString(fixture.IngredientId),
             UnitId = GuidHelper.ToGuidString(fixture.UnitId),
+            PriceTierAmount = 25000,
             GrossQtyPerServing = 0.14m,
             WasteRatePercent = 4,
             EffectiveFrom = new DateOnly(2026, 8, 1)
@@ -468,6 +470,7 @@ public partial class DishCatalogTests
         {
             IngredientId = GuidHelper.ToGuidString(fixture.IngredientId),
             UnitId = GuidHelper.ToGuidString(fixture.UnitId),
+            PriceTierAmount = 25000,
             GrossQtyPerServing = 0.14m,
             WasteRatePercent = 4,
             BomStatus = "DRAFT",

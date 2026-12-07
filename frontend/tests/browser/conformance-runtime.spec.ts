@@ -5,43 +5,26 @@ test.describe('Phase 4: Runtime Browser Acceptance & Conformance Suite', () => {
   let serverMode = 'MATERIAL_RECONCILIATION';
 
   test.beforeAll(async ({ request }) => {
-    try {
-      const res = await request.post('http://127.0.0.1:5262/api/auth/login', {
-        data: { username: 'admin', password: 'Admin@123456' },
-      });
-      const json = await res.json();
-      if (json.success && json.data?.accessToken) {
-        authToken = json.data.accessToken;
-      }
+    const res = await request.post('http://127.0.0.1:5262/api/auth/login', {
+      data: { username: 'admin', password: 'Admin@123456' },
+    });
+    expect(res.ok(), `Live backend login failed with HTTP ${res.status()}`).toBe(true);
+    const json = await res.json();
+    expect(json.success && json.data?.accessToken, 'Missing live accessToken').toBeTruthy();
+    authToken = json.data.accessToken;
 
-      const modeRes = await request.get('http://127.0.0.1:5262/api/system-operation-mode', {
-        headers: { 'Authorization': `Bearer ${authToken}` },
-      });
-      const modeJson = await modeRes.json();
-      if (modeJson.success && modeJson.data?.mode) {
-        serverMode = modeJson.data.mode;
-      }
-    } catch {
-      // Backend request fallback
-    }
+    const modeRes = await request.get('http://127.0.0.1:5262/api/system-operation-mode', {
+      headers: { Authorization: `Bearer ${authToken}` },
+    });
+    expect(modeRes.ok(), `Mode query failed with HTTP ${modeRes.status()}`).toBe(true);
+    const modeJson = await modeRes.json();
+    expect(modeJson.success && modeJson.data?.mode, 'Missing live operational mode').toBeTruthy();
+    serverMode = modeJson.data.mode;
   });
 
-  test.beforeEach(async ({ page, request }) => {
-    if (!authToken) {
-      try {
-        const res = await request.post('http://127.0.0.1:5262/api/auth/login', {
-          data: { username: 'admin', password: 'Admin@123456' },
-        });
-        const json = await res.json();
-        if (json.success && json.data?.accessToken) {
-          authToken = json.data.accessToken;
-        }
-      } catch {
-        // Retry fallback
-      }
-    }
+  test.beforeEach(async ({ page }) => {
     await page.addInitScript(({ token, mode }) => {
-      localStorage.setItem('ipc_v3_token', token || 'mock-admin-token');
+      localStorage.setItem('ipc_v3_token', token);
       localStorage.setItem(
         'ipc_v3_user',
         JSON.stringify({
@@ -55,7 +38,7 @@ test.describe('Phase 4: Runtime Browser Acceptance & Conformance Suite', () => {
           permissions: ['*'],
         })
       );
-      localStorage.setItem('ipc_v3_mode', mode || 'MATERIAL_RECONCILIATION');
+      localStorage.setItem('ipc_v3_mode', mode);
     }, { token: authToken, mode: serverMode });
   });
 
@@ -83,9 +66,7 @@ test.describe('Phase 4: Runtime Browser Acceptance & Conformance Suite', () => {
       const header = page.locator('header.h-14');
       await expect(header).toBeVisible();
 
-      const fatalErrors = consoleErrors.filter(
-        (e) => !e.includes('favicon') && !e.includes('ERR_CONNECTION_REFUSED') && !e.includes('502') && !e.includes('409')
-      );
+      const fatalErrors = consoleErrors.filter((e) => !e.includes('favicon'));
       expect(fatalErrors).toHaveLength(0);
     });
   }
@@ -128,9 +109,18 @@ test.describe('Phase 4: Runtime Browser Acceptance & Conformance Suite', () => {
     await page.goto('/reconciliation');
     await expect(page.getByRole('heading', { name: 'Đối soát nguyên liệu' })).toBeVisible();
 
-    // Open complete modal if button available, or test modal in page
-    const refreshBtn = page.getByRole('button', { name: 'Làm mới' });
-    await expect(refreshBtn).toBeVisible();
+    const trigger = page.getByRole('button', { name: 'Tìm lô cũ' });
+    await trigger.click();
+    const dialog = page.getByRole('dialog', { name: 'Tìm lô cũ' });
+    await expect(dialog).toBeVisible();
+
+    await page.keyboard.press('Tab');
+    const focusedInsideDialog = await page.evaluate(() => Boolean(document.activeElement?.closest('[role="dialog"]')));
+    expect(focusedInsideDialog).toBe(true);
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(trigger).toBeFocused();
   });
 
   // Trụ cột 5: Operational Mode Isolation (DOM-MODE-1)

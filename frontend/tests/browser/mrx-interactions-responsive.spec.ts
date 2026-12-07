@@ -287,21 +287,22 @@ test('MRX narrow header keeps the cooking title, scope and commands readable in 
   await page.goto(chefUrl);
   const title = page.getByRole('heading', { name: 'Phiếu nấu theo lô', exact: true });
   const scope = page.getByRole('combobox', { name: 'Chọn lô đối soát nấu' });
-  const exportButton = page.getByRole('button', { name: 'Xuất phiếu nấu Excel', exact: true });
-  await expect(exportButton).toBeEnabled();
+  const opener = page.getByRole('button', { name: 'Tải / In', exact: true });
+  await expect(opener).toBeEnabled();
   await expect.poll(() => title.evaluate((heading) => heading.clientWidth >= heading.scrollWidth)).toBe(true);
   const titleBox = (await title.boundingBox())!;
   const scopeBox = (await scope.boundingBox())!;
-  const actionBox = (await exportButton.boundingBox())!;
+  const actionBox = (await opener.boundingBox())!;
   expect(titleBox.y + titleBox.height).toBeLessThanOrEqual(scopeBox.y);
   expect(scopeBox.y + scopeBox.height).toBeLessThanOrEqual(actionBox.y);
   expect(actionBox.x + actionBox.width).toBeLessThanOrEqual(390);
-  await exportButton.press('Enter');
+  await opener.press('Enter');
+  await page.getByRole('button', { name: 'Xuất phiếu nấu Excel', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Xuất phiếu nấu Excel' });
   await expect(dialog).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
-  await expect(exportButton).toBeFocused();
+  await expect(opener).toBeFocused();
 });
 
 test('chef Excel: waiting locks the command, error keeps scope and retry downloads with the same parameters', async ({ page }) => {

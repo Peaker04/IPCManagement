@@ -132,6 +132,10 @@ public sealed class MealQuantityPlanService : IMealQuantityPlanService
         }
 
         var isMrx = IsMaterialReconciliation;
+        if (isMrx)
+        {
+            ServiceCalendar.EnsureServiceDay(serviceDate);
+        }
         int savoryServings = 0, vegetarianServings = 0;
         int finalServings = request.Servings;
         if (isMrx)
@@ -347,35 +351,14 @@ public sealed class MealQuantityPlanService : IMealQuantityPlanService
 
     private async Task EnsureNoActiveReconBatchAsync(DateOnly weekStartDate, byte[] customerId, CancellationToken cancellationToken)
     {
-        if (IsMaterialReconciliation)
+        if (!IsMaterialReconciliation)
         {
-            if (await MrxReconBatchGuard.AnyBatchAsync(_context, weekStartDate, customerId, cancellationToken))
-            {
-                throw new BusinessRuleException(MrxReconBatchGuard.BatchExistsMessage);
-            }
-
             return;
         }
 
-        var activeMenuVersionIds = await _context.Menuversions
-            .AsNoTracking()
-            .Where(mv => mv.CustomerId == customerId && mv.WeekStartDate == weekStartDate)
-            .Select(mv => mv.MenuVersionId)
-            .ToListAsync(cancellationToken);
-
-        if (activeMenuVersionIds.Count > 0)
+        if (await MrxReconBatchGuard.AnyBatchAsync(_context, weekStartDate, customerId, cancellationToken))
         {
-            var hasActiveReconBatch = await _context.Reconciliationbatches
-                .AsNoTracking()
-                .AnyAsync(batch =>
-                    activeMenuVersionIds.Contains(batch.MenuVersionId) &&
-                    (batch.Status == "TRANSFERRED" || batch.Status == "IN_PROGRESS" || batch.Status == "COMPLETED"),
-                    cancellationToken);
-
-            if (hasActiveReconBatch)
-            {
-                throw new BusinessRuleException("Lô đối soát cho tuần này đã bàn giao sang Kho hoặc đang đối chiếu. Không thể sửa trực tiếp số suất KHSX. Vui lòng gửi yêu cầu 'Điều chỉnh nguồn MRX'.");
-            }
+            throw new BusinessRuleException(MrxReconBatchGuard.BatchExistsMessage);
         }
     }
 }

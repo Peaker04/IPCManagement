@@ -38,7 +38,7 @@ export function TelemetrySubbar({
       </div>
 
       {/* Right controls: Inline pills + optional secondary actions */}
-      <div className={clsx('flex items-center gap-3.5', responsive ? 'flex-wrap max-w-full' : 'shrink-0')}>
+      <div className={clsx('ml-auto flex items-center gap-3.5', responsive ? 'flex-wrap max-w-full' : 'shrink-0')}>
         {telemetryPills && (
           <div className="inline-flex items-center gap-2.5 text-xs text-slate-600 whitespace-nowrap">
             {telemetryPills}
@@ -46,7 +46,7 @@ export function TelemetrySubbar({
         )}
 
         {rightActions && (
-          <div className={clsx('flex items-center gap-2 pl-3 border-l border-slate-200', responsive && '[&>div]:flex-wrap')}>
+          <div className={clsx('flex items-center gap-2', telemetryPills && 'pl-3 border-l border-slate-200', responsive && '[&>div]:flex-wrap')}>
             {rightActions}
           </div>
         )}

@@ -21,7 +21,8 @@ public interface IWeeklyMenuTemplateService
     Task<(byte[] Content, string CustomerCode)> BuildWeeklyMenuTemplateAsync(
         string? customerId,
         DateOnly? weekStartDate,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        decimal? priceTierAmount = null);
 }
 
 public interface ICustomerImportMappingService

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { WorkspaceHeader } from '../../../components/workbench/WorkspaceHeader';
 import { Select } from '../../../components/ui/select';
 import { VietnameseDateInput } from '../../../components/ui/vietnamese-date-input';
@@ -21,13 +22,6 @@ export interface MrxBatchHeaderBranchProps {
   onRefresh: () => void | Promise<void>;
   onOpenImport?: () => void;
   importDisabledReason?: string;
-  onOpenEditor?: () => void;
-  onOpenDishes?: () => void;
-  isAdmin?: boolean;
-  changeInboxCount?: number;
-  onOpenReviewRequest?: () => void;
-  hasSourceLines?: boolean;
-  onOpenSourceChange?: () => void;
   primaryAction: {
     label: string;
     action: () => void;
@@ -51,6 +45,13 @@ export function MrxBatchHeaderBranch({
   importDisabledReason,
   primaryAction,
 }: MrxBatchHeaderBranchProps) {
+  const liveImportLabel = batch && batch.status !== 'DRAFT' ? 'Nhập thực đơn mới' : 'Nhập Excel';
+  const [settledImportLabel, setSettledImportLabel] = useState(liveImportLabel);
+  if (!isPending && settledImportLabel !== liveImportLabel) {
+    setSettledImportLabel(liveImportLabel);
+  }
+  const importLabel = isPending ? settledImportLabel : liveImportLabel;
+
   return (
     <WorkspaceHeader
       responsive
@@ -93,15 +94,15 @@ export function MrxBatchHeaderBranch({
               disabled={isSubmitting || isPending || Boolean(importDisabledReason)}
               title={importDisabledReason}
               onClick={onOpenImport}
-            >{!isPending && batch && batch.status !== 'DRAFT' ? 'Nhập thực đơn mới' : 'Nhập Excel'}</Button>
+            >{importLabel}</Button>
           )}
           {primaryAction && (
             <ActionGuard
               capabilityId={primaryAction.capability}
-              roles={['ADMIN', 'MANAGER', 'COORDINATOR', 'Điều phối']}
+              roles={['ADMIN', 'MANAGER', 'Quản lý', 'COORDINATOR', 'Điều phối']}
               permissions="reconciliation.source.read"
               allowedModes={['MATERIAL_RECONCILIATION']}
-              mode="disable"
+              mode="hide"
               reason="Chỉ Điều phối được thực hiện bước này trong chế độ MRX."
             >
               <Button

@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using IPCManagement.Api.Helpers;
 using IPCManagement.Api.Models.Entities;
+using IPCManagement.Api.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Data.Sqlite;
 
@@ -26,10 +27,7 @@ public sealed class ReconciliationKitchenExportTests
     [InlineData("CANCELLED", 100, "8", "5")]
     public async Task Kitchen_reads_approved_extra_servings_before_issue_and_keeps_other_dates_frozen(string status, int servings, string riceQuantity, string eggQuantity)
     {
-        await using var connection = new SqliteConnection("Data Source=:memory:;Foreign Keys=False");
-        await connection.OpenAsync();
-        await using var context = new KitchenExportSqliteContext(new DbContextOptionsBuilder<IpcManagementContext>().UseSqlite(connection).Options);
-        await context.Database.EnsureCreatedAsync();
+        await using var context = SqliteRelationalTestDatabase.CreateSingleContext();
         var fixture = Seed(context); await context.SaveChangesAsync();
         var batch = await context.Reconciliationbatches.SingleAsync(); batch.Status = "IN_PROGRESS";
         foreach (var extra in new[] { 10, 5 })
@@ -66,16 +64,11 @@ public sealed class ReconciliationKitchenExportTests
         await using var context = database.CreateContext();
         await WorkflowGenerationTests.WorkflowFixture.EnsureReconciliationSchemaAsync(context);
         await database.SeedMenuWithDemandAsync(includeMissingDish: false);
-        var first = Seed(context);
-        var fixtures = new[] { first, Seed(context, first), Seed(context, first) };
-        for (var index = 0; index < fixtures.Length; index++)
-        {
-            var batch = fixtures[index].Contributors[0].BatchLine.Batch;
-            var customer = new Customer { CustomerId = GuidHelper.NewId(), CustomerCode = $"KH{index + 1}",
-                CustomerName = $"Khách {index + 1}", IsActive = true };
-            context.Add(new MenuVersion { MenuVersionId = batch.MenuVersionId, CustomerId = customer.CustomerId,
-                Customer = customer, WeekStartDate = first.Monday, VersionNo = 1, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow });
-        }
+        var firstCustomer = context.EnsureCustomer(code: "KH1", name: "Khách 1");
+        var secondCustomer = context.EnsureCustomer(code: "KH2", name: "Khách 2");
+        var thirdCustomer = context.EnsureCustomer(code: "KH3", name: "Khách 3");
+        var first = Seed(context, customer: firstCustomer);
+        var fixtures = new[] { first, Seed(context, first, secondCustomer), Seed(context, first, thirdCustomer) };
         var changed = fixtures[2].Contributors[0];
         changed.FrozenBomQuantityPerServing = 0.12m;
         changed.SourceQuantity += 4m;
@@ -121,9 +114,6 @@ public sealed class ReconciliationKitchenExportTests
         changed.DailyLine.RequiredQuantity -= 4m;
         changed.BatchLine.RequiredQuantity -= 4m;
         var duplicate = Seed(context, first);
-        var firstVersion = await context.Menuversions.SingleAsync(version => version.MenuVersionId == first.Contributors[0].BatchLine.Batch.MenuVersionId);
-        context.Menuversions.Add(new MenuVersion { MenuVersionId = duplicate.Contributors[0].BatchLine.Batch.MenuVersionId,
-            CustomerId = firstVersion.CustomerId, WeekStartDate = first.Monday, VersionNo = 2, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow });
         await context.SaveChangesAsync();
         var beforeExport = await context.Reconciliationbatchcontributors.AsNoTracking().CountAsync();
         await using var reader = database.CreateContext();
@@ -158,14 +148,9 @@ public sealed class ReconciliationKitchenExportTests
     public async Task Scoped_xlsx_keeps_seven_customer_sheets_with_independent_quantities()
     {
         await using var context = CreateContext();
-        var first = Seed(context);
-        var fixtures = new[] { first }.Concat(Enumerable.Range(0, 6).Select(_ => Seed(context, first))).ToArray();
-        for (var index = 0; index < fixtures.Length; index++)
-        {
-            var customer = new Customer { CustomerId = GuidHelper.NewId(), CustomerCode = $"KH{index + 1}", CustomerName = $"Khách {index + 1}", IsActive = true };
-            context.Add(new MenuVersion { MenuVersionId = fixtures[index].Contributors[0].BatchLine.Batch.MenuVersionId,
-                CustomerId = customer.CustomerId, Customer = customer, WeekStartDate = first.Monday, VersionNo = 1 });
-        }
+        var customers = Enumerable.Range(1, 7).Select(i => context.EnsureCustomer(code: $"KH{i}", name: $"Khách {i}")).ToArray();
+        var first = Seed(context, customer: customers[0]);
+        var fixtures = new[] { first }.Concat(Enumerable.Range(1, 6).Select(i => Seed(context, first, customers[i]))).ToArray();
         await context.SaveChangesAsync();
         var ids = fixtures.Select(fixture => GuidHelper.ToGuid(fixture.BatchId)).ToArray();
         var bytes = await new ReconciliationKitchenExportService(context).BuildScopedXlsxAsync(first.Monday, ids, first.Monday, "MORNING");
@@ -185,12 +170,9 @@ public sealed class ReconciliationKitchenExportTests
     public async Task Scoped_xlsx_filters_day_and_shift_keeps_same_customer_batches_separate_and_fails_as_a_unit()
     {
         await using var context = CreateContext();
-        var first = Seed(context);
-        var second = Seed(context, first);
-        var customer = new Customer { CustomerId = GuidHelper.NewId(), CustomerCode = "KH1", CustomerName = "Khách A", IsActive = true };
-        foreach (var fixture in new[] { first, second })
-            context.Add(new MenuVersion { MenuVersionId = fixture.Contributors[0].BatchLine.Batch.MenuVersionId,
-                Customer = customer, CustomerId = customer.CustomerId, WeekStartDate = fixture.Monday, VersionNo = fixture == first ? 1 : 2 });
+        var customer = context.EnsureCustomer(code: "KH1", name: "Khách A");
+        var first = Seed(context, customer: customer);
+        var second = Seed(context, first, customer);
         await context.SaveChangesAsync();
         var service = new ReconciliationKitchenExportService(context);
         var ids = new[] { Guid.Parse(GuidHelper.ToGuidString(first.BatchId)), Guid.Parse(GuidHelper.ToGuidString(second.BatchId)) };
@@ -239,24 +221,28 @@ public sealed class ReconciliationKitchenExportTests
     public async Task Scoped_print_workbook_keeps_long_labels_and_numeric_quantities_for_three_customers()
     {
         await using var context = CreateContext();
-        var fixtures = new[] { Seed(context), Seed(context), Seed(context) };
-        var monday = fixtures[0].Monday;
         const string longIngredient = "Gạo tẻ hạt dài đã vo sạch để nấu cơm rang phục vụ ca sản xuất";
         const string longDish = "Cơm rang trứng và rau củ theo thực đơn suất ăn công nhân";
         const string longCustomer = "Khu sản xuất và lắp ráp linh kiện điện tử phục vụ suất ăn theo ca";
         const string longCode = "EX20261118T153609ZD82A32";
+        var customers = new[]
+        {
+            context.EnsureCustomer(code: "KH1", name: longCustomer),
+            context.EnsureCustomer(code: "KH2", name: longCustomer),
+            context.EnsureCustomer(code: longCode, name: longCustomer),
+        };
+        var fixtures = customers.Select(customer => Seed(context, customer: customer)).ToArray();
+        var monday = fixtures[0].Monday;
         foreach (var (fixture, index) in fixtures.Select((fixture, index) => (fixture, index)))
         {
             var source = fixture.Contributors[0];
-            var batch = source.BatchLine.Batch;
-            var customer = new Customer { CustomerId = GuidHelper.NewId(), CustomerCode = index == 2 ? longCode : $"KH{index + 1}",
-                CustomerName = longCustomer, IsActive = true };
-            context.Add(new MenuVersion { MenuVersionId = batch.MenuVersionId, Customer = customer,
-                CustomerId = customer.CustomerId, WeekStartDate = monday, VersionNo = 1 });
             source.BatchLine.Ingredient.IngredientName = longIngredient;
             foreach (var dish in Enumerable.Range(1, 20))
-                Contributor(source.BatchLine, source.DailyLine!, fixture.MutableDish, fixture.MutableBom, "MORNING",
-                    30, 0.04m, 0m, 1.2m, $"TEST-{dish:D2}", $"{longDish} {dish:D2}").DishId = GuidHelper.NewId();
+            {
+                var altDish = context.EnsureDish(code: $"T{index}-{dish:D2}", name: $"{longDish} {dish:D2}");
+                Contributor(source.MenuScheduleId, source.MealQuantityPlanLineId, source.BatchLine, source.DailyLine!, altDish, fixture.MutableBom, "MORNING",
+                    30, 0.04m, 0m, 1.2m, $"TEST-{dish:D2}", $"{longDish} {dish:D2}");
+            }
             source.DailyLine!.RequiredQuantity += 24m;
             source.BatchLine.RequiredQuantity += 24m;
         }
@@ -346,7 +332,7 @@ public sealed class ReconciliationKitchenExportTests
         {
             ContributorId = GuidHelper.NewId(), BatchLineId = source.BatchLineId, BatchLine = source.BatchLine,
             DailyLineId = source.DailyLineId, DailyLine = source.DailyLine, DishBomId = source.DishBomId, DishId = source.DishId,
-            MenuScheduleId = GuidHelper.NewId(), MealQuantityPlanLineId = GuidHelper.NewId(), FrozenShiftName = source.FrozenShiftName,
+            MenuScheduleId = source.MenuScheduleId, MealQuantityPlanLineId = source.MealQuantityPlanLineId, FrozenShiftName = source.FrozenShiftName,
             FrozenDishCode = source.FrozenDishCode, FrozenDishName = source.FrozenDishName, FrozenMenuVariant = source.FrozenMenuVariant,
             FrozenServings = source.FrozenServings, FrozenBomQuantityPerServing = 0.09m, FrozenWasteRatePercent = source.FrozenWasteRatePercent, SourceQuantity = 1m
         });
@@ -368,11 +354,12 @@ public sealed class ReconciliationKitchenExportTests
         await context.SaveChangesAsync();
         var service = new ReconciliationKitchenExportService(context);
 
+        var extraPlanLine = context.EnsureMealQuantityPlanLine(menuScheduleId: fixture.Contributors[0].MenuScheduleId);
         fixture.Contributors[0].BatchLine.Contributors.Add(new ReconciliationBatchContributor
         {
             ContributorId = GuidHelper.NewId(), BatchLineId = fixture.Contributors[0].BatchLineId,
             DailyLineId = fixture.Contributors[0].DailyLineId, DishBomId = fixture.Contributors[0].DishBomId,
-            DishId = fixture.Contributors[0].DishId, MenuScheduleId = GuidHelper.NewId(), MealQuantityPlanLineId = GuidHelper.NewId(),
+            DishId = fixture.Contributors[0].DishId, MenuScheduleId = fixture.Contributors[0].MenuScheduleId, MealQuantityPlanLineId = extraPlanLine.QuantityPlanLineId,
             FrozenShiftName = fixture.Contributors[0].FrozenShiftName, FrozenDishCode = fixture.Contributors[0].FrozenDishCode,
             FrozenDishName = fixture.Contributors[0].FrozenDishName, FrozenMenuVariant = fixture.Contributors[0].FrozenMenuVariant,
             FrozenServings = fixture.Contributors[0].FrozenServings, FrozenBomQuantityPerServing = fixture.Contributors[0].FrozenBomQuantityPerServing,
@@ -435,7 +422,7 @@ public sealed class ReconciliationKitchenExportTests
         source.BatchLine.Contributors.Add(new ReconciliationBatchContributor
         {
             ContributorId = GuidHelper.NewId(), BatchLineId = source.BatchLineId, DailyLineId = source.DailyLineId,
-            DishBomId = source.DishBomId, DishId = source.DishId, MenuScheduleId = GuidHelper.NewId(), MealQuantityPlanLineId = GuidHelper.NewId(),
+            DishBomId = source.DishBomId, DishId = source.DishId, MenuScheduleId = source.MenuScheduleId, MealQuantityPlanLineId = source.MealQuantityPlanLineId,
             FrozenShiftName = source.FrozenShiftName, FrozenDishCode = source.FrozenDishCode, FrozenDishName = source.FrozenDishName,
             FrozenMenuVariant = source.FrozenMenuVariant, FrozenServings = source.FrozenServings, FrozenBomQuantityPerServing = 0.09m,
             FrozenWasteRatePercent = source.FrozenWasteRatePercent, SourceQuantity = 1m
@@ -600,6 +587,7 @@ public sealed class ReconciliationKitchenExportTests
         Assert.Equal("0.123456", cells[8]);
         Assert.Equal("5", cells[9]);
         Assert.Equal("12.3456", cells[10]);
+        Assert.Equal("19/09/2026", cells[13]);
         Assert.True(parser.EndOfData);
 
         using var workbook = new ZipArchive(new MemoryStream(ReconciliationKitchenExportService.BuildXlsx(rows, label, new DateOnly(2026, 9, 14))));
@@ -615,6 +603,9 @@ public sealed class ReconciliationKitchenExportTests
             Assert.Equal("inlineStr", (string?)cell.Attribute("t"));
             Assert.Equal(label.Replace("\r\n", "\n"), cell.Descendants(ns + "t").Single().Value);
         }
+        var weekEndCell = Assert.Single(xml.Descendants(ns + "c"), item => (string?)item.Attribute("r") == "N2");
+        Assert.Equal("inlineStr", (string?)weekEndCell.Attribute("t"));
+        Assert.Equal("19/09/2026", weekEndCell.Descendants(ns + "t").Single().Value);
     }
 
     private static void AssertRow(IPCManagement.Api.Features.Reconciliation.Contracts.ReconciliationKitchenCookingRowDto row,
@@ -629,17 +620,29 @@ public sealed class ReconciliationKitchenExportTests
         Assert.Equal(total, row.TotalRequiredQuantity);
     }
 
-    private static Fixture Seed(IpcManagementContext context, Fixture? sharedRecipe = null)
+    private static Fixture Seed(IpcManagementContext context, Fixture? sharedRecipe = null, Customer? customer = null)
     {
         var monday = new DateOnly(2026, 9, 14);
         var tuesday = monday.AddDays(1);
         var batchId = GuidHelper.NewId();
-        var unit = sharedRecipe?.MutableBom.Unit ?? new Unit { UnitId = GuidHelper.NewId(), UnitCode = "KG", UnitName = "kg", BaseUnitCode = "KG", ConvertRateToBase = 1 };
-        var rice = sharedRecipe?.MutableBom.Ingredient ?? new Ingredient { IngredientId = GuidHelper.NewId(), IngredientCode = "RICE", IngredientName = "Gạo", UnitId = unit.UnitId, Unit = unit, WarehouseId = GuidHelper.NewId(), IsActive = true };
-        var egg = sharedRecipe?.Contributors[1].BatchLine.Ingredient ?? new Ingredient { IngredientId = GuidHelper.NewId(), IngredientCode = "EGG", IngredientName = "Trứng", UnitId = unit.UnitId, Unit = unit, WarehouseId = GuidHelper.NewId(), IsActive = true };
-        var dish = sharedRecipe?.MutableDish ?? new Dish { DishId = GuidHelper.NewId(), DishCode = "D-01", DishName = "Cơm rang", IsActive = true };
+        var actor = context.EnsureUser();
+        var warehouse = context.EnsureWarehouse();
+        var targetCustomer = customer ?? sharedRecipe?.Customer ?? context.EnsureCustomer();
+        var menuVersion = context.EnsureMenuVersion(customerId: targetCustomer.CustomerId, createdBy: actor.UserId, weekStartDate: monday);
+        var importBatch = context.EnsureQuantityImportBatch(menuVersionId: menuVersion.MenuVersionId, importedBy: actor.UserId);
+        var schedule = context.EnsureMenuSchedule(customerId: targetCustomer.CustomerId, menuVersionId: menuVersion.MenuVersionId, serviceDate: monday);
+        var planLine = context.EnsureMealQuantityPlanLine(customerId: targetCustomer.CustomerId, menuScheduleId: schedule.MenuScheduleId, menuVersionId: menuVersion.MenuVersionId);
+        var unit = sharedRecipe?.MutableBom.Unit ?? context.EnsureUnit(code: "KG", name: "kg");
+        var riceTaken = context.Ingredients.Local.Any(i => i.IngredientCode == "RICE") || context.Ingredients.Any(i => i.IngredientCode == "RICE");
+        var eggTaken = context.Ingredients.Local.Any(i => i.IngredientCode == "EGG") || context.Ingredients.Any(i => i.IngredientCode == "EGG");
+        var suffix = Convert.ToHexString(batchId)[..6];
+        var rice = sharedRecipe?.MutableBom.Ingredient ?? new Ingredient { IngredientId = GuidHelper.NewId(), IngredientCode = riceTaken ? $"RICE-{suffix}" : "RICE", IngredientName = "Gạo", UnitId = unit.UnitId, Unit = unit, WarehouseId = warehouse.WarehouseId, IsActive = true };
+        var egg = sharedRecipe?.Contributors[1].BatchLine.Ingredient ?? new Ingredient { IngredientId = GuidHelper.NewId(), IngredientCode = eggTaken ? $"EGG-{suffix}" : "EGG", IngredientName = "Trứng", UnitId = unit.UnitId, Unit = unit, WarehouseId = warehouse.WarehouseId, IsActive = true };
+        var dish = sharedRecipe?.MutableDish ?? context.EnsureDish(name: "Cơm rang");
+        var chaoGa = context.Dishes.Local.FirstOrDefault(item => item.DishCode == "D-02")
+            ?? context.EnsureDish(code: "D-02", name: "Cháo gà");
         var bom = sharedRecipe?.MutableBom ?? new DishBom { BomId = GuidHelper.NewId(), DishId = dish.DishId, Dish = dish, IngredientId = rice.IngredientId, Ingredient = rice, UnitId = unit.UnitId, Unit = unit, GrossQtyPerServing = 0.08m, WasteRatePercent = 5m, EffectiveFrom = monday };
-        var batch = new ReconciliationBatch { BatchId = batchId, MenuVersionId = GuidHelper.NewId(), QuantityImportBatchId = GuidHelper.NewId(), Status = "READY", Version = 2, CreatedBy = GuidHelper.NewId(), CreatedAt = DateTime.UtcNow };
+        var batch = new ReconciliationBatch { BatchId = batchId, MenuVersionId = menuVersion.MenuVersionId, QuantityImportBatchId = importBatch.ImportBatchId, Status = "READY", Version = 2, CreatedBy = actor.UserId, CreatedAt = DateTime.UtcNow };
         var riceWeekly = Weekly(batch, rice, unit, 12.2m);
         var eggWeekly = Weekly(batch, egg, unit, 5m);
         var mondayRice = Daily(riceWeekly, monday, 8m);
@@ -647,14 +650,14 @@ public sealed class ReconciliationKitchenExportTests
         var mondayEgg = Daily(eggWeekly, monday, 5m);
         var contributors = new[]
         {
-            Contributor(riceWeekly, mondayRice, dish, bom, "MORNING", 100, 0.08m, 5m, 8m),
-            Contributor(eggWeekly, mondayEgg, dish, bom, "MORNING", 100, 0.05m, 0m, 5m),
-            Contributor(riceWeekly, tuesdayRice, dish, bom, "AFTERNOON", 60, 0.07m, 5m, 4.2m, "D-02", "Cháo gà"),
+            Contributor(schedule.MenuScheduleId, planLine.QuantityPlanLineId, riceWeekly, mondayRice, dish, bom, "MORNING", 100, 0.08m, 5m, 8m),
+            Contributor(schedule.MenuScheduleId, planLine.QuantityPlanLineId, eggWeekly, mondayEgg, dish, bom, "MORNING", 100, 0.05m, 0m, 5m),
+            Contributor(schedule.MenuScheduleId, planLine.QuantityPlanLineId, riceWeekly, tuesdayRice, chaoGa, bom, "AFTERNOON", 60, 0.07m, 5m, 4.2m, "D-02", "Cháo gà"),
         };
         batch.Lines.Add(riceWeekly); batch.Lines.Add(eggWeekly);
-        if (sharedRecipe is null) context.AddRange(unit, rice, egg, dish, bom);
+        if (sharedRecipe is null) context.AddRange(rice, egg, bom);
         context.Add(batch);
-        return new(batchId, monday, tuesday, dish, bom, contributors);
+        return new(batchId, monday, tuesday, dish, bom, targetCustomer, contributors);
     }
 
     private static ReconciliationBatchLine Weekly(ReconciliationBatch batch, Ingredient ingredient, Unit unit, decimal quantity) => new()
@@ -671,13 +674,13 @@ public sealed class ReconciliationKitchenExportTests
         return daily;
     }
 
-    private static ReconciliationBatchContributor Contributor(ReconciliationBatchLine weekly, ReconciliationBatchDailyLine daily, Dish dish, DishBom bom,
+    private static ReconciliationBatchContributor Contributor(byte[] menuScheduleId, byte[] planLineId, ReconciliationBatchLine weekly, ReconciliationBatchDailyLine daily, Dish dish, DishBom bom,
         string shift, int servings, decimal rate, decimal waste, decimal total, string? dishCode = null, string? dishName = null)
     {
         var contributor = new ReconciliationBatchContributor
         {
             ContributorId = GuidHelper.NewId(), BatchLineId = weekly.BatchLineId, BatchLine = weekly, DailyLineId = daily.DailyLineId, DailyLine = daily,
-            MenuScheduleId = GuidHelper.NewId(), MealQuantityPlanLineId = GuidHelper.NewId(), DishBomId = bom.BomId, DishId = dish.DishId,
+            MenuScheduleId = menuScheduleId, MealQuantityPlanLineId = planLineId, DishBomId = bom.BomId, DishId = dish.DishId,
             FrozenShiftName = shift, FrozenDishCode = dishCode ?? dish.DishCode, FrozenDishName = dishName ?? dish.DishName,
             FrozenMenuVariant = "savory", FrozenServings = servings, FrozenBomQuantityPerServing = rate,
             FrozenBomUnitToBaseRate = 1m, FrozenCanonicalUnitToBaseRate = 1m,
@@ -687,38 +690,7 @@ public sealed class ReconciliationKitchenExportTests
         return contributor;
     }
 
-    private static IpcManagementContext CreateContext()
-    {
-        var options = new DbContextOptionsBuilder<IpcManagementContext>().UseInMemoryDatabase($"kitchen-export-{Guid.NewGuid()}").Options;
-        return new KitchenExportTestContext(options);
-    }
+    private static IpcManagementContext CreateContext() => SqliteRelationalTestDatabase.CreateSingleContext();
 
-    private sealed class KitchenExportTestContext(DbContextOptions<IpcManagementContext> options) : IpcManagementContext(options)
-    {
-        protected override void OnModelCreating(ModelBuilder modelBuilder)
-        {
-            base.OnModelCreating(modelBuilder);
-            modelBuilder.Entity<ReconciliationBatchLine>().Property(item => item.BatchLineId).ValueGeneratedNever();
-            modelBuilder.Entity<ReconciliationBatchDailyLine>().Property(item => item.DailyLineId).ValueGeneratedNever();
-            modelBuilder.Entity<ReconciliationBatchContributor>().Property(item => item.ContributorId).ValueGeneratedNever();
-        }
-    }
-
-    private sealed class KitchenExportSqliteContext(DbContextOptions<IpcManagementContext> options) : IpcManagementContext(options)
-    {
-        protected override void OnModelCreating(ModelBuilder model)
-        {
-            base.OnModelCreating(model); model.UseCollation("BINARY");
-            foreach (var entity in model.Model.GetEntityTypes())
-                foreach (var index in entity.GetIndexes()) index.SetDatabaseName($"{entity.GetTableName()}_{index.GetDatabaseName()}");
-            foreach (var property in model.Model.GetEntityTypes().SelectMany(entity => entity.GetProperties()))
-            {
-                if (property.GetColumnType()?.StartsWith("enum(", StringComparison.OrdinalIgnoreCase) == true) property.SetColumnType("TEXT");
-                if (property.GetCollation()?.Contains("utf8mb4", StringComparison.OrdinalIgnoreCase) == true) property.SetCollation("BINARY");
-                if (property.GetDefaultValueSql()?.Contains("CURRENT_TIMESTAMP(6)", StringComparison.OrdinalIgnoreCase) == true) property.SetDefaultValueSql("CURRENT_TIMESTAMP");
-            }
-        }
-    }
-
-    private sealed record Fixture(byte[] BatchId, DateOnly Monday, DateOnly Tuesday, Dish MutableDish, DishBom MutableBom, ReconciliationBatchContributor[] Contributors);
+    private sealed record Fixture(byte[] BatchId, DateOnly Monday, DateOnly Tuesday, Dish MutableDish, DishBom MutableBom, Customer Customer, ReconciliationBatchContributor[] Contributors);
 }

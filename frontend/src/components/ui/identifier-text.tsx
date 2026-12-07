@@ -58,7 +58,7 @@ export function IdentifierText({
         <span
           className={clsx(
             'inline-flex items-center justify-center size-3.5 transition-opacity',
-            copyError ? 'text-rose-700' : copied ? 'text-emerald-600' : 'text-slate-400 group-hover:text-slate-700 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100'
+            copyError ? 'text-rose-700' : copied ? 'text-emerald-600' : 'text-slate-400 group-hover:text-slate-700 opacity-55 group-hover:opacity-100 group-focus-visible:opacity-100'
           )}
         >
           {copyError ? <CircleAlert className="size-3" aria-hidden="true" /> : copied ? <Check className="size-3" aria-hidden="true" /> : <Copy className="size-3" aria-hidden="true" />}

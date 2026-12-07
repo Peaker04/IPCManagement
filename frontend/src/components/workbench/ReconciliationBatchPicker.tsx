@@ -10,6 +10,7 @@ import { DataGrid } from '../../components/workbench/DataGrid';
 import { PaginationBar } from '../../components/workbench/PaginationBar';
 import { businessMonthRange, toVietnameseDate } from '../../utils/dates';
 import { MRX_STATUS_LABELS } from '../../constants/mrxConstants';
+import { useDeferredSkeleton } from '../../hooks/useDeferredSkeleton';
 
 interface Props {
   customerId?: string;
@@ -29,6 +30,7 @@ export function ReconciliationBatchPicker({ customerId, month, selectedBatchId, 
   const key = JSON.stringify([customerId, month, filters, page, attempt]);
   const [result, setResult] = useState<{ key: string; data?: MrxBatchPage; error?: Error }>();
   const pending = result?.key !== key;
+  const showPendingEmpty = useDeferredSkeleton(pending);
   const error = !pending ? result?.error : undefined;
   const data = result?.data;
   useEffect(() => {
@@ -71,7 +73,7 @@ export function ReconciliationBatchPicker({ customerId, month, selectedBatchId, 
     {error ? <InlineBanner variant="error" actionLabel="Tải lại danh sách lô" onAction={() => setAttempt(value => value + 1)}>{error.message}</InlineBanner> : <>
       {pending && <span role="status" className="sr-only">Đang tải danh sách lô…</span>}
       <DataGrid data={data?.items ?? []} keyExtractor={row => row.batchId} selectedKey={selectedBatchId} minWidth="min-w-[36rem]"
-        emptyMessage={pending ? 'Đang tải danh sách lô…' : month ? 'Không có lô trong tháng đã chọn.' : 'Không tìm thấy lô.'}
+        emptyMessage={pending ? (showPendingEmpty ? 'Đang tải danh sách lô…' : '') : month ? 'Không có lô trong tháng đã chọn.' : 'Không tìm thấy lô.'}
         columns={[
           { id: 'customer', header: 'Khách hàng', width: '110px', cell: row => <span title={row.customerName}>{row.customerCode || row.customerName || row.customerId}</span> },
           { id: 'week', header: 'Tuần bắt đầu', cell: row => <span className="tabular-nums">{toVietnameseDate(row.weekStartDate)} <span className="text-xs text-slate-600" aria-label={`Phiên bản ${row.version}`}>v{row.version}</span></span> },

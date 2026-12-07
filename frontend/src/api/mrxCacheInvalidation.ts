@@ -7,13 +7,14 @@ export function getMrxCacheRevision(): number {
   return cacheRevision;
 }
 
-export function subscribeMrxReads(refresh: () => void): () => void {
+export function subscribeMrxReads(refresh: () => void, options?: { visibilityChange?: boolean }): () => void {
   const onVisible = () => { if (document.visibilityState === 'visible') refresh(); };
   window.addEventListener(refreshEvent, refresh);
-  document.addEventListener('visibilitychange', onVisible);
+  const listenVisibility = options?.visibilityChange !== false;
+  if (listenVisibility) document.addEventListener('visibilitychange', onVisible);
   return () => {
     window.removeEventListener(refreshEvent, refresh);
-    document.removeEventListener('visibilitychange', onVisible);
+    if (listenVisibility) document.removeEventListener('visibilitychange', onVisible);
   };
 }
 

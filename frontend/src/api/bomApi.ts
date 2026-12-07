@@ -1,4 +1,5 @@
 import { apiClient } from './client';
+import { invalidateMrxCaches } from './mrxCacheInvalidation';
 
 export interface BomCoverageDish {
   dishId: string;
@@ -146,11 +147,13 @@ export const bomApi = {
     });
   },
 
-  commitBomImport(formData: FormData, mrxShared = false): Promise<BomImportCommitResult> {
-    return apiClient<BomImportCommitResult>(`/Dishes/${mrxShared ? 'mrx/' : ''}bom-import/commit`, {
+  async commitBomImport(formData: FormData, mrxShared = false): Promise<BomImportCommitResult> {
+    const result = await apiClient<BomImportCommitResult>(`/Dishes/${mrxShared ? 'mrx/' : ''}bom-import/commit`, {
       method: 'POST',
       body: formData,
     });
+    invalidateMrxCaches();
+    return result;
   },
 
   async getBomCoverage(priceTier?: number, signal?: AbortSignal, effectiveDate?: string): Promise<BomCoverageReport> {
@@ -166,23 +169,29 @@ export const bomApi = {
     return apiClient<DishBomLine[]>(`/Dishes/${encodeURIComponent(dishId)}/bom`);
   },
 
-  addDishBomLine(dishId: string, payload: CreateBomLinePayload): Promise<DishBomLine> {
-    return apiClient<DishBomLine>(`/Dishes/${encodeURIComponent(dishId)}/bom`, {
+  async addDishBomLine(dishId: string, payload: CreateBomLinePayload): Promise<DishBomLine> {
+    const result = await apiClient<DishBomLine>(`/Dishes/${encodeURIComponent(dishId)}/bom`, {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+    invalidateMrxCaches();
+    return result;
   },
 
-  updateDishBomLine(dishId: string, bomId: string, payload: UpdateBomLinePayload): Promise<DishBomLine> {
-    return apiClient<DishBomLine>(`/Dishes/${encodeURIComponent(dishId)}/bom/${encodeURIComponent(bomId)}`, {
+  async updateDishBomLine(dishId: string, bomId: string, payload: UpdateBomLinePayload): Promise<DishBomLine> {
+    const result = await apiClient<DishBomLine>(`/Dishes/${encodeURIComponent(dishId)}/bom/${encodeURIComponent(bomId)}`, {
       method: 'PUT',
       body: JSON.stringify(payload),
     });
+    invalidateMrxCaches();
+    return result;
   },
 
-  closeDishBomLine(dishId: string, bomId: string): Promise<unknown> {
-    return apiClient(`/Dishes/${encodeURIComponent(dishId)}/bom/${encodeURIComponent(bomId)}`, {
+  async closeDishBomLine(dishId: string, bomId: string): Promise<unknown> {
+    const result = await apiClient(`/Dishes/${encodeURIComponent(dishId)}/bom/${encodeURIComponent(bomId)}`, {
       method: 'DELETE',
     });
+    invalidateMrxCaches();
+    return result;
   },
 };

@@ -67,17 +67,13 @@ test.describe('Requirement-Driven Matrix Full Coverage Audit (Real Backend & DB)
     authToken = await getValidAuthToken();
 
     if (authToken) {
-      try {
-        const modeRes = await fetch('http://127.0.0.1:5262/api/system-operation-mode', {
-          headers: { Authorization: `Bearer ${authToken}` },
-        });
-        const modeJson = await modeRes.json();
-        if (modeJson.success && modeJson.data?.mode) {
-          serverMode = modeJson.data.mode;
-        }
-      } catch {
-        // Route assertions remain authoritative when mode probing is unavailable.
-      }
+      const modeRes = await fetch('http://127.0.0.1:5262/api/system-operation-mode', {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      expect(modeRes.ok, `Mode probe failed with HTTP ${modeRes.status}`).toBe(true);
+      const modeJson = await modeRes.json();
+      expect(modeJson.success && modeJson.data?.mode, 'Missing operational mode payload').toBeTruthy();
+      serverMode = modeJson.data.mode;
     }
 
     const screenshotDir = path.join(process.cwd(), 'test-results', 'matrix-screens');
@@ -144,11 +140,7 @@ test.describe('Requirement-Driven Matrix Full Coverage Audit (Real Backend & DB)
         // Some live routes keep background requests open; DOM assertions remain authoritative.
       });
       const skeleton = page.locator('.animate-pulse');
-      if (await skeleton.first().isVisible().catch(() => false)) {
-        await skeleton.first().waitFor({ state: 'detached', timeout: 8000 }).catch(() => {
-          // The following rendered-state assertions report any unresolved skeleton.
-        });
-      }
+      await expect(skeleton).toHaveCount(0, { timeout: 8000 });
 
       // Check 3-Zone Geometry if not public auth route
       if (!screen.isPublic && screen.route !== '/forbidden') {
@@ -162,10 +154,7 @@ test.describe('Requirement-Driven Matrix Full Coverage Audit (Real Backend & DB)
       const screenshotPath = path.join(process.cwd(), 'test-results', 'matrix-screens', `${screen.id}-${screen.slug}.png`);
       await page.screenshot({ path: screenshotPath, fullPage: true });
 
-      // Ensure no fatal console errors (filter out expected harmless network errors)
-      const fatalErrors = consoleErrors.filter(
-        (e) => !e.includes('favicon') && !e.includes('ERR_CONNECTION_REFUSED') && !e.includes('502') && !e.includes('409')
-      );
+      const fatalErrors = consoleErrors.filter((e) => !e.includes('favicon'));
       expect(fatalErrors).toHaveLength(0);
     });
   }

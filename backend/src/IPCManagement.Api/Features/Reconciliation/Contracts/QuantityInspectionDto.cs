@@ -4,7 +4,8 @@ namespace IPCManagement.Api.Features.Reconciliation.Contracts;
 
 public sealed record QuantityInspectionPageDto<T>(
     string MenuVersionId, string ContentFingerprint, int FingerprintFormatVersion,
-    IReadOnlyList<string> Diagnostics, PagedResponseDto<T> Page);
+    IReadOnlyList<string> Diagnostics, PagedResponseDto<T> Page,
+    IReadOnlyList<QuantityDiagnosticGroupDto>? DiagnosticGroups = null);
 
 public sealed record QuantityMaterialInspectionDto(
     string IngredientId, string IngredientCode, string IngredientName,

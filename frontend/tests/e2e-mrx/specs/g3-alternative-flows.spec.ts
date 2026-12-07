@@ -251,7 +251,7 @@ test.describe('@G3-Alt Alternative Business Flows', () => {
     expect(accepted.disposition!.reason).toBe(`${scope.reason} overage decision3`);
     await beptruongPage.goto(`/chef?view=mrx-cooking&batchId=${batchId}`);
     await expect(beptruongPage.getByRole('heading',{name:'Phiếu nấu theo lô',exact:true})).toBeVisible();
-    await captureStationUI(beptruongPage, 'chef-cooking', 1920, 1080, beptruongPage.getByRole('button', { name: 'Xuất phiếu nấu Excel', exact: true }));
+    await captureStationUI(beptruongPage, 'chef-cooking', 1920, 1080, beptruongPage.getByRole('button', { name: 'Tải / In', exact: true }));
     await managerPage.goto(`/reconciliation?batchId=${batchId}`);
     await expect(managerPage.getByRole('button', { name: 'Chốt đối soát tuần', exact: true })).toBeEnabled();
     await managerPage.getByRole('button',{name:'Chốt đối soát tuần',exact:true}).click();

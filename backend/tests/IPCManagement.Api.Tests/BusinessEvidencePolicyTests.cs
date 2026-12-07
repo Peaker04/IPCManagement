@@ -43,10 +43,10 @@ public sealed partial class BusinessEvidencePolicyTests
             .OrderBy(id => id, StringComparer.Ordinal)
             .ToArray();
 
-        migrationIds.Should().HaveCount(98);
-        migrationIds[^5..].Should().Equal("20261115190006_AddMrxSupplementalDemandAndIssueAllocations",
-            "20261118055436_AddMrxHistoricalPurposeProposals", "20261118174006_AddCustomerServiceShiftNames",
-            "20261127070505_AddIngredientMrxSupplierGroup", "20261127131329_PreserveMrxSupplierGroupAuditTime");
+        migrationIds.Should().HaveCount(99);
+        migrationIds[^5..].Should().Equal("20261118055436_AddMrxHistoricalPurposeProposals",
+            "20261118174006_AddCustomerServiceShiftNames", "20261127070505_AddIngredientMrxSupplierGroup",
+            "20261127131329_PreserveMrxSupplierGroupAuditTime", "20261205145716_AddMenuAmendmentOriginMode");
     }
 
     [GeneratedRegex("\\[Migration\\(\"([^\"]+)\"\\)\\]", RegexOptions.CultureInvariant)]

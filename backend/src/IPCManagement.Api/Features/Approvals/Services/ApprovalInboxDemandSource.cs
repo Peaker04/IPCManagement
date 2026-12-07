@@ -21,11 +21,6 @@ internal sealed class ApprovalInboxDemandSource
         _slaEnricher = slaEnricher;
     }
 
-    private bool IsInMemoryProvider => string.Equals(
-        _context.Database.ProviderName,
-        "Microsoft.EntityFrameworkCore.InMemory",
-        StringComparison.Ordinal);
-
     public async Task<IReadOnlyList<ApprovalInboxItemDto>> BuildItemsAsync(
         int limit,
         ApprovalInboxCursor? cursor,
@@ -152,7 +147,6 @@ internal sealed class ApprovalInboxDemandSource
     }
 
     // Tải entity theo danh sách khóa nhị phân trong MỘT truy vấn. Provider quan hệ dùng
-    // Contains (dịch thành IN); InMemory so sánh byte[] theo tham chiếu nên lọc phía client.
     private async Task<List<TEntity>> LoadByIdsAsync<TEntity>(
         IQueryable<TEntity> source,
         Expression<Func<TEntity, byte[]>> idSelector,
@@ -162,15 +156,6 @@ internal sealed class ApprovalInboxDemandSource
         if (ids.Count == 0)
         {
             return [];
-        }
-
-        if (IsInMemoryProvider)
-        {
-            var wanted = ids.Select(Convert.ToBase64String).ToHashSet(StringComparer.Ordinal);
-            var selector = idSelector.Compile();
-            return (await source.ToListAsync(cancellationToken))
-                .Where(entity => wanted.Contains(Convert.ToBase64String(selector(entity))))
-                .ToList();
         }
 
         var idList = ids.ToList();

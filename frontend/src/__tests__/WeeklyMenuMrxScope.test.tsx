@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { MrxSourceEditGrid } from '../features/weekly-menu/MrxSourceEditGrid';
 import { weeklyMenuApi } from '../api/weeklyMenuApi';
-import { mrxApi, type MrxBatch, type MrxMenuChangeResult } from '../api/mrxApi';
+import { mrxApi, type MrxMenuChangeResult } from '../api/mrxApi';
 import { systemApi } from '../api/systemApi';
 import { adminApi } from '../api/adminApi';
 import { bomApi } from '../api/bomApi';
@@ -12,6 +12,7 @@ import { ApiError } from '../api/client';
 import * as apiTransport from '../api/client';
 import { workspaceSessionStore } from '../store/workspaceSessionStore';
 import { serverStateCache } from '../store/serverStateCache';
+import { buildMrxBatchDto } from '../test/mrxFixtureFactories';
 
 function mrxChangeResult(overrides: Partial<MrxMenuChangeResult>): MrxMenuChangeResult {
   return {
@@ -83,6 +84,103 @@ describe('Weekly Menu MRX scope and source', () => {
     expect(screen.getByText('Gửi danh sách này cho người có quyền quản lý BOM.')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Bổ sung BOM' })).not.toBeInTheDocument();
     expect(bomApi.getMrxWeeklyCoverage).toHaveBeenCalledWith(customerId, weekStartDate, menuVersionId, expect.any(AbortSignal));
+  });
+
+  it('deduplicates 36 Cartesian missing-BOM occurrences into one unified banner with direct Bổ sung BOM action', async () => {
+    localStorage.setItem('ipc_v3_mode', 'MATERIAL_RECONCILIATION');
+    localStorage.setItem('ipc_v3_user', JSON.stringify({
+      userId: 'admin-1', fullName: 'Quản trị', username: 'admin', roleCode: 'ADMIN', roleName: 'Admin',
+      isActive: true, isAdminFullAccess: true, permissions: ['*'],
+    }));
+    vi.mocked(systemApi.getOperationalMode).mockResolvedValue({
+      mode: 'MATERIAL_RECONCILIATION', label: 'Đối soát', version: 9, updatedAt: '2026-11-01T00:00:00Z',
+      reasonRequired: false, capabilities: { navigation: [], pageTabs: {} },
+    });
+    const customerId = 'cust-cartesian';
+    const weekStartDate = '2027-04-26';
+    const menuVersionId = 'mv-cartesian';
+    const dates = ['2027-04-26', '2027-04-27', '2027-04-28', '2027-04-29', '2027-04-30', '2027-05-01'];
+    const dishNames = [
+      'CÁ ĐÙ KHO RIM',
+      'ĐẬU KHUÔN SỐT CÀ',
+      'THỊT LUỘC MẮM NÊM',
+      'CƠM CHAY TRỘN',
+      'BỒ NGÓT NẤU NẤM',
+    ];
+    const diagnostics = dates.flatMap((date) => {
+      const vi = `${date.slice(8, 10)}/${date.slice(5, 7)}/${date.slice(0, 4)}`;
+      return [
+        `${vi} · Ca chiều · món 'CÁ ĐÙ KHO RIM' chưa có định mức nguyên liệu phù hợp.`,
+        `${vi} · Ca chiều · món 'ĐẬU KHUÔN SỐT CÀ' chưa có định mức nguyên liệu phù hợp.`,
+        `${vi} · Ca chiều · món 'THỊT LUỘC MẮM NÊM' chưa có định mức nguyên liệu phù hợp.`,
+        `${vi} · Ca sáng · món 'CÁ ĐÙ KHO RIM' chưa có định mức nguyên liệu phù hợp.`,
+        `${vi} · Ca sáng · món 'CƠM CHAY TRỘN' chưa có định mức nguyên liệu phù hợp.`,
+        `${vi} · Ca sáng · món 'BỒ NGÓT NẤU NẤM' chưa có định mức nguyên liệu phù hợp.`,
+      ];
+    });
+    expect(diagnostics).toHaveLength(36);
+
+    vi.mocked(weeklyMenuApi.getCustomers).mockResolvedValue([{ customerId, customerCode: 'WC1', customerName: 'Khách WC' }]);
+    vi.spyOn(mrxApi, 'getWeeklySource').mockResolvedValue({
+      customerId, customerCode: 'WC1', customerName: 'Khách WC',
+      weekStartDate, weekEndDate: '2027-05-02', menuVersionId, menuVersionNo: 2, menuVersionStatus: 'PUBLISHED',
+      warnings: [], validation: { isValid: true, hasCriticalErrors: false, errorCount: 0, warningCount: 0, issues: [] },
+    });
+    vi.mocked(adminApi.getDishes).mockResolvedValue({
+      items: dishNames.map((dishName, idx) => ({ dishId: `d-${idx}`, dishCode: `M${idx}`, dishName, isActive: true })),
+      totalCount: dishNames.length, pageNumber: 1, pageSize: 100, totalPages: 1, hasPrev: false, hasNext: false,
+    });
+    vi.mocked(mrxApi.getEditScope).mockResolvedValue({
+      batchId: null, batchStatus: null, batchVersion: null, menuVersionId,
+      days: [{
+        serviceDate: weekStartDate, isLocked: false, lockReason: null,
+        shifts: [{
+          shiftName: 'MORNING', savoryServings: 20, vegetarianServings: 5,
+          slots: [{ dishSlot: 'savory-main', menuVariant: 'savory', slotLabel: 'Món mặn', dishId: 'd-0', dishCode: 'M0', dishName: dishNames[0] }],
+        }],
+      }],
+    });
+    vi.mocked(bomApi.getMrxWeeklyCoverage).mockResolvedValue({
+      customerId, weekStartDate, menuVersionId, priceTierAmount: 25000,
+      missingDishes: dishNames.map((dishName, idx) => ({
+        dishId: `d-${idx}`,
+        dishCode: `M${idx}`,
+        dishName,
+        occurrences: idx === 0
+          ? dates.flatMap(serviceDate => [{ serviceDate, shiftName: 'MORNING' }, { serviceDate, shiftName: 'AFTERNOON' }])
+          : dates.map(serviceDate => ({ serviceDate, shiftName: idx < 3 ? 'AFTERNOON' : 'MORNING' })),
+      })),
+    });
+    vi.spyOn(mrxApi, 'previewQuantityImport').mockResolvedValue({
+      token: 'preview-tok', expiresAt: '2027-04-26T10:00:00Z', contentFingerprint: 'fp-1',
+      fingerprintFormatVersion: 3, plans: [], diagnostics,
+      diagnosticGroups: dishNames.map((dishName, idx) => ({
+        code: 'MISSING_BOM',
+        dishId: `d-${idx}`,
+        dishCode: `M${idx}`,
+        dishName,
+        occurrenceCount: idx === 0 ? 12 : 6,
+        summary: `Món '${dishName}' chưa có định mức BOM phù hợp (${idx === 0 ? 12 : 6} ca).`,
+        occurrences: idx === 0
+          ? dates.flatMap(serviceDate => [{ serviceDate, shift: 'MORNING' }, { serviceDate, shift: 'AFTERNOON' }])
+          : dates.map(serviceDate => ({ serviceDate, shift: idx < 3 ? 'AFTERNOON' : 'MORNING' })),
+      })),
+    });
+
+    renderWeeklyMenu(`/weekly-menu?view=mrx-batch&customerId=${customerId}&weekStartDate=${weekStartDate}`);
+    await userEvent.click(await screen.findByRole('button', { name: 'Lưu & kiểm tra định lượng' }));
+
+    expect(await screen.findByText('Chưa thể tạo lô đối soát')).toBeVisible();
+    expect(screen.queryByText('Thực đơn đã lưu')).not.toBeInTheDocument();
+    expect(screen.getByText('5 món thiếu BOM')).toBeVisible();
+    expect(screen.getByText(/và 2 món khác \(36 ca phục vụ\)/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Bổ sung BOM' })).toBeEnabled();
+
+    const summaryToggle = screen.getByText('Xem danh sách 5 món thiếu định mức');
+    await userEvent.click(summaryToggle);
+    const details = summaryToggle.closest('details')!;
+    expect(details).toHaveAttribute('open');
+    expect(details.querySelectorAll('li')).toHaveLength(5);
   });
   it('Route 2: persists customerId and weekStartDate in URL search params on change and F5 reload', async () => {
     localStorage.setItem('ipc_v3_mode', 'MATERIAL_RECONCILIATION');
@@ -169,10 +267,10 @@ describe('Weekly Menu MRX scope and source', () => {
       }],
       totalCount: 1, pageNumber: 1, pageSize: 1, totalPages: 1, hasPrev: false, hasNext: false,
     });
-    vi.spyOn(mrxApi, 'getBatch').mockResolvedValue({
+    vi.spyOn(mrxApi, 'getBatch').mockResolvedValue(buildMrxBatchDto({
       batchId: 'batch-transferred-1', customerId: 'cust-1', weekStartDate: '2026-11-02', status: 'TRANSFERRED',
-      version: 3, lines: [],
-    } as unknown as MrxBatch);
+      version: 3, lines: [], dailyReview: { weeklyStatus: 'WEEK_UNTOUCHED', lines: [] }, canComplete: false,
+    }));
     vi.spyOn(mrxApi, 'previewQuantityImport').mockResolvedValue({
       token: 'preview-token',
       expiresAt: '2026-11-02T01:00:00Z',
@@ -353,10 +451,10 @@ describe('Weekly Menu MRX scope and source', () => {
       }],
       totalCount: 1, pageNumber: 1, pageSize: 1, totalPages: 1, hasPrev: false, hasNext: false,
     });
-    vi.spyOn(mrxApi, 'getBatch').mockResolvedValue({
+    vi.spyOn(mrxApi, 'getBatch').mockResolvedValue(buildMrxBatchDto({
       batchId: 'batch-1', customerId: 'cust-1', weekStartDate: '2026-11-02', status: 'IN_PROGRESS',
-      version: 1, lines: [],
-    } as unknown as MrxBatch);
+      version: 1, lines: [], dailyReview: { weeklyStatus: 'WEEK_UNTOUCHED', lines: [] }, canComplete: false,
+    }));
     const getEditScopeSpy = vi.spyOn(mrxApi, 'getEditScope').mockImplementation(async () => ({
       batchId: 'batch-1',
       batchStatus: 'IN_PROGRESS',
@@ -370,7 +468,7 @@ describe('Weekly Menu MRX scope and source', () => {
           shiftName: 'MORNING',
           savoryServings: sourceVersion === 'mv-1' ? 100 : 150,
           vegetarianServings: 0,
-          slots: [{ dishSlot: 'savory-main', menuVariant: 'SAVORY', slotLabel: 'Món mặn chính', dishId: 'dish-1', dishCode: 'D1', dishName: 'Thịt kho' }],
+          slots: [{ dishSlot: 'savory-main', menuVariant: 'savory', slotLabel: 'Món mặn chính', dishId: 'dish-1', dishCode: 'D1', dishName: 'Thịt kho' }],
         }],
       }],
     }));
@@ -496,7 +594,6 @@ describe('Weekly Menu MRX scope and source', () => {
     }));
     vi.spyOn(mrxApi, 'getMaterialInspection').mockImplementation(async (menuVersionId) => ({
       menuVersionId,
-      menuVersionNo: 1,
       contentFingerprint: `fp-${menuVersionId}`,
       fingerprintFormatVersion: 3,
       diagnostics: [],
@@ -854,30 +951,31 @@ describe('Weekly Menu MRX scope and source', () => {
     expect(await screen.findByText('Thịt bò C2')).toBeInTheDocument();
   });
 
-  it('K1, K4 & K5: keeps Hoàn tất sửa từng dòng inside thead, hydrates warm editScope synchronously on customer return, and resolves source + inspection atomically', async () => {
+  it('K1 & K4: keeps Hoàn tất sửa từng dòng inside thead and hydrates warm editScope synchronously on revisit', async () => {
+    const scopePayload = {
+      batchId: 'b-1',
+      batchStatus: 'IN_PROGRESS',
+      batchVersion: 1,
+      menuVersionId: 'mv-1',
+      days: [{
+        serviceDate: '2026-11-02',
+        isLocked: false,
+        lockReason: null,
+        shifts: [{
+          shiftName: 'MORNING',
+          savoryServings: 100,
+          vegetarianServings: 0,
+          slots: [
+            { dishSlot: 'savory-main', menuVariant: 'savory', slotLabel: 'Món mặn 1', dishId: 'd-1', dishCode: 'M1', dishName: 'Gà kho' },
+            { dishSlot: 'savory-sub1', menuVariant: 'savory', slotLabel: 'Món mặn 2', dishId: 'd-1', dishCode: 'M1', dishName: 'Gà kho' },
+          ],
+        }],
+      }],
+    };
     const { container, unmount: unmountGrid } = render(
       <MrxSourceEditGrid
         mode="dish-edit"
-        editScope={{
-          batchId: 'b-1',
-          batchStatus: 'IN_PROGRESS',
-          batchVersion: 1,
-          menuVersionId: 'mv-1',
-          days: [{
-            serviceDate: '2026-11-02',
-            isLocked: false,
-            lockReason: null,
-            shifts: [{
-              shiftName: 'MORNING',
-              savoryServings: 100,
-              vegetarianServings: 0,
-              slots: [
-                { dishSlot: 'savory-main', menuVariant: 'savory', slotLabel: 'Món mặn 1', dishId: 'd-1', dishCode: 'M1', dishName: 'Gà kho' },
-                { dishSlot: 'savory-sub1', menuVariant: 'savory', slotLabel: 'Món mặn 2', dishId: 'd-1', dishCode: 'M1', dishName: 'Gà kho' },
-              ],
-            }],
-          }],
-        }}
+        editScope={scopePayload}
         draft={{
           '2026-11-02': {
             MORNING: {
@@ -898,13 +996,38 @@ describe('Weekly Menu MRX scope and source', () => {
     expect(finishBtn.closest('th')).not.toBeNull();
     expect(container.querySelector('[aria-label="Bảng sửa nguồn MRX"]')?.firstElementChild?.tagName).toBe('TABLE');
     unmountGrid();
+
+    // K4: Pre-warm editScope + source cache for cust-1, then assert synchronous Render #1 without skeleton on workbench mount.
+    localStorage.setItem('ipc_v3_mode', 'MATERIAL_RECONCILIATION');
+    serverStateCache.clearAll();
+    serverStateCache.set('catalog_customers', [{ customerId: 'cust-1', customerCode: 'C1', customerName: 'Khách Một' }]);
+    serverStateCache.set('mrx_catalog_dishes', [{ dishId: 'd-1', dishCode: 'M1', dishName: 'Gà kho', isActive: true }]);
+    serverStateCache.set('mrx_source_cust-1_2026-11-02', {
+      customerId: 'cust-1',
+      weekStartDate: '2026-11-02',
+      source: {
+        customerId: 'cust-1', customerCode: 'C1', customerName: 'Khách Một', weekStartDate: '2026-11-02', weekEndDate: '2026-11-07',
+        menuVersionId: 'mv-1', menuVersionNo: 1, menuVersionStatus: 'PUBLISHED', warnings: [],
+        validation: { isValid: true, hasCriticalErrors: false, errorCount: 0, warningCount: 0, issues: [] },
+      },
+      batch: buildMrxBatchDto({ batchId: 'b-1', customerId: 'cust-1', weekStartDate: '2026-11-02', status: 'IN_PROGRESS', version: 1, lines: [] }),
+    });
+    serverStateCache.set('mrx_edit_scope_cust-1_2026-11-02_mv-1:1', scopePayload);
+    vi.spyOn(weeklyMenuApi, 'getCustomers').mockImplementation(() => new Promise(() => {}));
+    vi.spyOn(mrxApi, 'getWeeklySource').mockImplementation(() => new Promise(() => {}));
+    vi.spyOn(mrxApi, 'getBatchPage').mockImplementation(() => new Promise(() => {}));
+    vi.spyOn(mrxApi, 'getEditScope').mockImplementation(() => new Promise(() => {}));
+    const { unmount: unmountWb } = renderWeeklyMenu('/weekly-menu?view=mrx-batch&customerId=cust-1&weekStartDate=2026-11-02');
+    expect(screen.queryByRole('status', { name: 'Đang tải nội dung' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Bảng sửa nguồn MRX')).toBeInTheDocument();
+    unmountWb();
   });
 
-  it('M2, M3, M6 & M7: keeps DataGrid mounted on 0-match search in mrx-materials/mrx-plans, keeps serving validation alert inside footer, and shares warm customer/source cache from mrx-batch to mrx-materials', async () => {
+  it('M3 & M7: keeps DataGrid mounted on 0-match search in mrx-materials/mrx-plans and reuses warm inspection cache without duplicate fetches', async () => {
     localStorage.setItem('ipc_v3_mode', 'MATERIAL_RECONCILIATION');
     vi.spyOn(systemApi, 'getOperationalMode').mockResolvedValue({
       mode: 'MATERIAL_RECONCILIATION',
-      label: 'Đối soát',
+      label: 'Đối chiếu nguyên liệu',
       version: 9,
       updatedAt: '2026-11-01T00:00:00Z',
       reasonRequired: false,
@@ -918,7 +1041,7 @@ describe('Weekly Menu MRX scope and source', () => {
       customerCode: 'C1',
       customerName: 'Khách Một',
       weekStartDate: '2026-11-02',
-      weekEndDate: '2026-11-08',
+      weekEndDate: '2026-11-07',
       menuVersionId: 'mv-m3',
       menuVersionNo: 1,
       menuVersionStatus: 'PUBLISHED',
@@ -948,6 +1071,21 @@ describe('Weekly Menu MRX scope and source', () => {
         hasNext: false,
       },
     }));
+    vi.spyOn(mrxApi, 'getPlanInspection').mockImplementation(async (_mvId, query) => ({
+      menuVersionId: 'mv-m3',
+      contentFingerprint: 'fp-m3',
+      fingerprintFormatVersion: 3,
+      diagnostics: [],
+      page: {
+        items: [],
+        totalCount: 0,
+        pageNumber: query?.pageNumber ?? 1,
+        pageSize: 50,
+        totalPages: 0,
+        hasPrev: false,
+        hasNext: false,
+      },
+    }));
 
     const { container, unmount } = renderWeeklyMenu('/weekly-menu?view=mrx-materials&customerId=cust-1&weekStartDate=2026-11-02&q=khong-co-nl');
     expect(await screen.findByText('Không có nguyên liệu phù hợp')).toBeInTheDocument();
@@ -956,7 +1094,13 @@ describe('Weekly Menu MRX scope and source', () => {
     expect(screen.getByRole('columnheader', { name: 'Nguyên liệu' })).toBeInTheDocument();
     unmount();
 
-    // M7: Pre-seed catalog_customers and mrx_source_cust-1_2026-11-02 (as mrx-batch does) and verify mrx-materials uses warm cache on Render #1
+    // M3 on mrx-plans: DataGrid stays mounted when filter matches 0 plan rows.
+    const plansView = renderWeeklyMenu('/weekly-menu?view=mrx-plans&customerId=cust-1&weekStartDate=2026-11-02&q=khong-co-mon');
+    expect(await screen.findByText('Không có kế hoạch theo ca phù hợp')).toBeInTheDocument();
+    expect(plansView.container.querySelectorAll('table').length).toBeGreaterThanOrEqual(1);
+    plansView.unmount();
+
+    // M7: Pre-seed catalog_customers and mrx_inspection_source_cust-1_2026-11-02 (within fresh TTL) and verify Render #1 triggers zero duplicate fetches.
     customersSpy.mockClear();
     sourceSpy.mockClear();
     serverStateCache.clearAll();
@@ -968,16 +1112,44 @@ describe('Weekly Menu MRX scope and source', () => {
       customerCode: 'C1',
       customerName: 'Khách Một',
       weekStartDate: '2026-11-02',
-      weekEndDate: '2026-11-08',
+      weekEndDate: '2026-11-07',
       menuVersionId: 'mv-m3',
       menuVersionNo: 5,
       menuVersionStatus: 'PUBLISHED',
       warnings: [],
       validation: { isValid: true, hasCriticalErrors: false, errorCount: 0, warningCount: 0, issues: [] },
     });
+    serverStateCache.set('mrx_inspection_cust-1_2026-11-02_mv-m3_materials_1_50_', {
+      view: 'materials',
+      data: {
+        menuVersionId: 'mv-m3',
+        contentFingerprint: 'fp-m3',
+        fingerprintFormatVersion: 3,
+        diagnostics: [],
+        page: {
+          items: [{
+            ingredientId: 'ing-1',
+            ingredientCode: 'NL-1',
+            ingredientName: 'Thịt heo M3',
+            canonicalUnitId: 'u-kg',
+            canonicalUnitName: 'kg',
+            requiredQuantity: 10,
+            contributions: [],
+          }],
+          totalCount: 1,
+          pageNumber: 1,
+          pageSize: 50,
+          totalPages: 1,
+          hasPrev: false,
+          hasNext: false,
+        },
+      },
+    });
     const { unmount: unmountM7 } = renderWeeklyMenu('/weekly-menu?view=mrx-materials&customerId=cust-1&weekStartDate=2026-11-02');
-    // Customer combobox is populated on Render #1 from shared catalog_customers cache
     expect(screen.getByRole('combobox', { name: 'Chọn khách hàng MRX' })).toHaveValue('cust-1');
+    expect(screen.getByText('Thịt heo M3')).toBeInTheDocument();
+    expect(screen.queryByRole('status', { name: 'Đang tải nội dung' })).not.toBeInTheDocument();
+    expect(sourceSpy).not.toHaveBeenCalled();
     unmountM7();
   });
 
@@ -1029,5 +1201,100 @@ describe('Weekly Menu MRX scope and source', () => {
     expect(await screen.findByText('Chưa có nguồn thực đơn đã phát hành')).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Chọn khách hàng MRX' })).toHaveValue('cust-1');
     unmountBatch();
+  });
+
+  it('summarizes multi-occurrence missing-BOM diagnostics on mrx-materials instead of joining 36 raw lines', async () => {
+    localStorage.setItem('ipc_v3_mode', 'MATERIAL_RECONCILIATION');
+    vi.mocked(systemApi.getOperationalMode).mockResolvedValue({
+      mode: 'MATERIAL_RECONCILIATION', label: 'Đối soát', version: 9, updatedAt: '2026-11-01T00:00:00Z',
+      reasonRequired: false, capabilities: { navigation: [], pageTabs: {} },
+    });
+    vi.mocked(weeklyMenuApi.getCustomers).mockResolvedValue([{ customerId: 'cust-1', customerCode: 'C1', customerName: 'Khách Một' }]);
+    vi.spyOn(mrxApi, 'getWeeklySource').mockResolvedValue({
+      customerId: 'cust-1', customerCode: 'C1', customerName: 'Khách Một',
+      weekStartDate: '2027-04-26', weekEndDate: '2027-05-02', menuVersionId: 'mv-inspect',
+      menuVersionNo: 1, menuVersionStatus: 'PUBLISHED', warnings: [],
+      validation: { isValid: true, hasCriticalErrors: false, errorCount: 0, warningCount: 0, issues: [] },
+    });
+    vi.spyOn(mrxApi, 'getMaterialInspection').mockResolvedValue({
+      menuVersionId: 'mv-inspect',
+      contentFingerprint: 'fp-inspect',
+      fingerprintFormatVersion: 3,
+      diagnostics: [
+        "26/04/2027 · Ca sáng · món 'CÁ ĐÙ KHO RIM' chưa có định mức nguyên liệu phù hợp.",
+        "26/04/2027 · Ca chiều · món 'CÁ ĐÙ KHO RIM' chưa có định mức nguyên liệu phù hợp.",
+        "27/04/2027 · Ca sáng · món 'ĐẬU KHUÔN SỐT CÀ' chưa có định mức nguyên liệu phù hợp.",
+      ],
+      diagnosticGroups: [
+        {
+          code: 'MISSING_BOM',
+          dishId: 'd-1',
+          dishCode: 'M1',
+          dishName: 'CÁ ĐÙ KHO RIM',
+          occurrenceCount: 2,
+          summary: "Món 'CÁ ĐÙ KHO RIM' chưa có định mức BOM phù hợp (2 ca).",
+          occurrences: [{ serviceDate: '2027-04-26', shift: 'MORNING' }, { serviceDate: '2027-04-26', shift: 'AFTERNOON' }],
+        },
+        {
+          code: 'MISSING_BOM',
+          dishId: 'd-2',
+          dishCode: 'M2',
+          dishName: 'ĐẬU KHUÔN SỐT CÀ',
+          occurrenceCount: 1,
+          summary: "Món 'ĐẬU KHUÔN SỐT CÀ' chưa có định mức BOM phù hợp (1 ca).",
+          occurrences: [{ serviceDate: '2027-04-27', shift: 'MORNING' }],
+        },
+      ],
+      page: {
+        items: [{
+          ingredientId: 'ing-1', ingredientCode: 'ING-1', ingredientName: 'Bí đao',
+          canonicalUnitId: 'u-kg', canonicalUnitName: 'Kilogram', requiredQuantity: 5,
+          contributions: [],
+        }],
+        totalCount: 1, pageNumber: 1, pageSize: 50, totalPages: 1, hasPrev: false, hasNext: false,
+      },
+    });
+
+    const firstView = renderWeeklyMenu('/weekly-menu?view=mrx-materials&customerId=cust-1&weekStartDate=2027-04-26');
+    expect(await screen.findByText(/Thiếu định mức BOM của 2 món \(CÁ ĐÙ KHO RIM, ĐẬU KHUÔN SỐT CÀ · 3 ca\)/)).toBeVisible();
+    expect(screen.queryByText(/26\/04\/2027 · Ca sáng/)).not.toBeInTheDocument();
+    firstView.unmount();
+
+    serverStateCache.clearAll();
+    vi.mocked(mrxApi.getMaterialInspection).mockResolvedValueOnce({
+      menuVersionId: 'mv-inspect',
+      contentFingerprint: 'fp-inspect-empty',
+      fingerprintFormatVersion: 3,
+      diagnostics: [
+        "26/04/2027 · Ca sáng · món 'CÁ ĐÙ KHO RIM' chưa có định mức nguyên liệu phù hợp.",
+        "27/04/2027 · Ca sáng · món 'ĐẬU KHUÔN SỐT CÀ' chưa có định mức nguyên liệu phù hợp.",
+      ],
+      diagnosticGroups: [
+        {
+          code: 'MISSING_BOM',
+          dishId: 'd-1',
+          dishCode: 'M1',
+          dishName: 'CÁ ĐÙ KHO RIM',
+          occurrenceCount: 1,
+          summary: "Món 'CÁ ĐÙ KHO RIM' chưa có định mức BOM phù hợp (1 ca).",
+          occurrences: [{ serviceDate: '2027-04-26', shift: 'MORNING' }],
+        },
+        {
+          code: 'MISSING_BOM',
+          dishId: 'd-2',
+          dishCode: 'M2',
+          dishName: 'ĐẬU KHUÔN SỐT CÀ',
+          occurrenceCount: 1,
+          summary: "Món 'ĐẬU KHUÔN SỐT CÀ' chưa có định mức BOM phù hợp (1 ca).",
+          occurrences: [{ serviceDate: '2027-04-27', shift: 'MORNING' }],
+        },
+      ],
+      page: { items: [], totalCount: 0, pageNumber: 1, pageSize: 50, totalPages: 0, hasPrev: false, hasNext: false },
+    });
+
+    renderWeeklyMenu('/weekly-menu?view=mrx-materials&customerId=cust-1&weekStartDate=2027-04-26');
+    expect(await screen.findByText('Chưa có định lượng nguyên liệu do thiếu BOM')).toBeVisible();
+    expect(screen.getByText(/Thiếu định mức BOM của 2 món \(CÁ ĐÙ KHO RIM, ĐẬU KHUÔN SỐT CÀ · 2 ca\)/)).toBeVisible();
+    expect(screen.queryByText('Không có nguyên liệu phù hợp')).not.toBeInTheDocument();
   });
 });

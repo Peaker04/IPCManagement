@@ -21,6 +21,7 @@ import { MRX_STATUS_LABELS } from '../../constants/mrxConstants';
 import { toVietnameseDate } from '../../utils/dates';
 import { HistoricalScopeFilter } from '../../components/workbench/HistoricalScopeFilter';
 import { useHistoricalScope } from '../../hooks/useHistoricalScope';
+import { useDeferredSkeleton } from '../../hooks/useDeferredSkeleton';
 import type { CustomerOption } from '../../types';
 
 const QUEUE_ACTION_LABELS: Record<string, string> = {
@@ -30,6 +31,43 @@ const QUEUE_ACTION_LABELS: Record<string, string> = {
   COMPLETION_READY: 'Xem lô để chốt sổ',
 };
 
+function renderQueueScope(subtitle: string) {
+  const parts = subtitle.split(' · ').map((part) => part.trim()).filter(Boolean);
+  if (parts.length <= 1) {
+    return <span className="block whitespace-normal wrap-anywhere">{subtitle}</span>;
+  }
+
+  const [first, second, ...rest] = parts;
+  const batchMatch = second?.match(/^Lô\s+(.+)$/i);
+  if (batchMatch) {
+    const details = rest.map((part) =>
+      part
+        .replace(/^(\d+)\s+ngày chưa có phiếu$/i, 'Còn $1 ngày chưa xuất')
+        .replace(/^Sớm nhất\s+/i, 'Từ ')
+    );
+    return (
+      <div className="min-w-0 space-y-0.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="font-semibold text-slate-900">{first}</span>
+          <span className="inline-flex items-center rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-xs font-medium leading-none text-slate-700">
+            {batchMatch[1]}
+          </span>
+        </div>
+        {details.length > 0 && (
+          <div className="text-xs text-slate-500">{details.join(' · ')}</div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-w-0 space-y-0.5">
+      <div className="font-semibold text-slate-900">{first}</div>
+      <div className="text-xs text-slate-500">{[second, ...rest].filter(Boolean).join(' · ')}</div>
+    </div>
+  );
+}
+
 type DashboardData = { summary: MrxOperationalSummary; customers: readonly CustomerOption[]; batches: MrxBatchPage };
 type DashboardState = { key: string; data: DashboardData | null; error: Error | null; refreshing: boolean };
 
@@ -37,6 +75,12 @@ export function ReconciliationDashboardPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { user, operationalMode, canNavigate, hasRole } = useAuth();
+  const canAccessMrxDashboard = hasRole([
+    'Admin', 'ADMIN', 'Manager', 'MANAGER', 'Quản trị', 'Quản lý',
+    'Coordinator', 'COORDINATOR', 'Điều phối',
+    'WarehouseManager', 'Warehouse Manager', 'WarehouseStaff', 'Warehouse Staff', 'Thủ kho',
+    'Chef', 'HeadChef', 'Kitchen', 'Bếp trưởng',
+  ]);
   const selectedCustomerId = searchParams.get('customerId') || 'ALL';
   const historicalScope = useHistoricalScope();
   const { weekFrom, weekTo } = historicalScope.range;
@@ -83,6 +127,7 @@ export function ReconciliationDashboardPage() {
   const current = state?.key === cacheKey ? state : null;
   const exactData = current?.data ?? cachedEntry?.data ?? null;
   const isTransitioning = !exactData && Boolean(state?.data) && !current?.error;
+  const showTransitionText = useDeferredSkeleton(isTransitioning);
   const workActionsDisabled = isTransitioning || Boolean(current?.error);
   const data = exactData ?? (isTransitioning ? state?.data ?? null : null);
   const customers = data?.customers ?? getCachedArray<CustomerOption>(customersKey) ?? [];
@@ -137,11 +182,13 @@ export function ReconciliationDashboardPage() {
   }, [cacheKey, customersKey, read]);
 
   useEffect(() => {
+    if (!canAccessMrxDashboard) return;
+    const currentCached = serverStateCache.get<DashboardData>(cacheKey);
     const revalidateScope = lastReadScope.current !== scope;
     lastReadScope.current = scope;
-    void fetchDashboard(revalidateScope, serverStateCache.get<DashboardData>(cacheKey)?.data ?? null);
+    void fetchDashboard(revalidateScope, currentCached?.data ?? null);
     return () => readController.current?.abort();
-  }, [cacheKey, fetchDashboard, scope]);
+  }, [canAccessMrxDashboard, cacheKey, fetchDashboard, scope]);
 
   const refresh = useCallback(() => {
     setState({ key: cacheKey, data: exactData, error: null, refreshing: true });
@@ -154,9 +201,9 @@ export function ReconciliationDashboardPage() {
   };
 
   useEffect(() => {
-    if (operationalMode !== 'MATERIAL_RECONCILIATION') return;
+    if (!canAccessMrxDashboard || operationalMode !== 'MATERIAL_RECONCILIATION') return;
     return subscribeMrxReads(() => { void refresh(); });
-  }, [operationalMode, refresh]);
+  }, [canAccessMrxDashboard, operationalMode, refresh]);
 
   const canOpen = useCallback((url: string) => {
     const [pathname, search] = url.split('?');
@@ -173,11 +220,11 @@ export function ReconciliationDashboardPage() {
     return targets.find(target => canOpen(target.to));
   }, [canOpen]);
   const batchColumns = useMemo<ColumnDef<MrxBatchSummary>[]>(() => [
-    { id: 'batchId', header: 'Mã lô đối soát', width: '20%', minWidth: '150px', cell: (row) => <IdentifierText value={row.batchId} displayValue={row.batchId.length > 12 ? row.batchId.slice(0, 8) : row.batchId} /> },
-    { id: 'customer', header: 'Khách hàng', width: '24%', minWidth: '160px', cell: (row) => <span className="block whitespace-normal wrap-anywhere font-semibold text-slate-900">{row.customerCode ? `${row.customerCode} · ` : ''}{row.customerName || 'Chưa xác định khách hàng'}</span> },
-    { id: 'week', header: 'Tuần bắt đầu', width: '18%', minWidth: '120px', cell: (row) => <span className="font-mono text-xs">{toVietnameseDate(row.weekStartDate)}</span> },
-    { id: 'status', header: 'Trạng thái', width: '18%', minWidth: '130px', align: 'center', cell: (row) => <Badge variant={row.status === 'COMPLETED' ? 'success' : row.status === 'TRANSFERRED' ? 'info' : 'warning'}>{MRX_STATUS_LABELS[row.status] ?? 'Trạng thái chưa nhận diện'}</Badge> },
-    { id: 'action', header: 'Thao tác', width: '20%', minWidth: '140px', align: 'right', cell: (row) => {
+    { id: 'batchId', header: 'Mã lô đối soát', width: '15%', minWidth: '110px', cell: (row) => <IdentifierText value={row.batchId} displayValue={row.batchId.length > 12 ? row.batchId.slice(0, 8) : row.batchId} /> },
+    { id: 'customer', header: 'Khách hàng', width: '26%', minWidth: '140px', cell: (row) => <span className="block whitespace-normal wrap-anywhere font-semibold text-slate-900">{row.customerCode ? `${row.customerCode} · ` : ''}{row.customerName || 'Chưa xác định khách hàng'}</span> },
+    { id: 'week', header: 'Tuần bắt đầu', width: '15%', minWidth: '100px', cell: (row) => <span className="font-mono text-xs">{toVietnameseDate(row.weekStartDate)}</span> },
+    { id: 'status', header: 'Trạng thái', width: '18%', minWidth: '115px', align: 'center', cell: (row) => <Badge variant={row.status === 'COMPLETED' ? 'success' : row.status === 'TRANSFERRED' ? 'info' : 'warning'}>{MRX_STATUS_LABELS[row.status] ?? 'Trạng thái chưa nhận diện'}</Badge> },
+    { id: 'action', header: 'Thao tác', width: '26%', minWidth: '165px', align: 'right', cell: (row) => {
       const target = batchTarget(row);
       return target ? <Button variant="outline" size="xs" disabled={workActionsDisabled} onClick={() => {
         workspaceSessionStore.setScope({ customerId: row.customerId, customerCode: row.customerCode, customerName: row.customerName, batchId: row.batchId, weekStartDate: row.weekStartDate });
@@ -189,12 +236,15 @@ export function ReconciliationDashboardPage() {
     { id: 'work', header: 'Công việc', width: 'var(--mrx-queue-work-width, 32%)', minWidth: 'var(--mrx-queue-work-width, 150px)', cell: (item) => (
       <span className="block whitespace-normal wrap-anywhere font-medium text-slate-900">{item.title}</span>
     ) },
-    { id: 'scope', header: 'Phạm vi', width: 'var(--mrx-queue-scope-width, 26%)', minWidth: '145px', cell: (item) => (
-      <span className="block whitespace-normal wrap-anywhere">{item.subtitle}</span>
-    ) },
-    { id: 'owner', header: 'Phụ trách', width: '18%', minWidth: '105px', cell: (item) => (
-      <span>{item.ownerRole === 'WAREHOUSE' ? 'Kho' : 'Quản lý'}{item.actionKind === 'WAITING' ? ' đang xử lý' : ''}</span>
-    ) },
+    { id: 'scope', header: 'Phạm vi', width: 'var(--mrx-queue-scope-width, 26%)', minWidth: '145px', cell: (item) => renderQueueScope(item.subtitle) },
+    { id: 'owner', header: 'Phụ trách', width: '18%', minWidth: '105px', cell: (item) => {
+      const ownerLabel = item.ownerRole === 'WAREHOUSE' ? 'Kho'
+        : item.ownerRole === 'COORDINATOR' ? 'Điều phối'
+        : item.ownerRole === 'CHEF' ? 'Bếp trưởng'
+        : item.ownerRole === 'ADMIN' ? 'Quản trị'
+        : 'Quản lý';
+      return <span>{ownerLabel}{item.actionKind === 'WAITING' ? ' đang xử lý' : ''}</span>;
+    } },
     { id: 'action', header: 'Thao tác', width: '24%', minWidth: '170px', align: 'right', cell: (item) => {
       const target = item.targetUrl;
       if (!target || !canOpen(target)) return item.actionKind === 'READ_ONLY' ? 'Chỉ xem lịch sử' : null;
@@ -214,6 +264,19 @@ export function ReconciliationDashboardPage() {
   const hasIssueRole = hasRole(['WarehouseManager', 'Warehouse Manager', 'WarehouseStaff', 'Warehouse Staff', 'Thủ kho']);
   const pendingMetricCount = hasDecisionRole ? 4 : hasIssueRole || hasRole(['Coordinator', 'Điều phối']) ? 1 : 0;
   const showQueue = Boolean(data && (data.summary.items.length > 0 || (data.summary.queueTotalCount ?? 0) > 0));
+
+  if (!canAccessMrxDashboard) {
+    return (
+      <WorkspaceFrame.Root className="select-text">
+        <WorkspaceHeader responsive className="mrx-dashboard-header [&_h1]:text-lg" title="Bàn điều hành đối soát" />
+        <WorkspaceFrame.Body>
+          <StateBoundary isForbidden isLoading={false} hasExistingData={false} isEmpty={false}>
+            <div />
+          </StateBoundary>
+        </WorkspaceFrame.Body>
+      </WorkspaceFrame.Root>
+    );
+  }
 
   return (
     <WorkspaceFrame.Root className="select-text">
@@ -244,22 +307,22 @@ export function ReconciliationDashboardPage() {
             <section aria-label="Danh sách lô theo bộ lọc" className="min-w-0 overflow-hidden rounded-lg border border-slate-200 bg-white">
               <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-slate-200 bg-slate-50">
                 <h2 className="text-base font-semibold text-slate-900">Lô đối soát</h2>
-                {isTransitioning && <span role="status" className="text-xs text-slate-600">Đang tải phạm vi mới</span>}
+                {isTransitioning && <span role="status" className={showTransitionText ? 'text-xs text-slate-600' : 'sr-only'}>Đang tải phạm vi mới</span>}
               </div>
               <div className="flex max-h-[min(55dvh,32rem)] flex-col">
-                <DataGrid data={data.batches.items} columns={batchColumns} minWidth="min-w-[740px]" scrollLabel="Bảng lô đối soát" keyExtractor={(row) => row.batchId} emptyMessage="Không có lô trong phạm vi đã chọn." />
+                <DataGrid data={data.batches.items} columns={batchColumns} minWidth="min-w-[640px]" scrollLabel="Bảng lô đối soát" keyExtractor={(row) => row.batchId} emptyMessage="Không có lô trong phạm vi đã chọn." />
               </div>
-              <PaginationBar label="Phân trang lô đối soát" placement={showQueue ? "toolbar" : "footer"} page={data.batches.pageNumber} pageSize={20}
+              <PaginationBar label="Phân trang lô đối soát" hideVisibleLabel placement={showQueue ? "toolbar" : "footer"} page={data.batches.pageNumber} pageSize={20}
                 totalCount={data.batches.totalCount} totalPages={data.batches.totalPages}
                 hasPrev={data.batches.hasPrev} hasNext={data.batches.hasNext} pending={refreshing}
                 onPageChange={next => updateFilters({ page: next })} />
             </section>
             {showQueue && <section aria-label="Công việc theo vai trò" className="min-w-0 overflow-hidden rounded-lg border border-slate-200 bg-white">
               <h2 className="border-b border-slate-200 bg-slate-50 px-4 py-3 text-base font-semibold text-slate-900">Công việc theo vai trò</h2>
-              <DataGrid data={data.summary.items} columns={queueColumns} className="mrx-dashboard-queue-grid" minWidth="min-w-[720px]"
+              <DataGrid data={data.summary.items} columns={queueColumns} className="mrx-dashboard-queue-grid" minWidth="min-w-[640px]"
                 scrollLabel="Bảng công việc theo vai trò" keyExtractor={(item) => `${item.queueType}_${item.workObjectId}`}
                 emptyMessage="Không có công việc trên trang này." />
-              {(data.summary.queueTotalPages ?? 1) > 1 && <PaginationBar label="Phân trang công việc" page={data.summary.queuePageNumber ?? queuePage}
+              {(data.summary.queueTotalPages ?? 1) > 1 && <PaginationBar label="Phân trang công việc" hideVisibleLabel page={data.summary.queuePageNumber ?? queuePage}
                 pageSize={data.summary.queuePageSize ?? 10} totalCount={data.summary.queueTotalCount ?? data.summary.items.length}
                 totalPages={data.summary.queueTotalPages ?? 1} hasPrev={queuePage > 1} hasNext={queuePage < (data.summary.queueTotalPages ?? 1)} pending={refreshing}
                 onPageChange={nextPage => setSearchParams(current => { const next = new URLSearchParams(current); next.set('queuePage', String(nextPage)); return next; })} />}

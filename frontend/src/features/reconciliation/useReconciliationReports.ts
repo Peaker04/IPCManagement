@@ -49,7 +49,7 @@ export function useReconciliationReports({ activeReportTab, batchId, auditSubTab
   const [auditSearchState, setAuditSearchState] = useState({ key: batchId, value: '' });
   const auditSearch = auditSearchState.key === batchId ? auditSearchState.value : '';
   const settledSearchState = useDebouncedValue(auditSearchState, 300);
-  const settledSearch = settledSearchState.key === batchId ? settledSearchState.value : '';
+  const settledSearch = auditSearch === '' ? '' : (settledSearchState.key === batchId ? settledSearchState.value : '');
   const auditScope = `${auditTabKey}_${settledSearch}`;
   const [auditPageState, setAuditPageState] = useState({ key: auditScope, page: 1 });
   const auditPage = auditPageState.key === auditScope ? auditPageState.page : 1;

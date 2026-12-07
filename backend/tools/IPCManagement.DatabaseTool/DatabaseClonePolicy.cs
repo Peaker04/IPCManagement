@@ -49,9 +49,21 @@ public static partial class DatabaseClonePolicy
         }
     }
 
+    public static void ValidateDisposableTestTarget(string database)
+    {
+        if (!DisposableTestDatabaseName().IsMatch(database))
+        {
+            throw new ArgumentException(
+                "Disposable MySQL test database must match ipc_mrx_test_<hex>.");
+        }
+    }
+
     [GeneratedRegex("^ipc_(?:lane[1-9]|e2e_template)$", RegexOptions.CultureInvariant)]
     private static partial Regex AllowedDatabaseName();
 
     [GeneratedRegex("^ipc_lane[1-9]$", RegexOptions.CultureInvariant)]
     private static partial Regex LaneDatabaseName();
+
+    [GeneratedRegex("^ipc_mrx_test_[a-f0-9]{12,32}$", RegexOptions.CultureInvariant)]
+    private static partial Regex DisposableTestDatabaseName();
 }

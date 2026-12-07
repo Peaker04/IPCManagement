@@ -11,9 +11,13 @@ internal sealed class WeeklyMenuTemplateService(IpcManagementContext context) : 
     public async Task<(byte[] Content, string CustomerCode)> BuildWeeklyMenuTemplateAsync(
         string? customerId,
         DateOnly? weekStartDate,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        decimal? priceTierAmount = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        var normalizedPriceTier = priceTierAmount.HasValue
+            ? MenuPriceTierPolicy.Normalize(priceTierAmount.Value)
+            : (decimal?)null;
         var resolvedWeekStart = weekStartDate ?? ResolveCurrentWeekStart();
         var customerCode = "IPC";
         var customerBytes = GuidHelper.ParseFilterIdOrThrow(customerId, "khách hàng");
@@ -27,7 +31,9 @@ internal sealed class WeeklyMenuTemplateService(IpcManagementContext context) : 
                 .FirstOrDefaultAsync(cancellationToken) ?? customerCode;
         }
 
-        var content = WeeklyMenuTemplateWorkbookBuilder.Build(resolvedWeekStart, customerCode);
+        var content = normalizedPriceTier.HasValue
+            ? WeeklyMenuTemplateWorkbookBuilder.BuildForPriceTier(resolvedWeekStart, customerCode, normalizedPriceTier.Value)
+            : WeeklyMenuTemplateWorkbookBuilder.Build(resolvedWeekStart, customerCode);
         return (content, customerCode);
     }
 

@@ -30,18 +30,14 @@ it('finds variance rows locally and restores unchanged canonical quantities on c
   expect(within(screen.getByRole('row', { name: /Gạo tẻ/ })).getAllByRole('cell').slice(4, 7).map(cell => cell.textContent)).toEqual(quantities);
 });
 
-it('renders source-history results and preserves original audit facts in the detail', () => {
+it('shows server search empty state cleanly, renders source-history results, and preserves original audit facts in detail', () => {
   // ReconciliationSourceChangeDto, ReconciliationContracts.cs.
   const change: MrxSourceChangeItem = {
     changeId: 'change-1', changedAt: '2026-10-19T05:00:00Z', actor: 'Điều phối', businessArea: 'WeeklyMenu',
     entityName: 'MenuItem', entityId: null, fieldName: 'Servings', oldValue: '100', newValue: '120', reason: 'Điều chỉnh số suất',
   };
   const matching = { ...change, changeId: 'change-2', reason: 'Đổi nguyên liệu', oldValue: 'Gạo', newValue: 'Đậu hạt' };
-  const view = render(<ReconciliationAuditBranch auditSubTab="source" auditReport={null} sourceChanges={[change, matching]} />);
-  view.rerender(<ReconciliationAuditBranch auditSubTab="source" auditReport={null} sourceChanges={[matching]} sourceTotalCount={1} searchTerm="  DOI  NGUYEN LIEU " />);
-  expect(screen.queryByText('Điều chỉnh số suất')).not.toBeInTheDocument();
-  expect(screen.getByText('Đổi nguyên liệu')).toBeVisible();
-  view.rerender(<ReconciliationAuditBranch auditSubTab="source" auditReport={null} sourceChanges={[change, matching]} />);
+  const view = render(<ReconciliationAuditBranch auditSubTab="source" auditReport={null} sourceChanges={[change, matching]} sourceTotalCount={2} />);
   expect(screen.getByText('Điều chỉnh số suất')).toBeVisible();
   expect(screen.getByText('100 suất')).toBeVisible();
   expect(screen.getByText('120 suất')).toBeVisible();
@@ -50,4 +46,10 @@ it('renders source-history results and preserves original audit facts in the det
   fireEvent.click(detail.getByText('Dữ liệu gốc'));
   expect(detail.getByText('100', { exact: true })).toBeVisible();
   expect(detail.getByText('120', { exact: true })).toBeVisible();
+  fireEvent.click(detail.getByRole('button', { name: 'Đóng' }));
+
+  // When server returns 0 rows for an active searchTerm, branch displays search-specific empty copy instead of stale rows.
+  view.rerender(<ReconciliationAuditBranch auditSubTab="source" auditReport={null} sourceChanges={[]} sourceTotalCount={0} searchTerm="khong-ton-tai" />);
+  expect(screen.queryByText('Điều chỉnh số suất')).not.toBeInTheDocument();
+  expect(screen.getByText('Không có thay đổi nguồn khớp tìm kiếm.')).toBeVisible();
 });

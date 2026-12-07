@@ -11,12 +11,10 @@ public sealed class LifecycleTransitionRecorderTests
     [Fact]
     public async Task Stage_Should_AddTransitionOutboxCommandReceiptAndAuditTogether()
     {
-        var options = new DbContextOptionsBuilder<IpcManagementContext>()
-            .UseInMemoryDatabase($"lifecycle-kernel-{Guid.NewGuid():N}")
-            .Options;
         var aggregateId = GuidHelper.NewId();
         var actorId = GuidHelper.NewId();
-        await using var context = new IpcManagementContext(options);
+        await using var context = Infrastructure.SqliteRelationalTestDatabase.CreateSingleContext();
+        Infrastructure.RelationalTestSeedExtensions.EnsureUser(context, actorId);
         var recorder = new LifecycleTransitionRecorder(context);
 
         var transition = recorder.Stage(new LifecycleTransitionRequest(
@@ -35,11 +33,9 @@ public sealed class LifecycleTransitionRecorderTests
     [Fact]
     public async Task FindExistingCommand_Should_ReturnPriorResponseForIdempotentReplay()
     {
-        var options = new DbContextOptionsBuilder<IpcManagementContext>()
-            .UseInMemoryDatabase($"lifecycle-replay-{Guid.NewGuid():N}")
-            .Options;
+        await using var db = Infrastructure.SqliteRelationalTestDatabase.Create();
         var aggregateId = GuidHelper.NewId();
-        await using (var context = new IpcManagementContext(options))
+        await using (var context = db.CreateContext())
         {
             var recorder = new LifecycleTransitionRecorder(context);
             recorder.Stage(new LifecycleTransitionRequest(
@@ -48,7 +44,7 @@ public sealed class LifecycleTransitionRecorderTests
             await context.SaveChangesAsync();
         }
 
-        await using var verificationContext = new IpcManagementContext(options);
+        await using var verificationContext = db.CreateContext();
         var existing = await new LifecycleTransitionRecorder(verificationContext)
             .FindExistingCommandAsync("cmd-replay-1", "Receipt", aggregateId);
 

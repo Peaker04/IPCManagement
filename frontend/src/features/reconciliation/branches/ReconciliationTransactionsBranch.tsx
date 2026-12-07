@@ -25,7 +25,7 @@ export function ReconciliationTransactionsBranch({ report, page, onPageChange, p
       id: 'type',
       header: 'Loại giao dịch',
       width: '11%',
-      minWidth: '130px',
+      minWidth: '110px',
       cell: (row) => (
         <Badge
           variant={row.transactionType === 'INITIAL_ISSUE' ? 'neutral' : row.transactionType === 'SUPPLEMENTAL_ISSUE' ? 'warning' : 'info'}
@@ -38,8 +38,8 @@ export function ReconciliationTransactionsBranch({ report, page, onPageChange, p
     {
       id: 'doc',
       header: 'Mã chứng từ',
-      width: '19%',
-      minWidth: '205px',
+      width: '16%',
+      minWidth: '155px',
       cell: (row) => {
         const isReturn = row.transactionType === 'PHYSICAL_RETURN';
         const issueCode = isReturn ? row.sourceIssueCode : row.documentCode;
@@ -52,21 +52,21 @@ export function ReconciliationTransactionsBranch({ report, page, onPageChange, p
       id: 'date',
       header: 'Ngày',
       width: '9%',
-      minWidth: '90px',
+      minWidth: '84px',
       cell: (row) => <span className="font-mono text-xs">{toVietnameseDate(row.date)}</span>,
     },
     {
       id: 'ingredient',
       header: 'Nguyên liệu',
       width: '14%',
-      minWidth: '145px',
-      cell: (row) => <span className="text-sm font-medium text-slate-900 truncate">{formatMaterialName(row.ingredientName)}</span>,
+      minWidth: '130px',
+      cell: (row) => <span className="text-sm font-medium text-slate-900 truncate block">{formatMaterialName(row.ingredientName)}</span>,
     },
     {
       id: 'supplierGroup',
       header: 'Nhóm NCC hiện hành',
-      width: '16%',
-      minWidth: '180px',
+      width: '14%',
+      minWidth: '130px',
       cell: (row) => <span className="text-xs text-slate-700">{row.currentMrxSupplierGroupLabel ?? '—'}</span>,
     },
     {
@@ -80,15 +80,15 @@ export function ReconciliationTransactionsBranch({ report, page, onPageChange, p
     {
       id: 'reason',
       header: 'Lý do',
-      width: '10%',
-      minWidth: '125px',
+      width: '12%',
+      minWidth: '100px',
       cell: (row) => <span className="text-xs text-slate-600 truncate block" title={row.reason ?? ''}>{row.reason || '—'}</span>,
     },
     {
       id: 'actor',
       header: 'Người thực hiện',
-      width: '10%',
-      minWidth: '110px',
+      width: '13%',
+      minWidth: '125px',
       cell: (row) => <span className="text-xs text-slate-700">{row.actorName?.trim() || 'Chưa rõ'}</span>,
     },
   ], []);
@@ -99,12 +99,13 @@ export function ReconciliationTransactionsBranch({ report, page, onPageChange, p
         data={report?.items ?? []}
         pending={pending}
         hideHeaderWhenEmpty
-        minWidth="min-w-[1100px]"
+        minWidth="min-w-[920px]"
+        scrollLabel="Bảng lịch sử giao dịch kho"
         columns={transactionColumns}
         keyExtractor={(row, idx) => `${row.documentCode}-${row.ingredientCode || idx}`}
         emptyMessage="Chưa có giao dịch kho nào cho lô này."
       />
-      <PaginationBar label="Phân trang giao dịch kho" page={report?.pageNumber ?? page} pageSize={25}
+      <PaginationBar label="Phân trang giao dịch kho" hideVisibleLabel page={report?.pageNumber ?? page} pageSize={25}
         totalCount={report?.totalCount} totalPages={report?.totalPages}
         hasPrev={report?.hasPrev ?? false} hasNext={report?.hasNext ?? false}
         pending={pending} retainButtonFocus onPageChange={onPageChange} />

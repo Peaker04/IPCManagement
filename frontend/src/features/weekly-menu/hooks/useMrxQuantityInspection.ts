@@ -6,6 +6,7 @@ import { weeklyMenuApi } from '../../../api/weeklyMenuApi';
 import { useWorkbenchQuery } from '../../../hooks/useWorkbenchQuery';
 import type { CustomerOption } from '../../../types';
 import { isWeekStartDate } from '../../../utils/dates';
+import { summarizeMrxDiagnosticsText } from '../../../utils/mrxDiagnostics';
 
 type InspectionResult = { view: 'materials'; data: MrxMaterialInspectionPage } | { view: 'plans'; data: MrxPlanInspectionPage };
 
@@ -50,29 +51,49 @@ export function useMrxQuantityInspection({ customerId, weekStartDate, view, ...q
   });
   const exactResult = !isSourceTransitioning && inspection.data?.view === view
     && inspection.data.data.menuVersionId === menuVersionId ? inspection.data : null;
+  const isSourceResolvedEmpty = validScope && !exactSource && !sourceQuery.stateProps.isLoading && !sourceQuery.stateProps.isFetching && !sourceQuery.stateProps.isPreviousData && !sourceQuery.stateProps.error;
   const isInspectionTransitioning = Boolean(
-    !exactResult && inspection.data && (
+    !isSourceResolvedEmpty && !exactResult && (inspection.data || sourceQuery.data) && (
       isSourceTransitioning ||
       inspection.stateProps.isLoading ||
       inspection.stateProps.isFetching ||
-      (published && (inspection.data.view !== view || inspection.data.data.menuVersionId !== menuVersionId))
+      inspection.stateProps.isPreviousData ||
+      (published && (!inspection.data || inspection.data.view !== view || inspection.data.data.menuVersionId !== menuVersionId))
     ) && !inspection.stateProps.error && !sourceQuery.stateProps.error
   );
-  const result = exactResult ?? (isInspectionTransitioning && inspection.data?.view === view ? inspection.data : null);
+  const [retainedResult, setRetainedResult] = useState<InspectionResult | null>(() => exactResult);
+  if ((isSourceResolvedEmpty || sourceQuery.stateProps.error || inspection.stateProps.error || (exactSource && !published) || (retainedResult && retainedResult.view !== view)) && retainedResult !== null) {
+    setRetainedResult(null);
+  } else if (exactResult && retainedResult !== exactResult) {
+    setRetainedResult(exactResult);
+  }
+  const candidateRetained = retainedResult?.view === view ? retainedResult : null;
+  const result = isSourceResolvedEmpty ? null : (exactResult ?? (isInspectionTransitioning ? (inspection.data?.view === view ? inspection.data : candidateRetained) : null));
   const [retainedSource, setRetainedSource] = useState<MrxWeeklySource | null>(() => activeSource);
-  if (!isInspectionTransitioning && activeSource && retainedSource !== activeSource) {
+  if (isSourceResolvedEmpty && retainedSource !== null) {
+    setRetainedSource(null);
+  } else if (!isInspectionTransitioning && activeSource && retainedSource !== activeSource) {
     setRetainedSource(activeSource);
   }
-  const source = isInspectionTransitioning && retainedSource ? retainedSource : activeSource;
+  const source = isSourceResolvedEmpty ? null : (isInspectionTransitioning && retainedSource ? retainedSource : activeSource);
   const hasSearchKeyword = Boolean(query.searchKeyword?.trim());
+  const hasDiagnostics = Boolean(result?.data.diagnostics.length);
+  const diagnosticsSummary = summarizeMrxDiagnosticsText(result?.data.diagnosticGroups, result?.data.diagnostics);
+  const isUnfilteredDiagnosticEmpty = Boolean(inspection.stateProps.isEmpty && !hasSearchKeyword && hasDiagnostics);
   const stateProps = sourceQuery.stateProps.error || !source
     ? { ...sourceQuery.stateProps, isEmpty: !validScope || (!source && !sourceQuery.stateProps.isLoading && !sourceQuery.stateProps.isFetching && !sourceQuery.stateProps.error),
         emptyTitle: validScope ? sourceQuery.stateProps.emptyTitle : 'Chọn khách hàng và tuần bắt đầu',
         emptyDescription: validScope ? sourceQuery.stateProps.emptyDescription : 'Tuần bắt đầu vào Thứ Hai.', emptyScenario: 'prerequisite-blocked' as const }
     : !published
       ? { ...sourceQuery.stateProps, isEmpty: true, emptyTitle: 'Thực đơn chưa được phát hành', emptyDescription: 'Hoàn thiện nguồn tại Chuẩn bị lô đối soát.', emptyScenario: 'prerequisite-blocked' as const }
-      : { ...inspection.stateProps, isEmpty: inspection.stateProps.isEmpty && !hasSearchKeyword, isFetching: Boolean(inspection.stateProps.isFetching || isSourceTransitioning), hasExistingData: Boolean(result), isPreviousData: Boolean(result && (inspection.stateProps.isPreviousData || isInspectionTransitioning)), isLoading: !result && !inspection.stateProps.error,
-          isPartial: Boolean(result?.data.diagnostics.length), partialMessage: result?.data.diagnostics.join(' · ') };
+      : { ...inspection.stateProps, isEmpty: inspection.stateProps.isEmpty && !hasSearchKeyword,
+          ...(isUnfilteredDiagnosticEmpty ? {
+            emptyScenario: 'prerequisite-blocked' as const,
+            emptyTitle: 'Chưa có định lượng nguyên liệu do thiếu BOM',
+            emptyDescription: diagnosticsSummary,
+          } : {}),
+          isFetching: Boolean(inspection.stateProps.isFetching || isSourceTransitioning), hasExistingData: Boolean(result), isPreviousData: Boolean(result && (inspection.stateProps.isPreviousData || isInspectionTransitioning)), isLoading: !result && !inspection.stateProps.error,
+          isPartial: hasDiagnostics, partialMessage: diagnosticsSummary };
   return { customers, source, result, stateProps,
     retry: () => sourceQuery.stateProps.error || !source ? sourceQuery.refetch(true) : inspection.refetch(true),
     refresh: () => Promise.all([customers.refetch(true), sourceQuery.refetch(true), inspection.refetch(true)]),

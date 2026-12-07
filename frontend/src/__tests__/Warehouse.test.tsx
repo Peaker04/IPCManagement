@@ -217,9 +217,9 @@ describe('Warehouse Feature (FR-WH — Kho nguyên liệu & Nhập xuất)', () 
   it('shows the latest source revision actor for the selected MRX day', async () => {
     vi.spyOn(mrxApi, 'getWarehouseDaily').mockResolvedValue({
       batchId: 'batch-1', batchStatus: 'TRANSFERRED', sourceVersion: 4, weeklyStatus: 'IN_PROGRESS',
-      compatibility: { canRead: true, canIssueByDate: true, reasonCode: 'DAILY_LINEAGE_READY' },
+      compatibility: { canRead: true, canIssueByDate: true, reasonCode: null },
       dates: [{
-        serviceDate: '2026-10-19', status: 'PENDING', isApplicable: true,
+        serviceDate: '2026-10-19', status: 'UNTOUCHED', isApplicable: true,
         requiredQuantity: 2, issuedQuantity: 0, returnedQuantity: 0, remainingQuantity: 2,
         lastRevisionAt: '2026-10-31T01:30:00Z', lastRevisionByName: 'Nguyễn Quản Lý', lastRevisionByRole: 'MANAGER',
         lines: [{ frozenBaselineQuantity: 2, approvedSupplementalQuantity: 0, dailyLineId: 'daily-1', batchLineId: 'line-1', ingredientId: 'ingredient-1', ingredientCode: 'GAO', ingredientName: 'Gạo', canonicalUnitId: 'unit-1', canonicalUnitName: 'kg', requiredQuantity: 2, issuedQuantity: 0, returnedQuantity: 0, remainingQuantity: 2, quantityStatus: 'UNTOUCHED', hasValidDisposition: false }],
@@ -436,9 +436,9 @@ describe('Warehouse Feature (FR-WH — Kho nguyên liệu & Nhập xuất)', () 
   it('MRX daily workbench confirms one exact-date initial issue through the canonical issue command', async () => {
     vi.spyOn(mrxApi, 'getWarehouseDaily').mockResolvedValue({
       batchId: 'batch-1', batchStatus: 'TRANSFERRED', sourceVersion: 3, weeklyStatus: 'IN_PROGRESS',
-      compatibility: { canRead: true, canIssueByDate: true, reasonCode: 'DAILY_LINEAGE_READY' },
+      compatibility: { canRead: true, canIssueByDate: true, reasonCode: null },
       dates: [{
-        serviceDate: '2026-10-19', status: 'PENDING', isApplicable: true,
+        serviceDate: '2026-10-19', status: 'UNTOUCHED', isApplicable: true,
         requiredQuantity: 79.773, issuedQuantity: 0, returnedQuantity: 0, remainingQuantity: 79.773,
         lines: [{ frozenBaselineQuantity: 79.773, approvedSupplementalQuantity: 0, dailyLineId: 'daily-1', batchLineId: 'line-1', ingredientId: 'ingredient-1', ingredientCode: 'GAO', ingredientName: 'Gạo', canonicalUnitId: 'unit-1', canonicalUnitName: 'kg', requiredQuantity: 79.773, issuedQuantity: 0, returnedQuantity: 0, remainingQuantity: 79.773, quantityStatus: 'UNTOUCHED', hasValidDisposition: false }]
       }]
@@ -495,9 +495,9 @@ describe('Warehouse Feature (FR-WH — Kho nguyên liệu & Nhập xuất)', () 
       updatedAt: '2026-10-19T00:00:00Z', reasonRequired: false, capabilities: { navigation: [], pageTabs: {} } });
     const staleDaily = {
       batchId: 'batch-1', batchStatus: 'IN_PROGRESS', sourceVersion: 3, weeklyStatus: 'IN_PROGRESS',
-      compatibility: { canRead: true, canIssueByDate: true, reasonCode: 'DAILY_LINEAGE_READY' },
+      compatibility: { canRead: true, canIssueByDate: true, reasonCode: null },
       dates: [{
-        serviceDate: '2026-10-19', status: 'PENDING', isApplicable: true,
+        serviceDate: '2026-10-19', status: 'UNTOUCHED', isApplicable: true,
         requiredQuantity: 2, issuedQuantity: 0, returnedQuantity: 0, remainingQuantity: 2,
         lines: [{ frozenBaselineQuantity: 2, approvedSupplementalQuantity: 0, dailyLineId: 'daily-1', batchLineId: 'line-1', ingredientId: 'ingredient-1', ingredientCode: 'GAO', ingredientName: 'Gạo', canonicalUnitId: 'unit-1', canonicalUnitName: 'kg', requiredQuantity: 2, issuedQuantity: 0, returnedQuantity: 0, remainingQuantity: 2, quantityStatus: 'UNTOUCHED', hasValidDisposition: false }],
       }],
@@ -1436,6 +1436,30 @@ describe('Warehouse Feature (FR-WH — Kho nguyên liệu & Nhập xuất)', () 
     expect(await screen.findByText('Gạo ST25')).toBeVisible();
     expect(getPrep).toHaveBeenCalledWith('2026-11-02', undefined, false, expect.anything());
     expect(screen.queryByText(/Tuần chuẩn bị chỉ từ Thứ Hai đến Thứ Bảy/)).not.toBeInTheDocument();
+  });
+
+  it('places warehouse daily batch/version metadata into the LocalFindBar row and keeps TelemetrySubbar single-row', async () => {
+    vi.spyOn(mrxApi, 'getWarehouseDaily').mockResolvedValue({
+      batchId: 'batch-1234abcd', batchStatus: 'IN_PROGRESS', sourceVersion: 9, weeklyStatus: 'IN_PROGRESS',
+      compatibility: { canRead: true, canIssueByDate: true },
+      dates: [{
+        serviceDate: '2026-10-19', status: 'UNTOUCHED', isApplicable: true, requiredQuantity: 5, issuedQuantity: 0, returnedQuantity: 0, remainingQuantity: 5,
+        lines: [{ frozenBaselineQuantity: 5, approvedSupplementalQuantity: 0, dailyLineId: 'dl-1', batchLineId: 'bl-1', ingredientId: 'i-1', ingredientName: 'Gạo', canonicalUnitId: 'u-1', canonicalUnitName: 'kg', requiredQuantity: 5, issuedQuantity: 0, returnedQuantity: 0, remainingQuantity: 5, quantityStatus: 'UNTOUCHED', hasValidDisposition: false }],
+      }],
+    });
+    vi.spyOn(mrxApi, 'getIssues').mockResolvedValue({ items: [], totalCount: 0, pageNumber: 1, pageSize: 25, totalPages: 0, hasPrev: false, hasNext: false });
+    const { container } = renderWarehouse('/warehouse?view=mrx-daily&batchId=batch-1234abcd&date=2026-10-19');
+    expect(await screen.findByText('Gạo')).toBeVisible();
+    expect(container.querySelector('.mrx-tools-subbar')).toBeNull();
+    const prepBtn = screen.getByRole('button', { name: 'Chuẩn bị phối hợp' });
+    expect(prepBtn.parentElement).not.toHaveClass('border-l');
+    const findInput = screen.getByRole('searchbox', { name: 'Tìm kiếm nguyên liệu xuất kho' });
+    const findBar = findInput.closest('.border-b')!;
+    expect(findBar).toHaveTextContent(/Phiên bản:.*v9/);
+    expect(findBar).toHaveTextContent(/Mặt hàng ca:.*1/);
+    await userEvent.click(screen.getByRole('button', { name: 'Cả tuần (Tổng hợp)' }));
+    expect(findBar).toHaveTextContent(/Mã lô:.*batch-12/);
+    expect(findBar).toHaveTextContent(/Tổng nguyên liệu:.*1/);
   });
 
 });

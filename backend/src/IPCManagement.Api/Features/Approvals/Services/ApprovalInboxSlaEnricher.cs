@@ -23,11 +23,6 @@ internal sealed class ApprovalInboxSlaEnricher
         _routingService = routingService;
     }
 
-    private bool IsInMemoryProvider => string.Equals(
-        _context.Database.ProviderName,
-        "Microsoft.EntityFrameworkCore.InMemory",
-        StringComparison.Ordinal);
-
     // SLA được tính theo LÔ cho cả trang inbox: một truy vấn rule cho mỗi loại chứng từ
     // và một truy vấn submit-time cho toàn bộ target, thay vì 2-3 truy vấn mỗi chứng từ.
     public async Task PopulateAsync(
@@ -76,19 +71,6 @@ internal sealed class ApprovalInboxSlaEnricher
             .AsNoTracking()
             .Where(history => history.TargetType == targetType &&
                 (history.Decision == "SUBMIT" || history.Decision == "Submit"));
-
-        if (IsInMemoryProvider)
-        {
-            // InMemory không so sánh byte[] theo giá trị trong Contains — lọc phía client.
-            var wanted = targetIds.Select(Convert.ToBase64String).ToHashSet(StringComparer.Ordinal);
-            var allRows = await query
-                .Select(history => new { history.TargetId, history.ActionAt })
-                .ToListAsync(cancellationToken);
-            return allRows
-                .Where(row => wanted.Contains(Convert.ToBase64String(row.TargetId)))
-                .GroupBy(row => Convert.ToBase64String(row.TargetId), StringComparer.Ordinal)
-                .ToDictionary(group => group.Key, group => group.Min(row => row.ActionAt), StringComparer.Ordinal);
-        }
 
         var ids = targetIds.ToList();
         var rows = await query

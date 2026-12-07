@@ -144,7 +144,7 @@ internal sealed class WeeklyMenuQueryService(
     {
         var versions = await context.Menuversions
             .AsNoTracking()
-            .Where(version => version.WeekStartDate == weekStartDate)
+            .Where(version => version.WeekStartDate == weekStartDate && version.Status != "ROLLED_BACK")
             .OrderByDescending(version => version.VersionNo)
             .ToListAsync(cancellationToken);
         return versions.FirstOrDefault(version => version.CustomerId.SequenceEqual(customerId));

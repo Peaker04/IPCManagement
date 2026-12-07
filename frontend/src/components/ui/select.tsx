@@ -60,7 +60,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
           onChange={handleChange}
           className={twMerge(
             clsx(
-              'h-9 w-full appearance-none rounded border px-3 pr-8 py-1.5 text-sm transition-colors',
+              'ui-select-native h-9 w-full appearance-none whitespace-nowrap truncate rounded border px-3 pr-8 py-1.5 text-sm transition-colors',
               'focus-visible:outline-none focus-visible:ring-1',
               // Default active
               !disabled && !readOnly && 'bg-white text-slate-900 cursor-pointer',

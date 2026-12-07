@@ -161,7 +161,7 @@ export function AppShell({ children, navigation, homePath = '/', loadingFallback
   });
 
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
-    if (typeof window !== 'undefined' && window.innerWidth > 0 && window.innerWidth < 768 && process.env.NODE_ENV !== 'test') {
+    if (typeof window !== 'undefined' && window.innerWidth > 0 && window.innerWidth < 768) {
       return true;
     }
     return !sidebarOpen;

@@ -48,6 +48,13 @@ public sealed class RequiresMySqlFactAttribute : FactAttribute
 
     public static bool IsContinuousIntegration()
     {
+        var requireEnv = Environment.GetEnvironmentVariable("IPC_REQUIRE_MYSQL_TESTS");
+        if (string.Equals(requireEnv, "1", StringComparison.Ordinal) ||
+            string.Equals(requireEnv, "true", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
         var value = Environment.GetEnvironmentVariable("CI");
         return !string.IsNullOrWhiteSpace(value)
             && !string.Equals(value, "false", StringComparison.OrdinalIgnoreCase)
@@ -87,8 +94,10 @@ public class WorkflowLifecycleE2ETests
         await state.LoginAsync(username, password);
         state.AccessToken.Should().NotBeNullOrWhiteSpace();
 
+        await state.VerifyCustomerCatalogAsync();
         await state.LoadProductionPlansAsync();
-        state.LastResponseStatusCode.Should().Be(HttpStatusCode.OK);
+        await state.VerifyInventoryIssuesAsync();
+        await state.VerifyDemandReportAsync();
     }
 
     /// <summary>
@@ -126,8 +135,19 @@ public class WorkflowLifecycleE2ETests
     {
         using var scope = _factory.Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<IpcManagementContext>();
-        if (await context.Systemoperationmodes.AnyAsync()) return;
         var userId = await context.Users.Where(user => user.Username == username).Select(user => user.UserId).SingleAsync();
+        var existing = await context.Systemoperationmodes.FirstOrDefaultAsync();
+        if (existing is not null)
+        {
+            if (string.Equals(existing.Mode, "DEFAULT", StringComparison.Ordinal)) return;
+            existing.Mode = "DEFAULT";
+            existing.Version += 1;
+            existing.UpdatedBy = userId;
+            existing.UpdatedAt = DateTime.UtcNow;
+            existing.Reason = "CI integration test baseline";
+            await context.SaveChangesAsync();
+            return;
+        }
         context.Systemoperationmodes.Add(new SystemOperationMode
         {
             Id = 1,
@@ -178,6 +198,17 @@ public class WorkflowLifecycleE2ETests
             _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", AccessToken);
         }
 
+        public async Task VerifyCustomerCatalogAsync()
+        {
+            var response = await _client.GetAsync("/api/coordination/customers");
+            LastResponseStatusCode = response.StatusCode;
+            var body = await response.Content.ReadAsStringAsync();
+            response.StatusCode.Should().Be(HttpStatusCode.OK, "khách hàng điều phối phải đọc được, body: {0}", body);
+            var payload = JsonSerializer.Deserialize<ApiEnvelope<JsonElement>>(body, _jsonOptions)!;
+            payload.Success.Should().BeTrue();
+            payload.Data.ValueKind.Should().Be(JsonValueKind.Array);
+        }
+
         public async Task LoadProductionPlansAsync()
         {
             var response = await _client.GetAsync("/api/production-plans?page=1&pageSize=10");
@@ -188,6 +219,32 @@ public class WorkflowLifecycleE2ETests
                 HttpStatusCode.OK,
                 "tài khoản admin phải đọc được danh sách kế hoạch sản xuất, body: {0}",
                 body);
+            var payload = JsonSerializer.Deserialize<ApiEnvelope<JsonElement>>(body, _jsonOptions)!;
+            payload.Success.Should().BeTrue();
+            payload.Data.TryGetProperty("items", out var items).Should().BeTrue();
+            items.ValueKind.Should().Be(JsonValueKind.Array);
+        }
+
+        public async Task VerifyInventoryIssuesAsync()
+        {
+            var response = await _client.GetAsync("/api/inventory-issues?pageNumber=1&pageSize=10");
+            LastResponseStatusCode = response.StatusCode;
+            var body = await response.Content.ReadAsStringAsync();
+            response.StatusCode.Should().Be(HttpStatusCode.OK, "phiếu xuất kho phải đọc được, body: {0}", body);
+            var payload = JsonSerializer.Deserialize<ApiEnvelope<JsonElement>>(body, _jsonOptions)!;
+            payload.Success.Should().BeTrue();
+            payload.Data.TryGetProperty("items", out _).Should().BeTrue();
+        }
+
+        public async Task VerifyDemandReportAsync()
+        {
+            var response = await _client.GetAsync("/api/workflow-reports/ingredient-demand/page?pageNumber=1&pageSize=10");
+            LastResponseStatusCode = response.StatusCode;
+            var body = await response.Content.ReadAsStringAsync();
+            response.StatusCode.Should().Be(HttpStatusCode.OK, "báo cáo nhu cầu phải đọc được, body: {0}", body);
+            var payload = JsonSerializer.Deserialize<ApiEnvelope<JsonElement>>(body, _jsonOptions)!;
+            payload.Success.Should().BeTrue();
+            payload.Data.TryGetProperty("items", out _).Should().BeTrue();
         }
     }
 

@@ -22,6 +22,8 @@ public static class AuthorizationPolicies
     public const string WarehousePurchaseReceive = "WarehousePurchaseReceive";
     public const string ReportAccess = "ReportAccess";
     public const string ReconciliationReadAccess = "ReconciliationReadAccess";
+    public const string ReconciliationTransactionHistoryAccess = "ReconciliationTransactionHistoryAccess";
+    public const string ReconciliationRegisterReadAccess = "ReconciliationRegisterReadAccess";
     public const string ReconciliationSourceReadAccess = "ReconciliationSourceReadAccess";
     public const string ReconciliationSourceEditAccess = "ReconciliationSourceEditAccess";
     public const string ReconciliationWarehouseReadAccess = "ReconciliationWarehouseReadAccess";
@@ -35,7 +37,7 @@ public static class AuthorizationPolicies
 
     public static readonly string[] AdminRoles =
     [
-        "Admin", "ADMIN"
+        "Admin", "ADMIN", "Quản trị"
     ];
 
     /// <summary>
@@ -129,6 +131,17 @@ public static class AuthorizationPolicies
         .Concat(CoordinationRoles)
         .Concat(ReconciliationWarehouseIssueRoles)
         .Concat(ProductionRoles)
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .ToArray();
+
+    public static readonly string[] ReconciliationTransactionHistoryRoles = ReconciliationDecisionRoles
+        .Concat(ReconciliationWarehouseIssueRoles)
+        .Concat(CoordinationRoles)
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .ToArray();
+
+    public static readonly string[] ReconciliationRegisterReadRoles = ReconciliationDecisionRoles
+        .Concat(CoordinationRoles)
         .Distinct(StringComparer.OrdinalIgnoreCase)
         .ToArray();
 

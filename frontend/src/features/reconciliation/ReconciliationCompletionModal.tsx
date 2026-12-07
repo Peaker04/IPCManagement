@@ -1,6 +1,8 @@
 import { Modal } from '../../components/ui/modal';
 import { Button } from '../../components/ui/button';
 import { InlineBanner } from '../../components/ui/inline-banner';
+import { ApiError } from '../../api/client';
+import { useDeferredSkeleton } from '../../hooks/useDeferredSkeleton';
 import { toVietnameseDate } from '../../utils/dates';
 import type { ReconciliationBatchSummary } from '../../api/reconciliationApi';
 
@@ -17,6 +19,7 @@ interface ReconciliationCompletionModalProps {
   error?: Error | null;
   needsReviewCount?: number;
   onViewNeedsReview?: () => void;
+  onReload?: () => void | Promise<void>;
 }
 
 export function ReconciliationCompletionModal({
@@ -32,11 +35,15 @@ export function ReconciliationCompletionModal({
   error,
   needsReviewCount,
   onViewNeedsReview,
+  onReload,
 }: ReconciliationCompletionModalProps) {
   const week = data?.weekStartDate || weekStartDate;
   const isBlocked = data?.canComplete !== true && (needsReviewCount != null && needsReviewCount > 0);
   const canConfirm = !isChecking && data?.status === 'IN_PROGRESS' && data.canComplete === true;
-  const weeklyStatusLabel = data?.weeklyStatus ? statusLabels[data.weeklyStatus] ?? 'Trạng thái chưa nhận diện' : 'Chưa xác định';
+  const showCheckingBanner = useDeferredSkeleton(isOpen && isChecking);
+  const weeklyStatusLabel = data?.weeklyStatus
+    ? statusLabels[data.weeklyStatus] ?? 'Trạng thái chưa nhận diện'
+    : data?.canComplete ? 'Sẵn sàng hoàn tất (dữ liệu tuần)' : 'Chưa xác định';
 
   return (
     <Modal
@@ -62,7 +69,11 @@ export function ReconciliationCompletionModal({
     >
       <div className="space-y-3 text-sm text-slate-700 py-1">
         {error && (
-          <InlineBanner variant="error">
+          <InlineBanner
+            variant={error instanceof ApiError && error.status === 409 ? 'conflict' : 'error'}
+            actionLabel={error instanceof ApiError && error.status === 409 && onReload ? 'Tải lại dữ liệu mới nhất' : undefined}
+            onAction={error instanceof ApiError && error.status === 409 && onReload ? () => void onReload() : undefined}
+          >
             {error.message}
           </InlineBanner>
         )}
@@ -80,7 +91,9 @@ export function ReconciliationCompletionModal({
           <div>Khách hàng: <strong>{data?.customerName || customerCode}</strong></div>
           <div>Trạng thái tuần: <strong>{weeklyStatusLabel}</strong></div>
         </div>
-        {!canConfirm && !isBlocked && <InlineBanner variant="warning">{isChecking ? 'Đang xác minh điều kiện chốt lô.' : data?.completionBlocker ?? 'Chưa đủ điều kiện chốt tuần. Đóng hộp thoại và kiểm tra tiến độ xuất kho của lô.'}</InlineBanner>}
+        {!canConfirm && !isBlocked && (isChecking && !showCheckingBanner
+          ? <span role="status" className="sr-only">Đang xác minh điều kiện chốt lô.</span>
+          : <InlineBanner variant="warning">{isChecking ? 'Đang xác minh điều kiện chốt lô.' : data?.completionBlocker ?? 'Chưa đủ điều kiện chốt tuần. Đóng hộp thoại và kiểm tra tiến độ xuất kho của lô.'}</InlineBanner>)}
       </div>
     </Modal>
   );

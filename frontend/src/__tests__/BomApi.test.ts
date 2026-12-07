@@ -27,8 +27,8 @@ describe('BomApi Contract Tests (Rule TA-1 & TA-5)', () => {
           dishName: 'Cơm sườn',
           bomLineCount: 3,
           hasBom: true,
-          status: 'COMPLETE',
-          statusLabel: 'Đã có BOM',
+          status: 'complete',
+          statusLabel: 'Đủ BOM',
         },
       ],
     };

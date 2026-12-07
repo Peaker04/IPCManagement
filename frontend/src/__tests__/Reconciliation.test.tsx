@@ -136,8 +136,7 @@ describe('Reconciliation Feature (FR-RECON — Đối soát nguyên liệu)', ()
     const { container } = renderReconciliation();
 
     // Columns
-    expect(await screen.findByRole('columnheader', { name: 'Mã nguyên liệu' })).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: /Tên nguyên liệu thực phẩm/i })).toBeInTheDocument();
+    expect(await screen.findByRole('columnheader', { name: 'Nguyên liệu thực phẩm' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'ĐVT' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Nhu cầu đã khóa' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Đã xuất theo sổ' })).toBeInTheDocument();
@@ -150,6 +149,7 @@ describe('Reconciliation Feature (FR-RECON — Đối soát nguyên liệu)', ()
     expect(screen.getByText('Thịt đùi heo tươi')).toBeInTheDocument();
 
     const row = screen.getByRole('row', { name: /Thịt đùi heo tươi/ });
+    expect(within(row).getByText(MOCK_RECONCILIATION.lines[0].materialCode)).toBeInTheDocument();
     expect(within(row).getByText('79,773', { exact: true })).toBeVisible();
     expect(within(row).getByText('79,773001', { exact: true })).toBeVisible();
     expect(within(row).getByText('+0,000001', { exact: true })).toBeVisible();
@@ -455,7 +455,7 @@ describe('Reconciliation Feature (FR-RECON — Đối soát nguyên liệu)', ()
 
     // 1. Initial view: lines
     const { unmount: unmount1 } = renderReconciliation('/reconciliation');
-    expect(await screen.findByRole('columnheader', { name: 'Mã nguyên liệu' })).toBeInTheDocument();
+    expect(await screen.findByRole('columnheader', { name: 'Nguyên liệu thực phẩm' })).toBeInTheDocument();
     unmount1();
 
     // 2. View: variances
@@ -596,7 +596,7 @@ describe('Reconciliation Feature (FR-RECON — Đối soát nguyên liệu)', ()
         batchId: 'b2d7e7be-6be0-40bd-8409-d4cc1bd5471d',
         customerName: 'Draxlmaier',
         weekStartDate: '2026-09-21',
-        weekEndDate: '2026-09-27',
+        weekEndDate: '2026-09-26',
         completedBy: '4c90da94-81eb-4cbc-8121-f5d573c4c1b8',
         completedAt: '2026-10-22T13:31:41Z',
         version: 8,
@@ -634,7 +634,7 @@ describe('Reconciliation Feature (FR-RECON — Đối soát nguyên liệu)', ()
         batchId: 'legacy-completed-batch',
         customerName: 'Draxlmaier',
         weekStartDate: '2026-09-21',
-        weekEndDate: '2026-09-27',
+        weekEndDate: '2026-09-26',
         completedBy: 'Người chốt',
         completedAt: '2026-10-22T13:31:41Z',
         version: 3,
@@ -709,7 +709,7 @@ describe('Reconciliation Feature (FR-RECON — Đối soát nguyên liệu)', ()
     await userEvent.click(screen.getByRole('button', { name: 'Mở tìm kiếm nguyên liệu' }));
     const searchInput = screen.getByRole('textbox', { name: 'Tìm kiếm nguyên liệu đối soát' });
     expect(searchInput).toHaveFocus();
-    expect(screen.queryByRole('group', { name: 'Ngày đối soát' })).not.toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Ngày đối soát' })).toBeVisible();
     await userEvent.type(searchInput, '  GAO  TE  ');
     expect(screen.getByText('Gạo tẻ thơm')).toBeInTheDocument();
     expect(screen.queryByText('Thịt đùi heo tươi')).not.toBeInTheDocument();
@@ -735,8 +735,16 @@ describe('Reconciliation Feature (FR-RECON — Đối soát nguyên liệu)', ()
       permissions: ['reconciliation.read', 'reconciliation.source.read', 'reconciliation.disposition', 'reconciliation.complete'],
     }));
     vi.mocked(mrxApi.getBatchSummary).mockResolvedValue({
-      ...MOCK_RECONCILIATION, weeklyStatus: 'PARTIAL',
-      lines: MOCK_RECONCILIATION.lines.map((line) => ({ ...line, issuedRequiredDifference: 0 })),
+      ...MOCK_RECONCILIATION,
+      weeklyStatus: 'IN_PROGRESS',
+      canComplete: false,
+      completionBlocker: undefined,
+      lines: MOCK_RECONCILIATION.lines.map((line) => ({
+        ...line,
+        issuedQuantity: 70,
+        issuedRequiredDifference: -2,
+        triggers: ['ISSUED_REQUIRED'],
+      })),
     });
     vi.spyOn(apiTransport, 'apiClient').mockResolvedValue([{ dishId: 'dish-1', dishCode: 'MON-1', dishName: 'Canh rau',
       scopes: [{ serviceDate: '2026-10-19', shiftName: 'MORNING', frozenServings: 100, currentServings: 100, additionalServings: 0 }, { serviceDate: '2026-10-20', shiftName: 'AFTERNOON', frozenServings: 80, currentServings: 80, additionalServings: 0 }],
@@ -998,7 +1006,8 @@ describe('Reconciliation Feature (FR-RECON — Đối soát nguyên liệu)', ()
     expect(screen.queryByText('Dòng giao dịch:')).not.toBeInTheDocument();
     expect(within(screen.getByRole('table')).getByText('Gạo')).toBeVisible();
     expect(within(screen.getByRole('table')).getByText(/1 kg/)).toBeVisible();
-    expect(screen.getByRole('navigation', { name: 'Phân trang giao dịch kho' })).toHaveTextContent('Phân trang giao dịch kho');
+    expect(screen.getByRole('navigation', { name: 'Phân trang giao dịch kho' })).toBeVisible();
+    expect(screen.getByRole('navigation', { name: 'Phân trang giao dịch kho' })).not.toHaveTextContent('Phân trang giao dịch kho');
     expect(screen.queryByRole('navigation', { name: 'Phân trang danh sách lô giám sát' })).not.toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Phân trang giao dịch kho' })).toHaveTextContent('Trang 1/2 · 26 kết quả');
     await userEvent.click(within(screen.getByRole('navigation', { name: 'Phân trang giao dịch kho' })).getByRole('button', { name: 'Trang sau' }));
@@ -1266,6 +1275,15 @@ describe('Reconciliation Feature (FR-RECON — Đối soát nguyên liệu)', ()
 
     const dispositionDialog = await screen.findByRole('dialog');
     expect(within(dispositionDialog).getByText(/Nhu cầu đã khóa:/i)).toBeVisible();
+  });
+
+  it('renders report export buttons on a single-row TelemetrySubbar without orphan border-l on transactions/completed', async () => {
+    vi.spyOn(mrxApi, 'getTransactionsHistory').mockResolvedValue({ items: [], totalCount: 0, pageNumber: 1, pageSize: 50, totalPages: 0, hasPrev: false, hasNext: false });
+    const { container } = renderReconciliation('/reconciliation?view=transactions&batchId=b1');
+    const txDownload = await screen.findByRole('button', { name: 'Tải Excel Lịch sử kho' });
+    expect(container.querySelector('.mrx-tools-subbar')).toBeNull();
+    expect(txDownload.parentElement).not.toHaveClass('border-l');
+    expect(txDownload.parentElement?.parentElement).toHaveClass('ml-auto');
   });
 
 });

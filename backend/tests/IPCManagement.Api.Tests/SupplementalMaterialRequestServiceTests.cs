@@ -186,8 +186,15 @@ public sealed class SupplementalMaterialRequestServiceTests
     {
         await using var context = CreateContext();
         var seed = SeedReceivedIssueLine(context, receivedAt: DateTime.UtcNow);
+        var (mv, ib) = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureReconciliationBatchParents(context, seed.UserId);
         var reconciliationBatchId = GuidHelper.NewId();
         var reconciliationBatchLineId = GuidHelper.NewId();
+        context.Reconciliationbatches.Add(new ReconciliationBatch
+        {
+            BatchId = reconciliationBatchId, MenuVersionId = mv.MenuVersionId, QuantityImportBatchId = ib.ImportBatchId,
+            Status = "IN_PROGRESS", Version = 2, CreatedBy = seed.UserId, CreatedAt = DateTime.UtcNow,
+            Lines = [new ReconciliationBatchLine { BatchLineId = reconciliationBatchLineId, BatchId = reconciliationBatchId, IngredientId = seed.IngredientId, CanonicalUnitId = seed.UnitId, RequiredQuantity = 1m, FrozenTolerance = 0m, ToleranceSourceKind = "SYSTEM_DEFAULT", ToleranceSourceVersion = "1", Version = 1 }],
+        });
         var issue = context.Inventoryissues.Local.Single(item => item.IssueId.SequenceEqual(seed.IssueId));
         var issueLine = issue.Inventoryissuelines.Single(item => item.IssueLineId.SequenceEqual(seed.IssueLineId));
         issue.MaterialRequestId = null;
@@ -363,7 +370,7 @@ public sealed class SupplementalMaterialRequestServiceTests
             GuidHelper.ToGuidString(seed.WarehouseId));
 
         var sourceLine = await context.Inventoryissuelines.SingleAsync(item => item.IssueLineId == seed.IssueLineId);
-        sourceLine.ReconciliationBatchLineId = GuidHelper.NewId();
+        sourceLine.MaterialRequestLineId = null;
         await context.SaveChangesAsync();
 
         var result = await service.GetPagedAsync(new SupplementalMaterialRequestFilterDto { PageNumber = 1, PageSize = 20 });
@@ -543,12 +550,7 @@ public sealed class SupplementalMaterialRequestServiceTests
     }
 
     private static IpcManagementContext CreateContext()
-    {
-        var options = new DbContextOptionsBuilder<IpcManagementContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options;
-        return new IpcManagementContext(options);
-    }
+        => IPCManagement.Api.Tests.Infrastructure.SqliteRelationalTestDatabase.CreateSingleContext();
 
     private static SupplementalMaterialRequestService CreateService(
         IpcManagementContext context,
@@ -628,52 +630,27 @@ public sealed class SupplementalMaterialRequestServiceTests
     {
         var issueId = GuidHelper.NewId();
         var issueLineId = GuidHelper.NewId();
-        var ingredientId = GuidHelper.NewId();
-        var unitId = GuidHelper.NewId();
-        warehouseId ??= GuidHelper.NewId();
-        var userId = GuidHelper.NewId();
-        var materialRequestId = GuidHelper.NewId();
-        var ingredient = new Ingredient { IngredientId = ingredientId, IngredientCode = ingredientCode, IngredientName = ingredientName, UnitId = unitId, WarehouseId = warehouseId, IsActive = true };
-        var unit = new Unit { UnitId = unitId, UnitCode = "KG", UnitName = "kg", ConvertRateToBase = 1 };
-        var materialRequestLine = new MaterialRequestLine
-        {
-            RequestLineId = GuidHelper.NewId(),
-            RequestId = materialRequestId,
-            PlanLineId = GuidHelper.NewId(),
-            IngredientId = ingredientId,
-            UnitId = unitId,
-            TotalServings = 1,
-            GrossQtyPerServing = 10,
-            BomRatePercent = 100,
-            AppliedPortionRuleSource = "TEST",
-            AppliedPortionRatePercent = 100,
-            TotalRequiredQty = 10,
-            CurrentStockQty = 0,
-            SuggestedPurchaseQty = 0,
-            Ingredient = ingredient,
-            Unit = unit,
-        };
-        var productionPlanLine = new ProductionPlanLine
-        {
-            PlanLineId = materialRequestLine.PlanLineId,
-            PlanId = GuidHelper.NewId(),
-            QuantityPlanLineId = GuidHelper.NewId(),
-            CustomerId = GuidHelper.NewId(),
-            MenuId = GuidHelper.NewId(),
-            DishId = GuidHelper.NewId(),
-            ShiftName = "AFTERNOON",
-            TotalServings = 1,
-        };
+        var user = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureUser(context);
+        var warehouse = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureWarehouse(
+            context, warehouseId: warehouseId, isOperationalActive: true);
+        var unit = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureUnit(context, code: "KG", name: "kg");
+        var ingredient = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureIngredient(
+            context, unitId: unit.UnitId, warehouseId: warehouse.WarehouseId, code: ingredientCode, name: ingredientName);
+        var planLine = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureProductionPlanLine(
+            context, shiftName: "AFTERNOON");
+        var materialRequestLine = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureMaterialRequestLine(
+            context, planLineId: planLine.PlanLineId, ingredientId: ingredient.IngredientId, unitId: unit.UnitId);
+
         var issue = new InventoryIssue
         {
             IssueId = issueId,
-            IssueCode = "ISS-TEST",
+            IssueCode = $"ISS-{Guid.NewGuid().ToString("N")[..6]}",
             IssueDate = issueDate ?? DateOnly.FromDateTime(DateTime.UtcNow),
             ShiftName = "MORNING",
-            WarehouseId = warehouseId,
-            MaterialRequestId = materialRequestId,
-            IssuedBy = userId,
-            ReceivedBy = receivedAt is null ? null : userId,
+            WarehouseId = warehouse.WarehouseId,
+            MaterialRequestId = materialRequestLine.RequestId,
+            IssuedBy = user.UserId,
+            ReceivedBy = receivedAt is null ? null : user.UserId,
             ReceivedAt = receivedAt,
             CreatedAt = DateTime.UtcNow,
         };
@@ -681,8 +658,8 @@ public sealed class SupplementalMaterialRequestServiceTests
         {
             IssueLineId = issueLineId,
             IssueId = issueId,
-            IngredientId = ingredientId,
-            UnitId = unitId,
+            IngredientId = ingredient.IngredientId,
+            UnitId = unit.UnitId,
             MaterialRequestLineId = materialRequestLine.RequestLineId,
             RequestedQty = 10,
             IssuedQty = 10,
@@ -691,7 +668,7 @@ public sealed class SupplementalMaterialRequestServiceTests
             Unit = unit,
         };
         issue.Inventoryissuelines.Add(line);
-        context.AddRange(unit, ingredient, productionPlanLine, materialRequestLine, issue, line);
-        return (issueId, issueLineId, warehouseId, userId, ingredientId, unitId, materialRequestId);
+        context.AddRange(issue, line);
+        return (issueId, issueLineId, warehouse.WarehouseId, user.UserId, ingredient.IngredientId, unit.UnitId, materialRequestLine.RequestId);
     }
 }

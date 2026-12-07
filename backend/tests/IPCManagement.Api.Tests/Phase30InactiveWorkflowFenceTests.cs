@@ -89,45 +89,23 @@ public sealed class Phase30InactiveWorkflowFenceTests
     public async Task LegacyDispositionApply_RejectsInactiveThenAppliesTheSameApprovedIdentityAfterRealSwitchBack()
     {
         await using var context = CreateContext();
-        var adminRole = new Role { RoleId = GuidHelper.NewId(), RoleCode = "ADMIN", RoleName = "Admin" };
-        var admin = new User
-        {
-            UserId = GuidHelper.NewId(),
-            RoleId = adminRole.RoleId,
-            Username = "phase30-admin",
-            FullName = "Phase 30 Admin",
-            PasswordHash = "test-only",
-            IsActive = true,
-            CreatedAt = DateTime.UtcNow,
-        };
-        var ingredientId = GuidHelper.NewId();
-        var unitId = GuidHelper.NewId();
-        var request = new MaterialRequest
-        {
-            RequestId = GuidHelper.NewId(),
-            RequestCode = "MR-P30-LEGACY-RESUME",
-            PlanId = GuidHelper.NewId(),
-            RequestDate = new DateOnly(2026, 8, 30),
-            RequestScope = "FULLDAY",
-            Status = "APPROVED",
-            CreatedBy = admin.UserId,
-        };
-        var targetLine = new MaterialRequestLine
-        {
-            RequestLineId = GuidHelper.NewId(),
-            RequestId = request.RequestId,
-            PlanLineId = GuidHelper.NewId(),
-            IngredientId = ingredientId,
-            UnitId = unitId,
-            AppliedPortionRuleSource = "TEST",
-        };
-        request.Materialrequestlines.Add(targetLine);
+        var admin = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureUser(context);
+        var warehouse = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureWarehouse(context);
+        var unit = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureUnit(context);
+        var ingredient = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureIngredient(
+            context, unitId: unit.UnitId, warehouseId: warehouse.WarehouseId);
+        var targetLine = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureMaterialRequestLine(
+            context, ingredientId: ingredient.IngredientId, unitId: unit.UnitId);
+        var request = await context.Materialrequests.FindAsync(targetLine.RequestId)
+            ?? context.Materialrequests.Local.Single(r => r.RequestId.SequenceEqual(targetLine.RequestId));
+        var ingredientId = ingredient.IngredientId;
+        var unitId = unit.UnitId;
         var issue = new InventoryIssue
         {
             IssueId = GuidHelper.NewId(),
             IssueCode = "ISS-P30-LEGACY-RESUME",
             IssueDate = new DateOnly(2026, 8, 30),
-            WarehouseId = GuidHelper.NewId(),
+            WarehouseId = warehouse.WarehouseId,
             MaterialRequestId = request.RequestId,
             IssuedBy = admin.UserId,
             CreatedAt = DateTime.UtcNow,
@@ -142,6 +120,7 @@ public sealed class Phase30InactiveWorkflowFenceTests
             IssuedQty = 1,
         };
         issue.Inventoryissuelines.Add(legacyLine);
+        var reviewer = IPCManagement.Api.Tests.Infrastructure.RelationalTestSeedExtensions.EnsureUser(context);
         var disposition = new LegacyLineageDisposition
         {
             DispositionId = GuidHelper.NewId(),
@@ -152,11 +131,11 @@ public sealed class Phase30InactiveWorkflowFenceTests
             Reason = "Exact evidence approved before mode switch.",
             CreatedBy = admin.UserId,
             CreatedAt = DateTime.UtcNow,
-            ReviewedBy = GuidHelper.NewId(),
+            ReviewedBy = reviewer.UserId,
             ReviewedAt = DateTime.UtcNow,
             Version = 1,
         };
-        context.AddRange(adminRole, admin, request, issue, disposition,
+        context.AddRange(issue, disposition,
             new SystemOperationMode { Id = 1, Mode = SystemOperationEligibility.Default, Version = 1, UpdatedAt = DateTime.UtcNow, UpdatedBy = admin.UserId });
         await context.SaveChangesAsync();
         var guard = new SystemOperationModeGuard(context);
@@ -220,12 +199,7 @@ public sealed class Phase30InactiveWorkflowFenceTests
     }
 
     private static IpcManagementContext CreateContext()
-    {
-        var options = new DbContextOptionsBuilder<IpcManagementContext>()
-            .UseInMemoryDatabase($"phase30-owner-matrix-{Guid.NewGuid():N}")
-            .Options;
-        return new IpcManagementContext(options);
-    }
+        => IPCManagement.Api.Tests.Infrastructure.SqliteRelationalTestDatabase.CreateSingleContext();
 
     private static async Task<SeedIds> SeedAuthorityAndUnfinishedAggregatesAsync(IpcManagementContext context)
     {

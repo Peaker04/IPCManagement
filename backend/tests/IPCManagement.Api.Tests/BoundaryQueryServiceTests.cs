@@ -15,19 +15,18 @@ public class BoundaryQueryServiceTests
     [Fact]
     public async Task PurchaseRequestQuery_Should_PreserveFiltersPagingAndDetailMapping()
     {
-        var options = new DbContextOptionsBuilder<IpcManagementContext>()
-            .UseInMemoryDatabase($"boundary-query-{Guid.NewGuid():N}")
-            .Options;
+        await using var db = Infrastructure.SqliteRelationalTestDatabase.Create();
         var approvedId = GuidHelper.NewId();
-        await using (var context = new IpcManagementContext(options))
+        await using (var context = db.CreateContext())
         {
+            var actor = Infrastructure.RelationalTestSeedExtensions.EnsureUser(context);
             context.Purchaserequests.AddRange(
-                CreatePurchaseRequest(approvedId, "PR-APPROVED", "APPROVED", new DateOnly(2026, 7, 21)),
-                CreatePurchaseRequest(GuidHelper.NewId(), "PR-DRAFT", "DRAFT", new DateOnly(2026, 7, 20)));
+                CreatePurchaseRequest(approvedId, "PR-APPROVED", "APPROVED", new DateOnly(2026, 7, 21), actor.UserId),
+                CreatePurchaseRequest(GuidHelper.NewId(), "PR-DRAFT", "DRAFT", new DateOnly(2026, 7, 20), actor.UserId));
             await context.SaveChangesAsync();
         }
 
-        await using var queryContext = new IpcManagementContext(options);
+        await using var queryContext = db.CreateContext();
         var service = new PurchaseRequestQueryService(queryContext);
         var page = await service.GetPurchaseRequestsPageAsync(new PurchaseRequestQueryDto
         {
@@ -130,7 +129,8 @@ public class BoundaryQueryServiceTests
         byte[] id,
         string code,
         string status,
-        DateOnly purchaseForDate)
+        DateOnly purchaseForDate,
+        byte[] createdBy)
         => new()
         {
             PurchaseRequestId = id,
@@ -139,7 +139,7 @@ public class BoundaryQueryServiceTests
             PurchaseForDate = purchaseForDate,
             ShiftName = "FULLDAY",
             Status = status,
-            CreatedBy = GuidHelper.NewId()
+            CreatedBy = createdBy
         };
 
     private static ApprovalHistory CreateHistory(

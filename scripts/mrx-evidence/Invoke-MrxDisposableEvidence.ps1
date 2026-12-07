@@ -6,7 +6,7 @@ param(
     [switch]$Headless,
     [ValidateSet('G1', 'Qualification')]
     [string]$Profile = 'G1',
-    [ValidateSet('Admission', 'Golden', 'Supplemental', 'Race', 'Recovery', 'Session', 'SupplementalRecovery', 'CampaignBaseline', 'RepairCheck', 'CombinedFE', 'SourceCustomer', 'RemainingFE', 'MeasurementCheck', 'Quantitative', 'LifecycleAcceptance', 'MenuIntegrityPerformance', 'CustomerWorstCase', 'SourceAtomicity', 'ExportConsistency', 'UiAcceptance', 'ModalAcceptance', 'LifecycleTail', 'Coordinated', 'MenuCoverage', 'MenuReimport', 'SupplementalDemand', 'MrxBusiness', 'MutationLifecycle','MrxBusinessTail','ThreeCustomerActors','ThreeCustomerAdmin')]
+    [ValidateSet('Admission', 'Golden', 'Supplemental', 'Race', 'Recovery', 'Session', 'SupplementalRecovery', 'CampaignBaseline', 'RepairCheck', 'CombinedFE', 'SourceCustomer', 'RemainingFE', 'MeasurementCheck', 'Quantitative', 'LifecycleAcceptance', 'MenuIntegrityPerformance', 'CustomerWorstCase', 'SourceAtomicity', 'ExportConsistency', 'UiAcceptance', 'ModalAcceptance', 'LifecycleTail', 'Coordinated', 'MenuCoverage', 'MenuReimport', 'SupplementalDemand', 'MrxBusiness', 'MutationLifecycle','MrxBusinessTail','ThreeCustomerActors','ThreeCustomerAdmin','ThreeCustomerNoBomWorstCase')]
     [string]$Diagnostic,
     [string]$SourceSettings = 'backend/src/IPCManagement.Api/appsettings.json',
     [string]$EvidenceDirectory = '.artifacts/mrx-evidence'
@@ -361,6 +361,7 @@ function Invoke-QueryPlanEvidence {
 
     $plans = [ordered]@{}
     $requiresMigration = $false
+    $batchRowCount = [int64](Invoke-MySqlQuery -Database $targetDatabase -Sql 'SELECT COUNT(*) FROM reconciliationbatches;')
     foreach ($name in $planInputs.Keys) {
         $raw = (Invoke-MySqlQuery -Database $targetDatabase -Sql $planInputs[$name]) -join "`n"
         $plan = try { $raw | ConvertFrom-Json } catch { $null }
@@ -369,13 +370,17 @@ function Invoke-QueryPlanEvidence {
             -not ($rootKeys | Where-Object { $null -ne $plan.PSObject.Properties[$_] })) {
             throw "Query plan '$name' did not return MySQL JSON evidence."
         }
+        $impossibleWhere = ($raw -match '"message"\s*:\s*"(?:Impossible WHERE|no matching row in const table)"')
+        if ($impossibleWhere -and $batchRowCount -gt 0 -and $name -notin @('active_disposition', 'transaction_return_page')) {
+            throw "Query plan '$name' evaluated to Impossible WHERE despite populated MRX batches ($batchRowCount)."
+        }
         $fullScans = [regex]::Matches($raw, '"access_type"\s*:\s*"(?:ALL|table)"').Count
         $examined = @([regex]::Matches($raw, '"(?:rows_examined_per_scan|estimated_rows)"\s*:\s*(\d+(?:\.\d+)?)') |
             ForEach-Object { [decimal]$_.Groups[1].Value })
         if ($fullScans -gt 0 -and @($examined | Where-Object { $_ -gt 5000 }).Count -gt 0) {
             $requiresMigration = $true
         }
-        $plans[$name] = [ordered]@{ raw = $raw; fullScanNodes = $fullScans; rowsExaminedPerScan = $examined }
+        $plans[$name] = [ordered]@{ raw = $raw; fullScanNodes = $fullScans; rowsExaminedPerScan = $examined; impossibleWhere = $impossibleWhere }
     }
     if ($plans.Count -ne 7) { throw 'All seven retained-history query plans are required for an index decision.' }
     $decision = if ($requiresMigration) { 'REQUIRES_MIGRATION' } else { 'NOT_NEEDED' }
@@ -521,7 +526,7 @@ function Invoke-PreparedG1Evidence {
         'endurance-smoke' = '@G8-Five-User'; endurance = '@G8-Five-User'; 'http-host' = '@G8-HTTP'
     }
     if ($Diagnostic -and $Diagnostic -notin @('CampaignBaseline', 'RepairCheck', 'RemainingFE', 'MeasurementCheck', 'Quantitative', 'LifecycleAcceptance', 'MenuIntegrityPerformance')) {
-        $diagnosticCases = @{ ThreeCustomerActors = '@MRX-ThreeCustomer-Actors'; ThreeCustomerAdmin = '@MRX-ThreeCustomer-Admin'; Admission = '@G2-'; Golden = '@G1-Golden|Stock oracle rejects'; Supplemental = '@G3-Submitted'; Race = '@G4-Race'; Recovery = '@G5-Recovery Committed initial'; SupplementalRecovery = '@G5-Recovery Committed supplemental'; Session = '@G5-Session'; CombinedFE = '@G6-Merged-Customer|@G3-Submitted'; SourceCustomer = '@G6-Merged-Customer'; CustomerWorstCase = '@G6-Merged-Customer|@G6-Customer-Concurrency'; SourceAtomicity = '@G6-Direct-Source-Edit'; ExportConsistency = '@T7-Export-Consistency'; UiAcceptance = '@MRX-UiAcceptance'; ModalAcceptance = '@MRX-ModalAcceptance'; LifecycleTail = '@G5-Coordinated|@G6-(Direct-Source-Edit|Merged-Customer)'; Coordinated = '@G5-Coordinated'; MenuCoverage = '@G6-Menu-Coverage'; MenuReimport = '@G6-Menu-Reimport'; SupplementalDemand = '@MRX-Supplemental-Demand'; MrxBusinessTail = '@MRX-(UiAcceptance responsive|ModalAcceptance)'; MutationLifecycle = '@G3-Alt .*BOM import dialog|@G4-Race|@G5-Recovery|@MRX-Supplemental-Demand'; MrxBusiness = '@G[1-6]-|Stock oracle rejects|@T7-Export-Consistency|@MRX-(UiAcceptance|ModalAcceptance|Supplemental-Demand)' }
+        $diagnosticCases = @{ ThreeCustomerActors = '@MRX-ThreeCustomer-Actors'; ThreeCustomerAdmin = '@MRX-ThreeCustomer-Admin'; ThreeCustomerNoBomWorstCase = '@MRX-ThreeCustomer-NoBom-WorstCase'; Admission = '@G2-'; Golden = '@G1-Golden|Stock oracle rejects'; Supplemental = '@G3-Submitted'; Race = '@G4-Race'; Recovery = '@G5-Recovery Committed initial'; SupplementalRecovery = '@G5-Recovery Committed supplemental'; Session = '@G5-Session'; CombinedFE = '@G6-Merged-Customer|@G3-Submitted'; SourceCustomer = '@G6-Merged-Customer'; CustomerWorstCase = '@G6-Merged-Customer|@G6-Customer-Concurrency'; SourceAtomicity = '@G6-Direct-Source-Edit'; ExportConsistency = '@T7-Export-Consistency'; UiAcceptance = '@MRX-UiAcceptance'; ModalAcceptance = '@MRX-ModalAcceptance'; LifecycleTail = '@G5-Coordinated|@G6-(Direct-Source-Edit|Merged-Customer)'; Coordinated = '@G5-Coordinated'; MenuCoverage = '@G6-Menu-Coverage'; MenuReimport = '@G6-Menu-Reimport'; SupplementalDemand = '@MRX-Supplemental-Demand'; MrxBusinessTail = '@MRX-(UiAcceptance responsive|ModalAcceptance)'; MutationLifecycle = '@G3-Alt .*BOM import dialog|@G4-Race|@G5-Recovery|@MRX-Supplemental-Demand'; MrxBusiness = '@G[1-6]-|Stock oracle rejects|@T7-Export-Consistency|@MRX-(UiAcceptance|ModalAcceptance|Supplemental-Demand)' }
         $phases = [ordered]@{ functional = $diagnosticCases[$Diagnostic] }
     }
     if ($Diagnostic -eq 'RepairCheck') {
@@ -553,7 +558,7 @@ function Invoke-PreparedG1Evidence {
         $budgetMs = switch ($phase) {
             'data-path-performance' { 1800000 }
             'adversarial' { 900000 }
-            'functional' { if ($Diagnostic -in @('MrxBusiness','MutationLifecycle','MrxBusinessTail','ThreeCustomerActors','ThreeCustomerAdmin')) { 3600000 } elseif ($Diagnostic -eq 'MenuIntegrityPerformance') { 1800000 } elseif ($CampaignId -and $Diagnostic -eq 'LifecycleAcceptance') { 1200000 } else { 900000 } }
+            'functional' { if ($Diagnostic -in @('MrxBusiness','MutationLifecycle','MrxBusinessTail','ThreeCustomerActors','ThreeCustomerAdmin','ThreeCustomerNoBomWorstCase')) { 3600000 } elseif ($Diagnostic -eq 'MenuIntegrityPerformance') { 1800000 } elseif ($CampaignId -and $Diagnostic -eq 'LifecycleAcceptance') { 1200000 } else { 900000 } }
             'endurance' { 3900000 }
             'memory' { 900000 }
             'http-host' { 900000 }
@@ -1036,9 +1041,9 @@ try {
         Assert-CloneManifest -Source $sourceManifest -Target $targetManifest
 
         Invoke-MigrationAndRelationalEvidence -SourceBuilder $sourceConnectionBuilder
-        Invoke-QueryPlanEvidence
         if ($Profile -eq 'Qualification') { Initialize-QualificationCredentials -SourceBuilder $sourceConnectionBuilder }
         Invoke-PreparedG1Evidence -SourceBuilder $sourceConnectionBuilder
+        Invoke-QueryPlanEvidence
         Invoke-RepositoryGates
         Assert-SourceAfterEvidence -SourceBefore $sourceManifest
         Assert-EvidencePortsFree

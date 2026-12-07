@@ -48,19 +48,24 @@ public sealed partial class WeeklyMenuImportsController
     public async Task<IActionResult> DownloadWeeklyMenuTemplateAsync(
         [FromQuery] string? customerId,
         [FromQuery] string? weekStartDate,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken = default,
+        [FromQuery] decimal? priceTierAmount = null)
     {
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var parsedWeekStart = WeeklyMenuImportValidationPolicy.ParseRequestedWeekStart(weekStartDate)
             ?? today.AddDays(-(((int)today.DayOfWeek + 6) % 7));
+        var normalizedPriceTier = priceTierAmount.HasValue
+            ? MenuPriceTierPolicy.Normalize(priceTierAmount.Value)
+            : (decimal?)null;
         var template = await _templateService.BuildWeeklyMenuTemplateAsync(
             customerId,
             parsedWeekStart,
-            cancellationToken);
+            cancellationToken,
+            normalizedPriceTier);
         return File(
             template.Content,
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            TemplateFileNames.WeeklyMenu(template.CustomerCode, parsedWeekStart));
+            TemplateFileNames.WeeklyMenu(template.CustomerCode, parsedWeekStart, normalizedPriceTier));
     }
 
     [HttpGet("weekly-menu/import-history")]

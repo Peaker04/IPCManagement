@@ -21,6 +21,7 @@ public sealed partial class WeeklyMenuImportsController
             await _menuAmendmentService.PreviewMrxAsync(request, cancellationToken)));
 
     [HttpPost("weekly-menu/amendments")]
+    [SystemOperation("coordination.amendments.default", OperationDisposition.ExcludedInMaterialReconciliation)]
     [ProducesResponseType(typeof(ApiResponse<MenuAmendmentResultDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> CreateMenuAmendmentAsync(
@@ -39,14 +40,8 @@ public sealed partial class WeeklyMenuImportsController
                     ? "Đã tạo yêu cầu thay đổi; cần đối soát chứng từ phía sau."
                     : "Đã tạo yêu cầu thay đổi thực đơn, chờ review."));
         }
-        catch (BusinessRuleException ex)
-        {
-            return BadRequest(ApiResponse.FailResult(ex.Message));
-        }
-        catch (ArgumentException ex)
-        {
-            return BadRequest(ApiResponse.FailResult(ex.Message));
-        }
+        catch (BusinessRuleException ex) { return BadRequest(ApiResponse.FailResult(ex.Message)); }
+        catch (ArgumentException ex) { return BadRequest(ApiResponse.FailResult(ex.Message)); }
     }
 
     [HttpPost("weekly-menu/amendments/mrx-submit")]
@@ -93,6 +88,7 @@ public sealed partial class WeeklyMenuImportsController
                 cancellationToken)));
 
     [HttpPost("weekly-menu/amendments/{amendmentId}/review")]
+    [SystemOperation("coordination.amendments.default", OperationDisposition.ExcludedInMaterialReconciliation)]
     [Authorize(Roles = "Manager,MANAGER,Quản lý")]
     public async Task<IActionResult> ReviewMenuAmendmentAsync(
         string amendmentId,
@@ -110,51 +106,28 @@ public sealed partial class WeeklyMenuImportsController
                 result,
                 "Đã hậu kiểm yêu cầu thay đổi thực đơn."));
         }
-        catch (KeyNotFoundException ex)
-        {
-            return NotFound(ApiResponse.FailResult(ex.Message));
-        }
-        catch (BusinessRuleException ex)
-        {
-            return BadRequest(ApiResponse.FailResult(ex.Message));
-        }
-        catch (ArgumentException ex)
-        {
-            return BadRequest(ApiResponse.FailResult(ex.Message));
-        }
+        catch (KeyNotFoundException ex) { return NotFound(ApiResponse.FailResult(ex.Message)); }
+        catch (BusinessRuleException ex) { return BadRequest(ApiResponse.FailResult(ex.Message)); }
+        catch (ArgumentException ex) { return BadRequest(ApiResponse.FailResult(ex.Message)); }
     }
 
     [HttpPost("weekly-menu/amendments/{amendmentId}/execute")]
+    [SystemOperation("coordination.amendments.default", OperationDisposition.ExcludedInMaterialReconciliation)]
     [Authorize(Roles = "Admin,ADMIN,Quản trị")]
-    public async Task<IActionResult> ExecuteMenuAmendmentAsync(
-        string amendmentId,
-        CancellationToken cancellationToken)
+    public async Task<IActionResult> ExecuteMenuAmendmentAsync(string amendmentId, CancellationToken cancellationToken)
     {
         try
         {
-            var result = await _menuAmendmentService.ExecuteAsync(
-                amendmentId,
-                _currentUserService.GetUserId(User),
-                cancellationToken);
-            return Ok(ApiResponse<MenuAmendmentResultDto>.SuccessResult(
-                result,
-                "Đã thực thi thay đổi thực đơn."));
+            var result = await _menuAmendmentService.ExecuteAsync(amendmentId, _currentUserService.GetUserId(User), cancellationToken);
+            return Ok(ApiResponse<MenuAmendmentResultDto>.SuccessResult(result, "Đã thực thi thay đổi thực đơn."));
         }
-        catch (KeyNotFoundException ex)
-        {
-            return NotFound(ApiResponse.FailResult(ex.Message));
-        }
-        catch (BusinessRuleException ex)
-        {
-            return BadRequest(ApiResponse.FailResult(ex.Message));
-        }
-        catch (ArgumentException ex)
-        {
-            return BadRequest(ApiResponse.FailResult(ex.Message));
-        }
+        catch (KeyNotFoundException ex) { return NotFound(ApiResponse.FailResult(ex.Message)); }
+        catch (BusinessRuleException ex) { return BadRequest(ApiResponse.FailResult(ex.Message)); }
+        catch (ArgumentException ex) { return BadRequest(ApiResponse.FailResult(ex.Message)); }
     }
 
     [HttpPost("weekly-menu/amendments/{amendmentId}/break-glass-execute")]
+    [SystemOperation("coordination.amendments.default", OperationDisposition.ExcludedInMaterialReconciliation)]
     [Authorize(Policy = AuthorizationPolicies.AdminAccess)]
     public async Task<IActionResult> BreakGlassExecuteMenuAmendmentAsync(
         string amendmentId,
@@ -164,26 +137,12 @@ public sealed partial class WeeklyMenuImportsController
         try
         {
             var result = await _menuAmendmentService.BreakGlassExecuteAsync(
-                amendmentId,
-                request,
-                _currentUserService.GetUserId(User),
-                cancellationToken);
-            return Ok(ApiResponse<MenuAmendmentResultDto>.SuccessResult(
-                result,
-                "Đã thực thi break-glass và ghi audit hậu kiểm."));
+                amendmentId, request, _currentUserService.GetUserId(User), cancellationToken);
+            return Ok(ApiResponse<MenuAmendmentResultDto>.SuccessResult(result, "Đã thực thi break-glass và ghi audit hậu kiểm."));
         }
-        catch (KeyNotFoundException ex)
-        {
-            return NotFound(ApiResponse.FailResult(ex.Message));
-        }
-        catch (BusinessRuleException ex)
-        {
-            return BadRequest(ApiResponse.FailResult(ex.Message));
-        }
-        catch (ArgumentException ex)
-        {
-            return BadRequest(ApiResponse.FailResult(ex.Message));
-        }
+        catch (KeyNotFoundException ex) { return NotFound(ApiResponse.FailResult(ex.Message)); }
+        catch (BusinessRuleException ex) { return BadRequest(ApiResponse.FailResult(ex.Message)); }
+        catch (ArgumentException ex) { return BadRequest(ApiResponse.FailResult(ex.Message)); }
     }
 
     [HttpGet("weekly-menu/amendments/mrx-inbox")]
@@ -195,6 +154,7 @@ public sealed partial class WeeklyMenuImportsController
             await _menuAmendmentService.GetMrxInboxAsync(cancellationToken)));
 
     [HttpGet("weekly-menu/amendments")]
+    [SystemOperation("coordination.amendments.default", OperationDisposition.ExcludedInMaterialReconciliation)]
     public async Task<IActionResult> GetMenuAmendmentsAsync(
         [FromQuery] string? status,
         CancellationToken cancellationToken)
@@ -202,6 +162,7 @@ public sealed partial class WeeklyMenuImportsController
             await _menuAmendmentService.GetInboxAsync(status, cancellationToken)));
 
     [HttpPost("weekly-menu/amendments/decisions/{decisionItemId}/commands")]
+    [SystemOperation("coordination.amendments.default", OperationDisposition.ExcludedInMaterialReconciliation)]
     [Authorize(Policy = AuthorizationPolicies.AdminAccess)]
     public async Task<IActionResult> ExecuteMenuAmendmentDecisionAsync(string decisionItemId, [FromBody] MenuAmendmentDecisionCommandRequest request, CancellationToken cancellationToken)
     {
@@ -210,21 +171,13 @@ public sealed partial class WeeklyMenuImportsController
             var result = await _menuAmendmentService.ExecuteDecisionAsync(decisionItemId, request, _currentUserService.GetUserId(User), cancellationToken);
             return Ok(ApiResponse<MenuAmendmentDecisionItemDto>.SuccessResult(result, "Đã ghi correction append-only; ServiceRun và close snapshot không bị mở lại."));
         }
-        catch (KeyNotFoundException ex)
-        {
-            return NotFound(ApiResponse.FailResult(ex.Message));
-        }
-        catch (BusinessRuleException ex)
-        {
-            return Conflict(ApiResponse<MenuAmendmentDecisionItemDto>.FailResult(ex.Message));
-        }
-        catch (ArgumentException ex)
-        {
-            return BadRequest(ApiResponse.FailResult(ex.Message));
-        }
+        catch (KeyNotFoundException ex) { return NotFound(ApiResponse.FailResult(ex.Message)); }
+        catch (BusinessRuleException ex) { return Conflict(ApiResponse<MenuAmendmentDecisionItemDto>.FailResult(ex.Message)); }
+        catch (ArgumentException ex) { return BadRequest(ApiResponse.FailResult(ex.Message)); }
     }
 
     [HttpPost("weekly-menu/amendments/reconciliation-cases/{reconciliationCaseId}/decision-fan-remediations")]
+    [SystemOperation("coordination.amendments.default", OperationDisposition.ExcludedInMaterialReconciliation)]
     [Authorize(Policy = AuthorizationPolicies.AdminAccess)]
     public async Task<IActionResult> RemediateMenuAmendmentDecisionFanAsync(string reconciliationCaseId, [FromBody] RemediateMenuAmendmentDecisionFanRequest request, CancellationToken cancellationToken)
     {
@@ -239,6 +192,7 @@ public sealed partial class WeeklyMenuImportsController
     }
 
     [HttpGet("weekly-menu/amendments/decisions")]
+    [SystemOperation("coordination.amendments.default", OperationDisposition.ExcludedInMaterialReconciliation)]
     public async Task<IActionResult> GetMenuAmendmentDecisionPageAsync(
         [FromQuery] string? customerId,
         [FromQuery] bool allCustomers,

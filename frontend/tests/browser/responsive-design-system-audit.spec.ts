@@ -30,48 +30,31 @@ const ROUTES = [
 
 test.describe('Responsive Design System & Visual Audit', () => {
   let authToken = '';
+  let serverMode = 'MATERIAL_RECONCILIATION';
+  let modeVersion = '1';
 
   test.beforeAll(async ({ request }) => {
-    let attempts = 0;
-    while (attempts < 3 && (!authToken || !authToken.startsWith('ey'))) {
-      try {
-        const res = await request.post('http://127.0.0.1:5262/api/auth/login', {
-          data: { username: 'admin', password: 'Admin@123456' },
-        });
-        const json = await res.json();
-        if (json.success && json.data?.accessToken) {
-          authToken = json.data.accessToken;
-          break;
-        }
-      } catch (e) {
-        console.warn('Backend login error:', e);
-      }
-      attempts++;
-      if (!authToken) await new Promise((r) => setTimeout(r, 500));
+    const res = await request.post('http://127.0.0.1:5262/api/auth/login', {
+      data: { username: 'admin', password: 'Admin@123456' },
+    });
+    expect(res.ok(), `Live backend login failed with HTTP ${res.status()}`).toBe(true);
+    const json = await res.json();
+    expect(json.success && json.data?.accessToken, 'Missing live accessToken').toBeTruthy();
+    authToken = json.data.accessToken;
+
+    const modeRes = await request.get('http://127.0.0.1:5262/api/system-operation-mode', {
+      headers: { Authorization: `Bearer ${authToken}` },
+    });
+    expect(modeRes.ok(), `Mode read failed with HTTP ${modeRes.status()}`).toBe(true);
+    const modeJson = await modeRes.json();
+    if (modeJson.success && modeJson.data?.mode) {
+      serverMode = modeJson.data.mode;
+      modeVersion = String(modeJson.data.version ?? 1);
     }
   });
 
-  test.beforeEach(async ({ page, request }) => {
-    if (!authToken || !authToken.startsWith('ey')) {
-      let attempts = 0;
-      while (attempts < 3 && (!authToken || !authToken.startsWith('ey'))) {
-        try {
-          const res = await request.post('http://127.0.0.1:5262/api/auth/login', {
-            data: { username: 'admin', password: 'Admin@123456' },
-          });
-          const json = await res.json();
-          if (json.success && json.data?.accessToken) {
-            authToken = json.data.accessToken;
-            break;
-          }
-        } catch {
-          // Retry transient live-backend login failures within the bounded loop.
-        }
-        attempts++;
-        if (!authToken) await new Promise((r) => setTimeout(r, 300));
-      }
-    }
-    await page.addInitScript((tok) => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(({ tok, mode, ver }) => {
       localStorage.setItem('ipc_v3_token', tok);
       localStorage.setItem(
         'ipc_v3_user',
@@ -86,9 +69,9 @@ test.describe('Responsive Design System & Visual Audit', () => {
           permissions: ['*'],
         })
       );
-      localStorage.setItem('ipc_v3_mode', 'DEFAULT');
-      localStorage.setItem('ipc_v3_mode_version', '1');
-    }, authToken);
+      localStorage.setItem('ipc_v3_mode', mode);
+      localStorage.setItem('ipc_v3_mode_version', ver);
+    }, { tok: authToken, mode: serverMode, ver: modeVersion });
   });
 
   // Test 1: Geometry Audit across viewports
@@ -156,7 +139,7 @@ test.describe('Responsive Design System & Visual Audit', () => {
 
           const computed = window.getComputedStyle(el);
           const fontSizePx = parseFloat(computed.fontSize);
-          if (fontSizePx < 11.5) {
+          if (fontSizePx < 12) {
             results.push({
               route: currentRoute,
               selector: el.tagName.toLowerCase() + (el.className ? '.' + el.className.split(' ').slice(0, 2).join('.') : ''),
@@ -172,9 +155,7 @@ test.describe('Responsive Design System & Visual Audit', () => {
     }
 
     console.log('Rule D6 (<12px) findings count:', findings.length);
-    if (findings.length > 0) {
-      console.log('Rule D6 findings sample:', findings.slice(0, 5));
-    }
+    expect(findings, `Rule D6 (<12px) findings: ${JSON.stringify(findings.slice(0, 5))}`).toEqual([]);
   });
 
   // Test 3: Rule D7 - Action Hierarchy (Max 1 primary button per context)
@@ -254,5 +235,6 @@ test.describe('Responsive Design System & Visual Audit', () => {
     }
 
     console.log('Microcopy raw token leaks:', leaks);
+    expect(leaks, `Microcopy raw token leaks: ${JSON.stringify(leaks)}`).toEqual([]);
   });
 });

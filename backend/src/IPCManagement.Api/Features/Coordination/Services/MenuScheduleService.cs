@@ -470,7 +470,7 @@ public sealed class MenuScheduleService : IMenuScheduleService
     {
         var versions = await _context.Menuversions
             .AsNoTracking()
-            .Where(version => version.WeekStartDate == weekStartDate)
+            .Where(version => version.WeekStartDate == weekStartDate && version.Status != "ROLLED_BACK")
             .OrderByDescending(version => version.VersionNo)
             .ToListAsync();
 
@@ -490,7 +490,7 @@ public sealed class MenuScheduleService : IMenuScheduleService
         var customerVersions = versions
             .Where(version => version.CustomerId.SequenceEqual(customerId))
             .ToList();
-        var version = customerVersions.FirstOrDefault();
+        var version = customerVersions.FirstOrDefault(item => !string.Equals(item.Status, "ROLLED_BACK", StringComparison.OrdinalIgnoreCase));
         if (version is not null)
         {
             return version;

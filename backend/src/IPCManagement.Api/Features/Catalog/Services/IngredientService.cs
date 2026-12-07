@@ -154,7 +154,12 @@ public class IngredientService : IIngredientService
         var response = new MrxSupplierGroupDto(request.Code, MrxSupplierGroups.GetLabel(request.Code));
         var auditId = GuidHelper.NewId();
 
-        return await _transactionRunner.ExecuteAsync<MrxSupplierGroupDto?>(async token =>
+        Task<MrxSupplierGroupDto?> RunAsync(Func<CancellationToken, Task<MrxSupplierGroupDto?>> op, Func<CancellationToken, Task<bool>> verify) =>
+            _operation is { OperationKey: { Length: > 0 } opKey, ExpectedModeVersion: long expectedVer }
+                ? _transactionRunner.ExecuteProtectedAsync(opKey, expectedVer, op, verify, cancellationToken: cancellationToken)
+                : _transactionRunner.ExecuteAsync(op, verify, cancellationToken: cancellationToken);
+
+        return await RunAsync(async token =>
         {
             var current = await target.Select(item => new { item.MrxSupplierGroupCode }).SingleOrDefaultAsync(token);
             if (current is null) return null;
@@ -187,7 +192,7 @@ public class IngredientService : IIngredientService
             });
             await _context.SaveChangesAsync(token);
             return response;
-        }, token => _context.Auditlogs.AnyAsync(log => log.AuditId == auditId, token), cancellationToken: cancellationToken);
+        }, token => _context.Auditlogs.AnyAsync(log => log.AuditId == auditId, token));
     }
 
     public async Task<PagedResponseDto<MrxSupplierGroupChangeDto>?> GetMrxSupplierGroupHistoryAsync(

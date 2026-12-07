@@ -22,7 +22,6 @@ public class PurchaseOrderService : IPurchaseOrderService
     private const string StatusPartiallyReceived = "PARTIALLY_RECEIVED";
     private const string StatusReceived = "RECEIVED";
     private const string StatusCancelled = "CANCELLED";
-    private static readonly ConcurrentDictionary<string, SemaphoreSlim> InMemoryRequestLocks = new(StringComparer.Ordinal);
 
     private readonly IpcManagementContext _context;
     private readonly IStockLedgerService _stockLedgerService;
@@ -48,15 +47,6 @@ public class PurchaseOrderService : IPurchaseOrderService
         var userIdBytes = GuidHelper.ParseGuidString(userId)
             ?? throw new ArgumentException("Không xác định được người tạo đơn mua hàng.");
 
-        SemaphoreSlim? inMemoryLock = null;
-        if (IsInMemoryProvider())
-        {
-            inMemoryLock = InMemoryRequestLocks.GetOrAdd(
-                Convert.ToHexString(purchaseRequestIdBytes),
-                static _ => new SemaphoreSlim(1, 1));
-            await inMemoryLock.WaitAsync(cancellationToken);
-        }
-
         try
         {
             return await GetOrCreateOrdersForApprovedRequestAsync(
@@ -78,10 +68,6 @@ public class PurchaseOrderService : IPurchaseOrderService
 
             ValidateEstablishedOrders(establishedOrders, expectedLines, exception);
             return establishedOrders.Select(MapToDto).ToList();
-        }
-        finally
-        {
-            inMemoryLock?.Release();
         }
     }
 
@@ -323,93 +309,19 @@ public class PurchaseOrderService : IPurchaseOrderService
                     .ThenInclude(decision => decision.Purchasepriceexceptions)
             .AsQueryable();
 
-        if (!IsInMemoryProvider())
-        {
-            var relationalRequest = await query.FirstOrDefaultAsync(
-                request => request.PurchaseRequestId == purchaseRequestId,
-                cancellationToken);
-            return relationalRequest is null
-                ? null
-                : new PurchaseRequestOrderSource(relationalRequest, relationalRequest.Purchaserequestlines.ToList());
-        }
-
-        var purchaseRequest = (await _context.Purchaserequests
-                .AsNoTracking()
-                .ToListAsync(cancellationToken))
-            .SingleOrDefault(
-            request => string.Equals(
-                GuidHelper.ToGuidString(request.PurchaseRequestId),
-                purchaseRequestKey,
-                StringComparison.OrdinalIgnoreCase));
-        if (purchaseRequest is null)
-        {
-            return null;
-        }
-
-        var queriedLines = await _context.Purchaserequestlines
-            .AsNoTracking()
-            .ToListAsync(cancellationToken);
-        var lines = queriedLines
-            .Where(line => string.Equals(
-                GuidHelper.ToGuidString(line.PurchaseRequestId),
-                purchaseRequestKey,
-                StringComparison.OrdinalIgnoreCase))
-            .DistinctBy(line => Convert.ToHexString(line.PurchaseRequestLineId))
-            .ToList();
-
-        var lineKeys = lines
-            .Select(line => Convert.ToHexString(line.PurchaseRequestLineId))
-            .ToHashSet(StringComparer.Ordinal);
-        var queriedDecisions = await _context.Purchaselinesupplierdecisions
-            .AsNoTracking()
-            .ToListAsync(cancellationToken);
-        var decisions = queriedDecisions
-            .Where(decision => lineKeys.Contains(Convert.ToHexString(decision.PurchaseRequestLineId)))
-            .DistinctBy(decision => Convert.ToHexString(decision.PurchaseLineSupplierDecisionId))
-            .ToList();
-        var decisionKeys = decisions
-            .Select(decision => Convert.ToHexString(decision.PurchaseLineSupplierDecisionId))
-            .ToHashSet(StringComparer.Ordinal);
-        var queriedExceptions = await _context.Purchasepriceexceptions.AsNoTracking().ToListAsync(cancellationToken);
-        var priceExceptions = queriedExceptions
-            .Where(priceException => decisionKeys.Contains(
-                Convert.ToHexString(priceException.PurchaseLineSupplierDecisionId)))
-            .DistinctBy(priceException => Convert.ToHexString(priceException.PurchasePriceExceptionId))
-            .ToList();
-        foreach (var decision in decisions)
-        {
-            decision.Purchasepriceexceptions = priceExceptions
-                .Where(priceException => priceException.PurchaseLineSupplierDecisionId.AsSpan()
-                    .SequenceEqual(decision.PurchaseLineSupplierDecisionId))
-                .ToList();
-        }
-
-        var suppliers = await _context.Suppliers.AsNoTracking().ToListAsync(cancellationToken);
-        var ingredients = await _context.Ingredients.AsNoTracking().ToListAsync(cancellationToken);
-        var units = await _context.Units.AsNoTracking().ToListAsync(cancellationToken);
-        foreach (var line in lines)
-        {
-            line.Supplier ??= line.SupplierId is null
-                ? null
-                : suppliers.SingleOrDefault(supplier =>
-                    supplier.SupplierId.AsSpan().SequenceEqual(line.SupplierId));
-            line.Ingredient ??= ingredients.Single(ingredient =>
-                ingredient.IngredientId.AsSpan().SequenceEqual(line.IngredientId));
-            line.Unit ??= units.Single(unit => unit.UnitId.AsSpan().SequenceEqual(line.UnitId));
-            line.SupplierDecisions = decisions
-                .Where(decision => decision.PurchaseRequestLineId.AsSpan()
-                    .SequenceEqual(line.PurchaseRequestLineId))
-                .ToList();
-        }
-
-        return new PurchaseRequestOrderSource(purchaseRequest, lines);
+        var relationalRequest = await query.FirstOrDefaultAsync(
+            request => request.PurchaseRequestId == purchaseRequestId,
+            cancellationToken);
+        return relationalRequest is null
+            ? null
+            : new PurchaseRequestOrderSource(relationalRequest, relationalRequest.Purchaserequestlines.ToList());
     }
 
     private async Task<List<PurchaseOrder>> LoadOrdersForRequestAsync(
         byte[] purchaseRequestId,
         CancellationToken cancellationToken)
     {
-        var query = _context.Purchaseorders
+        var orders = await _context.Purchaseorders
             .AsNoTracking()
             .Include(order => order.Supplier)
             .Include(order => order.PurchaseRequest)
@@ -417,62 +329,11 @@ public class PurchaseOrderService : IPurchaseOrderService
                 .ThenInclude(line => line.Ingredient)
             .Include(order => order.Purchaseorderlines)
                 .ThenInclude(line => line.Unit)
-            .AsQueryable();
-
-        var orders = IsInMemoryProvider()
-            ? (await _context.Purchaseorders.AsNoTracking().ToListAsync(cancellationToken))
-                .Where(order => string.Equals(
-                    GuidHelper.ToGuidString(order.PurchaseRequestId),
-                    GuidHelper.ToGuidString(purchaseRequestId),
-                    StringComparison.OrdinalIgnoreCase))
-                .DistinctBy(order => Convert.ToHexString(order.PurchaseOrderId))
-                .ToList()
-            : await query
-                .Where(order => order.PurchaseRequestId == purchaseRequestId)
-                .ToListAsync(cancellationToken);
-
-        if (IsInMemoryProvider() && orders.Count > 0)
-        {
-            var purchaseRequests = await _context.Purchaserequests.AsNoTracking().ToListAsync(cancellationToken);
-            var suppliers = await _context.Suppliers.AsNoTracking().ToListAsync(cancellationToken);
-            var ingredients = await _context.Ingredients.AsNoTracking().ToListAsync(cancellationToken);
-            var units = await _context.Units.AsNoTracking().ToListAsync(cancellationToken);
-            var orderKeys = orders
-                .Select(order => Convert.ToHexString(order.PurchaseOrderId))
-                .ToHashSet(StringComparer.Ordinal);
-            var queriedLines = await _context.Purchaseorderlines
-                .AsNoTracking()
-                .ToListAsync(cancellationToken);
-            var lines = queriedLines
-                .Where(line => orderKeys.Contains(Convert.ToHexString(line.PurchaseOrderId)))
-                .DistinctBy(line => Convert.ToHexString(line.PurchaseOrderLineId))
-                .ToList();
-            foreach (var order in orders)
-            {
-                order.PurchaseRequest = purchaseRequests.Single(request =>
-                    request.PurchaseRequestId.AsSpan().SequenceEqual(order.PurchaseRequestId));
-                order.Supplier = suppliers.Single(supplier =>
-                    supplier.SupplierId.AsSpan().SequenceEqual(order.SupplierId));
-                order.Purchaseorderlines = lines
-                    .Where(line => line.PurchaseOrderId.AsSpan().SequenceEqual(order.PurchaseOrderId))
-                    .ToList();
-                foreach (var line in order.Purchaseorderlines)
-                {
-                    line.Ingredient = ingredients.Single(ingredient =>
-                        ingredient.IngredientId.AsSpan().SequenceEqual(line.IngredientId));
-                    line.Unit = units.Single(unit => unit.UnitId.AsSpan().SequenceEqual(line.UnitId));
-                }
-            }
-        }
+            .Where(order => order.PurchaseRequestId == purchaseRequestId)
+            .ToListAsync(cancellationToken);
 
         return orders.OrderBy(order => order.PurchaseOrderCode, StringComparer.Ordinal).ToList();
     }
-
-    private bool IsInMemoryProvider()
-        => string.Equals(
-            _context.Database.ProviderName,
-            "Microsoft.EntityFrameworkCore.InMemory",
-            StringComparison.Ordinal);
 
     private async Task<IReadOnlyList<PurchaseOrderDto>> GetByPurchaseRequestAsync(byte[] purchaseRequestId, CancellationToken cancellationToken)
     {

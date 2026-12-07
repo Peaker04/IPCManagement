@@ -75,8 +75,13 @@ public class InventoryIssueService : IInventoryIssueService
         request.WarehouseId = GuidHelper.ToGuidString(await ResolveCanonicalWarehouseFilterAsync(request.WarehouseId));
         var (items, totalCount) = await _issueRepository.GetPagedAsync(request);
 
+        var includeMrxGroup = string.Equals(
+            request.SourceFamily,
+            InventoryIssueSourceFamilies.MaterialReconciliation,
+            StringComparison.OrdinalIgnoreCase);
+
         return PagedResponseDto<InventoryIssueDto>.Create(
-            items.Select(issue => InventoryMapper.MapIssue(issue, includeLines: true)),
+            items.Select(issue => InventoryMapper.MapIssue(issue, includeLines: true, includeMrxGroup: includeMrxGroup)),
             totalCount,
             request.PageNumber,
             request.PageSize);

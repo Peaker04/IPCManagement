@@ -3,6 +3,7 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { Loader2, RefreshCw } from 'lucide-react';
+import { useDeferredSkeleton } from '../../hooks/useDeferredSkeleton';
 import { resolveInteractionState } from './button-state';
 
 export type { ComponentInteractionState } from './button-state';
@@ -103,7 +104,8 @@ Button.displayName = 'Button';
 
 export function RefreshButton({ size, loading, disabled, onClick, ...props }: Omit<ButtonProps, 'children' | 'loadingText' | 'keepContentWhileLoading' | 'variant' | 'type'>) {
   const [acknowledging, setAcknowledging] = React.useState(false);
-  const busy = loading && !disabled;
+  const busy = Boolean(loading && !disabled);
+  const showBusySpin = useDeferredSkeleton(busy);
 
   return <Button type="button" variant="outline" size={size} loading={loading} disabled={disabled} keepContentWhileLoading
     onClick={event => {
@@ -112,8 +114,8 @@ export function RefreshButton({ size, loading, disabled, onClick, ...props }: Om
     }} {...props}>
     <RefreshCw
       size={size === 'xs' || size === 'sm' ? 12 : 14}
-      className={clsx('shrink-0', acknowledging ? 'ui-refresh-turn' : busy && 'motion-safe:animate-spin',
-        busy && 'motion-reduce:opacity-70')}
+      className={clsx('shrink-0', acknowledging ? 'ui-refresh-turn' : showBusySpin && 'motion-safe:animate-spin',
+        showBusySpin && 'motion-reduce:opacity-70')}
       onAnimationEnd={() => setAcknowledging(false)}
       aria-hidden="true"
     />

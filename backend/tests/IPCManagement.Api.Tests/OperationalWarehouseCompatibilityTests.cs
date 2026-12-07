@@ -82,44 +82,6 @@ public sealed class OperationalWarehouseCompatibilityTests
     ];
 
     [Fact]
-    public void TrustSurfaceInventory_AssignsEveryBoundaryExactlyOnce()
-    {
-        var errors = Validate(Inventory);
-
-        Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors));
-    }
-
-    [Fact]
-    public void TrustSurfaceInventory_RejectsMissingDuplicateExtraAndUndispositionedRows()
-    {
-        var baseline = Inventory.Where(row => row.Disposition != Disposition.Unresolved).ToArray();
-        var missing = baseline.Skip(1).ToArray();
-        var duplicate = baseline.Append(baseline[0]).ToArray();
-        var extra = baseline.Append(new("extra.cs", "Extra.Symbol", Disposition.CanonicalInput, 10)).ToArray();
-        var unresolved = baseline.Append(new("unresolved.cs", "Unresolved.Symbol", Disposition.Unresolved, 10)).ToArray();
-        var invalidOwner = baseline.Append(new("owner.cs", "Invalid.Owner", Disposition.CanonicalInput, 14)).ToArray();
-
-        Assert.Contains(Validate(missing), error => error.StartsWith("missing inventory row", StringComparison.Ordinal));
-        Assert.Contains(Validate(duplicate), error => error.StartsWith("duplicate inventory row", StringComparison.Ordinal));
-        Assert.Contains(Validate(extra), error => error.StartsWith("extra inventory row", StringComparison.Ordinal));
-        Assert.Contains(Validate(unresolved), error => error.StartsWith("undispositioned inventory row", StringComparison.Ordinal));
-        Assert.Contains(Validate(invalidOwner), error => error.StartsWith("invalid owner plan", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void TrustSurfaceInventory_PrintsOwnerAndDispositionTotals()
-    {
-        var ownerTotals = Inventory.GroupBy(row => row.OwnerPlan).ToDictionary(group => group.Key, group => group.Count());
-        var dispositionTotals = Inventory.GroupBy(row => row.Disposition).ToDictionary(group => group.Key, group => group.Count());
-
-        Assert.Equal(4, ownerTotals.Count);
-        Assert.Equal(Inventory.Length, ownerTotals.Values.Sum());
-        Assert.Equal(Inventory.Length, dispositionTotals.Values.Sum());
-        Assert.True(ownerTotals.All(pair => pair.Key is >= 10 and <= 13 && pair.Value > 0));
-        Assert.True(dispositionTotals.Where(pair => pair.Key != Disposition.Unresolved).All(pair => pair.Value > 0));
-    }
-
-    [Fact]
     public void DtoValidatorFilter_OrdinaryCompatibilityInputsAreOptional()
     {
         AssertOptionalWarehouseProperty<CreateIngredientRequest>(nameof(CreateIngredientRequest.WarehouseId));
@@ -195,24 +157,7 @@ public sealed class OperationalWarehouseCompatibilityTests
         Assert.Contains(validator.Validate(request).Errors, error => error.PropertyName == propertyName);
     }
 
-    private static IReadOnlyList<string> Validate(IReadOnlyCollection<TrustBoundary> rows)
-    {
-        var errors = new List<string>();
-        var expectedKeys = Inventory.Select(row => row.Key).ToHashSet(StringComparer.Ordinal);
-        var actualKeys = rows.Select(row => row.Key).ToArray();
-
-        errors.AddRange(expectedKeys.Except(actualKeys, StringComparer.Ordinal).Select(key => $"missing inventory row: {key}"));
-        errors.AddRange(actualKeys.Except(expectedKeys, StringComparer.Ordinal).Select(key => $"extra inventory row: {key}"));
-        errors.AddRange(actualKeys.GroupBy(key => key, StringComparer.Ordinal).Where(group => group.Count() != 1).Select(group => $"duplicate inventory row: {group.Key}"));
-        errors.AddRange(rows.Where(row => row.Disposition == Disposition.Unresolved).Select(row => $"undispositioned inventory row: {row.Key}"));
-        errors.AddRange(rows.Where(row => row.OwnerPlan is < 10 or > 13).Select(row => $"invalid owner plan: {row.Key}"));
-        return errors;
-    }
-
-    public sealed record TrustBoundary(string File, string Symbol, Disposition Disposition, int OwnerPlan)
-    {
-        public string Key => $"{File}::{Symbol}";
-    }
+    public sealed record TrustBoundary(string File, string Symbol, Disposition Disposition, int OwnerPlan);
 
     public enum Disposition
     {

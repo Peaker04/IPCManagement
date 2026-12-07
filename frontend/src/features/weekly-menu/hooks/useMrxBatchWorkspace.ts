@@ -1,6 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { mrxApi, type MrxBatch, type MrxMenuChangeInboxItem, type MrxQuantityPreview, type MrxWeeklySource } from '../../../api/mrxApi';
+import { ApiError } from '../../../api/client';
+import { invalidateMrxCaches } from '../../../api/mrxCacheInvalidation';
+import { toMrxErrorMessage } from '../../../api/mrxErrors';
 import { weeklyMenuApi } from '../../../api/weeklyMenuApi';
 import { useAuth } from '../../../store/useAuth';
 import type { CustomerOption } from '../../../types';
@@ -138,7 +141,8 @@ export function useMrxBatchWorkspace() {
   };
 
   const previewCacheKey = `mrx_preview_${customerId}_${weekStartDate}`;
-  const cachedPreview = serverStateCache.get<MrxQuantityPreview>(previewCacheKey)?.data ?? null;
+  const previewEntry = serverStateCache.get<MrxQuantityPreview>(previewCacheKey);
+  const cachedPreview = previewEntry && !previewEntry.isStale ? previewEntry.data : null;
   const [previewState, setPreviewState] = useState<{ key: string; value: MrxQuantityPreview | null }>(() => ({
     key: previewCacheKey,
     value: cachedPreview,
@@ -157,6 +161,7 @@ export function useMrxBatchWorkspace() {
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [actionError, setActionError] = useState<Error | null>(null);
+  const [isActionConflict, setIsActionConflict] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [changeMessage, setChangeMessage] = useState('');
   const [changeInbox, setChangeInbox] = useState<MrxMenuChangeInboxItem[]>([]);
@@ -291,8 +296,18 @@ export function useMrxBatchWorkspace() {
     }
     setIsSubmitting(true);
     setActionError(null);
+    setIsActionConflict(false);
     try { await operation(); }
-    catch (cause: unknown) { setActionError(cause instanceof Error ? cause : new Error('Không thể cập nhật lô đối soát.')); }
+    catch (cause: unknown) {
+      const translated = toMrxErrorMessage(cause);
+      setActionError(new Error(translated.message));
+      const conflict = cause instanceof ApiError && cause.status === 409;
+      setIsActionConflict(conflict);
+      if (conflict) {
+        invalidateMrxCaches();
+        invalidateQuantityPreview();
+      }
+    }
     finally { setIsSubmitting(false); }
   };
 
@@ -329,6 +344,7 @@ export function useMrxBatchWorkspace() {
     if (!approved && !reason?.trim()) return false;
     setIsSubmitting(true);
     setActionError(null);
+    setIsActionConflict(false);
     try {
       await mrxApi.decideSourceChange(amendmentId, approved, approved ? undefined : reason?.trim());
       setChangeInbox((items) => items.filter((item) => item.menuAmendmentId !== amendmentId));
@@ -336,7 +352,11 @@ export function useMrxBatchWorkspace() {
       if (approved) void loadSource(true);
       return true;
     } catch (cause: unknown) {
-      setActionError(cause instanceof Error ? cause : new Error('Thao tác thất bại.'));
+      const translated = toMrxErrorMessage(cause);
+      setActionError(new Error(translated.message));
+      const conflict = cause instanceof ApiError && cause.status === 409;
+      setIsActionConflict(conflict);
+      if (conflict) invalidateMrxCaches();
       return false;
     } finally {
       setIsSubmitting(false);
@@ -408,6 +428,7 @@ export function useMrxBatchWorkspace() {
     stateProps,
     isSubmitting,
     actionError,
+    isActionConflict,
     setActionError,
     changeMessage,
     setChangeMessage,

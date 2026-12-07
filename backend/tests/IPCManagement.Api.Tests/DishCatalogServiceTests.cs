@@ -17,10 +17,7 @@ public class DishCatalogServiceTests
     [Fact]
     public async Task GetCatalogAsync_Should_KeepActiveAndAllCachesSeparate()
     {
-        var options = new DbContextOptionsBuilder<IpcManagementContext>()
-            .UseInMemoryDatabase($"dish-catalog-{Guid.NewGuid():N}")
-            .Options;
-        await using var context = new IpcManagementContext(options);
+        await using var context = Infrastructure.SqliteRelationalTestDatabase.CreateSingleContext();
         var activeDish = NewDish("DISH-ACTIVE", isActive: true);
         var inactiveDish = NewDish("DISH-INACTIVE", isActive: false);
         context.Dishes.AddRange(activeDish, inactiveDish);
@@ -49,10 +46,7 @@ public class DishCatalogServiceTests
         var dish = NewDish("DISH-DELETE", isActive: true);
         var repository = Substitute.For<IDishRepository>();
         repository.GetByIdAsync(Arg.Any<byte[]>()).Returns(dish);
-        var options = new DbContextOptionsBuilder<IpcManagementContext>()
-            .UseInMemoryDatabase($"dish-delete-{Guid.NewGuid():N}")
-            .Options;
-        await using var context = new IpcManagementContext(options);
+        await using var context = Infrastructure.SqliteRelationalTestDatabase.CreateSingleContext();
         using var cache = new MemoryCache(new MemoryCacheOptions());
         cache.Set("DishCatalog", new object());
         cache.Set("DishCatalog:all", new object());

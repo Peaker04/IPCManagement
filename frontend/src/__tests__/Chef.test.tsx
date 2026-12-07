@@ -411,7 +411,7 @@ describe('Chef Feature (FR-CHEF — Bếp trưởng & bàn giao)', () => {
     }] };
     serverStateCache.set('snapshot:mrx_cooking', { data: cached });
     vi.spyOn(mrxApi, 'getKitchenCooking').mockRejectedValueOnce(
-      new Error('KITCHEN_FROZEN_LINEAGE_MISSING: Lô chưa có định lượng đóng băng theo ngày')
+      new ApiError(409, 'KITCHEN_FROZEN_LINEAGE_MISSING: Lô chưa có định lượng đóng băng theo ngày')
     );
     const router = createMemoryRouter([
       { path: '/chef', element: <ChefDashboardPage /> },

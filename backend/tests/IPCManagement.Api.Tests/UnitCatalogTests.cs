@@ -20,10 +20,7 @@ public class UnitCatalogTests
     [Fact]
     public async Task GetAllAsync_Should_ReturnPersistedUnitsOrderedByCode()
     {
-        var options = new DbContextOptionsBuilder<IpcManagementContext>()
-            .UseInMemoryDatabase($"unit-catalog-{Guid.NewGuid()}")
-            .Options;
-        await using var context = new IpcManagementContext(options);
+        await using var context = Infrastructure.SqliteRelationalTestDatabase.CreateSingleContext();
         var gramId = GuidHelper.NewId();
         var kilogramId = GuidHelper.NewId();
         context.Units.AddRange(
