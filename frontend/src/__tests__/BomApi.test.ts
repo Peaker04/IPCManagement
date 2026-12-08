@@ -7,6 +7,7 @@ import {
   type DishBomLine,
 } from '../api/bomApi';
 import * as clientModule from '../api/client';
+import { DISH_TYPE_OPTIONS, getMrxDishSlotLabel } from '../constants/mrxConstants';
 
 describe('BomApi Contract Tests (Rule TA-1 & TA-5)', () => {
   beforeEach(() => {
@@ -180,5 +181,18 @@ describe('BomApi Contract Tests (Rule TA-1 & TA-5)', () => {
     expect(result.createdRows).toBe(10);
     expect(result.updatedRows).toBe(0);
     expect(result.archivedRows).toBe(0);
+  });
+
+  it('builds blank BOM template URL and maps DAV pickle slot and dish type options', () => {
+    const url = bomApi.getBomTemplateUrl(25000, undefined, 'blank', {
+      effectiveDate: '2026-12-08',
+      mrxShared: true,
+    });
+    expect(url).toBe('/api/Dishes/mrx/bom-template?TemplateType=blank&PriceTier=25000&EffectiveDate=2026-12-08');
+    expect(getMrxDishSlotLabel('savory-pickle')).toBe('Dưa món');
+    expect(getMrxDishSlotLabel('vegetarian-pickle')).toBe('Dưa món');
+    expect(DISH_TYPE_OPTIONS).toContain('Món mặn chính');
+    expect(DISH_TYPE_OPTIONS).toContain('Món chay chính');
+    expect(DISH_TYPE_OPTIONS).toContain('Dưa món');
   });
 });

@@ -80,18 +80,48 @@ public sealed class DishCatalogService : IDishCatalogService
 
     public async Task<DishDto> CreateAsync(CreateDishRequest dto)
     {
-        if (await _dishRepo.IsCodeExistsAsync(dto.DishCode))
+        var dishName = DishCodeGenerator.NormalizeDishName(dto.DishName);
+        if (string.IsNullOrWhiteSpace(dishName))
         {
-            throw new BusinessRuleException($"Mã món ăn '{dto.DishCode}' đã tồn tại.");
+            throw new ArgumentException("Tên món ăn không được để trống.");
+        }
+
+        var existingDishes = await _context.Dishes
+            .AsNoTracking()
+            .Select(dish => new { dish.DishCode, dish.DishName, dish.IsActive })
+            .ToListAsync();
+        var duplicateName = existingDishes.FirstOrDefault(dish =>
+            (dish.IsActive ?? true) &&
+            string.Equals(DishCodeGenerator.NormalizeDishName(dish.DishName), dishName, StringComparison.OrdinalIgnoreCase));
+        if (duplicateName is not null)
+        {
+            throw new BusinessRuleException($"Món ăn '{dishName}' đã tồn tại trong danh mục (mã {duplicateName.DishCode}).");
+        }
+
+        string dishCode;
+        if (string.IsNullOrWhiteSpace(dto.DishCode))
+        {
+            var usedCodes = existingDishes
+                .Select(dish => dish.DishCode.Trim())
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            dishCode = DishCodeGenerator.CreateUniqueCode(dishName, usedCodes);
+        }
+        else
+        {
+            dishCode = dto.DishCode.Trim();
+            if (await _dishRepo.IsCodeExistsAsync(dishCode))
+            {
+                throw new BusinessRuleException($"Mã món ăn '{dishCode}' đã tồn tại.");
+            }
         }
 
         var entity = new Dish
         {
             DishId = GuidHelper.NewId(),
-            DishCode = dto.DishCode.Trim(),
-            DishName = dto.DishName.Trim(),
-            DishType = dto.DishType?.Trim(),
-            DishGroup = dto.DishGroup?.Trim(),
+            DishCode = dishCode,
+            DishName = dishName,
+            DishType = string.IsNullOrWhiteSpace(dto.DishType) ? null : dto.DishType.Trim(),
+            DishGroup = string.IsNullOrWhiteSpace(dto.DishGroup) ? null : dto.DishGroup.Trim(),
             IsActive = true
         };
 

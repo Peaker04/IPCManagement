@@ -24,7 +24,8 @@ internal static class WeeklyMenuTemplateWorkbookBuilder
     private sealed record CustomerTemplateProfile(
         string CustomerCode,
         string Title,
-        IReadOnlyList<string> Slots);
+        IReadOnlyList<string> SavorySlots,
+        IReadOnlyList<string> VegetarianSlots);
 
     public static byte[] Build(DateOnly weekStartDate, string? customerCode)
         => BuildCore(weekStartDate, customerCode, PriceTiers);
@@ -81,15 +82,20 @@ internal static class WeeklyMenuTemplateWorkbookBuilder
     private static CustomerTemplateProfile ResolveProfile(string? customerCode)
     {
         var normalized = NormalizeCustomerCode(customerCode);
-        var slots = new[] { "Món mặn 1", "Món mặn 2", "Rau", "Canh", "Tráng miệng" };
+        var defaultSlots = new[] { "Món mặn 1", "Món mặn 2", "Rau", "Canh", "Tráng miệng" };
+        var davSavorySlots = new[] { "Món mặn chính", "Phụ 1", "Phụ 2", "Rau", "Canh", "Dưa món" };
+        var davVegetarianSlots = new[] { "Món chay chính", "Phụ 1", "Phụ 2", "Rau", "Canh", "Dưa món" };
 
         return normalized switch
         {
-            "ANV" => new CustomerTemplateProfile("ANV", "THỰC ĐƠN AMANN", slots),
-            "DAV" => new CustomerTemplateProfile("DAV", "THỰC ĐƠN DAV", slots),
-            _ => new CustomerTemplateProfile(normalized, $"THỰC ĐƠN {normalized}", slots)
+            "ANV" => new CustomerTemplateProfile("ANV", "THỰC ĐƠN AMANN", defaultSlots, defaultSlots),
+            "DAV" => new CustomerTemplateProfile("DAV", "THỰC ĐƠN DAV", davSavorySlots, davVegetarianSlots),
+            _ => new CustomerTemplateProfile(normalized, $"THỰC ĐƠN {normalized}", defaultSlots, defaultSlots)
         };
     }
+
+    private static int CalculateLastRow(CustomerTemplateProfile profile)
+        => 8 + (2 * (profile.SavorySlots.Count + 1)) + (2 * (profile.VegetarianSlots.Count + 1));
 
     private static string BuildContentTypesXml(int sheetCount)
     {
@@ -118,7 +124,7 @@ internal static class WeeklyMenuTemplateWorkbookBuilder
             <sheet name="{Escape(FormatPriceTier(priceTier))}" sheetId="{index + 1}" r:id="rId{index + 1}"/>
             """)));
 
-        var lastRow = 8 + (4 * (profile.Slots.Count + 1));
+        var lastRow = CalculateLastRow(profile);
         var printNames = string.Concat(tiers.Select((priceTier, index) => FormattableString.Invariant($"""
             <definedName name="_xlnm.Print_Area" localSheetId="{index}">'{Escape(FormatPriceTier(priceTier))}'!$C$2:$I${lastRow}</definedName>
             <definedName name="_xlnm.Print_Titles" localSheetId="{index}">'{Escape(FormatPriceTier(priceTier))}'!$1:$7</definedName>
@@ -204,7 +210,7 @@ internal static class WeeklyMenuTemplateWorkbookBuilder
     {
         var builder = new StringBuilder();
         var mergedRanges = new List<string> { "C2:I3", "C4:I4" };
-        var lastRow = 8 + (4 * (profile.Slots.Count + 1));
+        var lastRow = CalculateLastRow(profile);
         builder.AppendLine("""<?xml version="1.0" encoding="UTF-8"?>""");
         builder.AppendLine("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">""");
         builder.AppendLine("  <sheetPr><pageSetUpPr fitToPage=\"1\"/></sheetPr>");
@@ -230,13 +236,13 @@ internal static class WeeklyMenuTemplateWorkbookBuilder
         AddDateRow(builder, 7, weekStartDate);
 
         var rowNumber = 8;
-        rowNumber = AddMenuSection(builder, mergedRanges, rowNumber, "MENU MẶN - CA SÁNG", profile.Slots);
-        rowNumber = AddMenuSection(builder, mergedRanges, rowNumber, "MENU CHAY- CA SÁNG", profile.Slots);
+        rowNumber = AddMenuSection(builder, mergedRanges, rowNumber, "MENU MẶN - CA SÁNG", profile.SavorySlots);
+        rowNumber = AddMenuSection(builder, mergedRanges, rowNumber, "MENU CHAY- CA SÁNG", profile.VegetarianSlots);
         AddSpacerRow(builder, rowNumber);
         rowNumber++;
 
-        rowNumber = AddMenuSection(builder, mergedRanges, rowNumber, "MENU MẶN - CA CHIỀU", profile.Slots);
-        _ = AddMenuSection(builder, mergedRanges, rowNumber, "MENU CHAY- CA CHIỀU", profile.Slots);
+        rowNumber = AddMenuSection(builder, mergedRanges, rowNumber, "MENU MẶN - CA CHIỀU", profile.SavorySlots);
+        _ = AddMenuSection(builder, mergedRanges, rowNumber, "MENU CHAY- CA CHIỀU", profile.VegetarianSlots);
 
         builder.AppendLine("  </sheetData>");
         builder.AppendLine(CultureInfo.InvariantCulture, $"  <mergeCells count=\"{mergedRanges.Count}\">");

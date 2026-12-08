@@ -4,7 +4,7 @@ import { useUrlWorkbenchState } from '../../../hooks/useUrlWorkbenchState';
 import { useUrlSearchDraft } from '../../../hooks/useUrlSearchDraft';
 import { PaginationBar } from '../../../components/workbench/PaginationBar';
 import { useWorkbenchQuery } from '../../../hooks/useWorkbenchQuery';
-import { AlertTriangle, CheckCircle2, Download, Utensils, Upload } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Download, Plus, Utensils, Upload } from 'lucide-react';
 import { StateBoundary } from '../../../components/workbench/StateBoundary';
 import { DataGrid, type ColumnDef } from '../../../components/workbench/DataGrid';
 import { IdentifierText } from '../../../components/ui/identifier-text';
@@ -19,6 +19,9 @@ const DishBomEditorModal = lazy(() =>
 );
 const DishBomBatchImportModal = lazy(() =>
   import('../../../components/workbench/DishBomBatchImportModal').then((m) => ({ default: m.DishBomBatchImportModal }))
+);
+const CreateDishModal = lazy(() =>
+  import('../../../components/workbench/CreateDishModal').then((m) => ({ default: m.CreateDishModal }))
 );
 import { bomApi, type BomCoverageDish, type BomCoverageReport } from '../../../api/bomApi';
 import { useSupportedPriceTiers } from '../../../hooks/useSupportedPriceTiers';
@@ -79,6 +82,8 @@ export function AdminBomBranch() {
     }, { replace: true });
   };
   const [editingDish, setEditingDish] = useState<{ dishId: string; dishCode: string; dishName: string; readOnly?: boolean } | null>(null);
+  const [isCreateDishOpen, setIsCreateDishOpen] = useState(false);
+  const [createdDishNotice, setCreatedDishNotice] = useState<string | null>(null);
   const [isBatchImportOpen, setIsBatchImportOpen] = useState(false);
   const [exportPending, setExportPending] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
@@ -264,6 +269,21 @@ export function AdminBomBranch() {
         <Download size={14} aria-hidden="true" />
         {exportPending ? 'Đang xuất…' : `Xuất toàn bộ BOM${tierLabel}`}
       </Button>}
+      <ActionGuard capabilityId="CAT.DISH.CREATE" roles={CATALOG_WRITE_ROLES}>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={isBomBusy}
+          onClick={() => {
+            setCreatedDishNotice(null);
+            setIsCreateDishOpen(true);
+          }}
+        >
+          <Plus size={14} aria-hidden="true" />
+          <span>Thêm món mới</span>
+        </Button>
+      </ActionGuard>
       <ActionGuard capabilityId="CAT.BOM.IMPORT" roles={CATALOG_WRITE_ROLES}>
         <Button
           variant="default"
@@ -321,6 +341,7 @@ export function AdminBomBranch() {
 
       {tiersError && <InlineBanner variant="error" actionLabel="Tải lại mốc giá" onAction={() => void retryTiers()}>{tiersError.message}</InlineBanner>}
       {exportError && <InlineBanner variant="error" onClose={() => setExportError(null)}>{exportError}</InlineBanner>}
+      {createdDishNotice && <InlineBanner variant="success" onClose={() => setCreatedDishNotice(null)}>{createdDishNotice}</InlineBanner>}
       {!tiersLoading && !tiersError && !tierValid && <InlineBanner variant="error">Mốc giá BOM không hợp lệ. Vui lòng chọn lại mốc giá.</InlineBanner>}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-1 shrink-0">
         {statusControls}
@@ -384,6 +405,19 @@ export function AdminBomBranch() {
             onClose={() => setEditingDish(null)}
             dish={editingDish}
             onSaved={afterSaved}
+          />
+        </Suspense>
+      )}
+
+      {isCreateDishOpen && canManage && (
+        <Suspense fallback={null}>
+          <CreateDishModal
+            isOpen={true}
+            onClose={() => setIsCreateDishOpen(false)}
+            onCreated={(dish) => {
+              setCreatedDishNotice(`Đã tạo món "${dish.dishName}" (${dish.dishCode}) chưa có BOM.`);
+              afterSaved();
+            }}
           />
         </Suspense>
       )}

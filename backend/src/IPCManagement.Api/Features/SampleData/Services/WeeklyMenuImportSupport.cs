@@ -151,6 +151,7 @@ internal static class WeeklyMenuImportProjection
             "sub2" => "Phụ 2",
             "rau" => "Rau",
             "canh" => "Canh",
+            "pickle" => "Dưa món",
             "fruit" => "Trái cây",
             "dessert" => "Tráng miệng",
             _ => "Món chính"
@@ -316,6 +317,7 @@ internal static class WeeklyMenuImportProjection
             case "sub2": components.Sub2 = dishName; break;
             case "rau": components.Rau = dishName; break;
             case "canh": components.Canh = dishName; break;
+            case "pickle": components.Pickle = dishName; break;
             case "fruit": components.Fruit = dishName; break;
             case "dessert": components.Dessert = dishName; break;
         }

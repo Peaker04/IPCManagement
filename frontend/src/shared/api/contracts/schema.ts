@@ -14705,6 +14705,8 @@ export interface components {
             readonly bomScope: string;
             readonly canCommit: boolean;
             /** Format: int32 */
+            readonly createdDishes: number;
+            /** Format: int32 */
             readonly createdRows: number;
             readonly customerId?: string | null;
             /** Format: int32 */
@@ -14761,6 +14763,7 @@ export interface components {
             readonly action: string;
             readonly dishCode: string;
             readonly dishName: string;
+            readonly dishType?: string | null;
             /** Format: date */
             readonly effectiveFrom: string;
             /** Format: date */
@@ -15033,7 +15036,7 @@ export interface components {
             readonly wasteRatePercent: number;
         };
         readonly CreateDishRequest: {
-            readonly dishCode: string;
+            readonly dishCode?: string | null;
             readonly dishGroup?: string | null;
             readonly dishName: string;
             readonly dishType?: string | null;
@@ -15870,6 +15873,7 @@ export interface components {
             readonly dessert?: string | null;
             readonly fruit?: string | null;
             readonly main?: string | null;
+            readonly pickle?: string | null;
             readonly rau?: string | null;
             readonly sub1?: string | null;
             readonly sub2?: string | null;

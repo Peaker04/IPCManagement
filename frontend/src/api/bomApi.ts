@@ -72,6 +72,7 @@ export interface BomImportPreviewRow {
   rowNumber: number;
   dishCode: string;
   dishName: string;
+  dishType?: string | null;
   ingredientCode: string;
   ingredientName: string;
   unitCode: string;
@@ -100,6 +101,7 @@ export interface BomImportPreviewResult {
 }
 
 export interface BomImportCommitResult extends BomImportPreviewResult {
+  createdDishes?: number;
   createdRows: number;
   updatedRows: number;
   archivedRows: number;

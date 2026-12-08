@@ -77,6 +77,13 @@ export interface DishItem {
   isActive: boolean;
 }
 
+export interface CreateDishInput {
+  dishCode?: string;
+  dishName: string;
+  dishType?: string;
+  dishGroup?: string;
+}
+
 export interface ApprovalRuleItem {
   ruleId: string;
   ruleName: string;
@@ -228,6 +235,19 @@ export const adminApi = {
       if (matches.length > 1) throw new Error(`Có nhiều nguyên liệu cùng tên và đơn vị (${matches.map(item => item.ingredientCode).join(', ')}). Hãy chọn đúng mã trong danh mục.`);
       if (!result.hasNext || result.pageNumber !== pageNumber) return matches[0];
     }
+  },
+
+  async createDish(input: CreateDishInput): Promise<DishItem> {
+    const dish = await apiClient<RawDish>('/Dishes', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+    invalidateMrxCaches();
+    return {
+      ...dish,
+      dishType: dish.dishType ?? undefined,
+      dishGroup: dish.dishGroup ?? undefined,
+    };
   },
 
   async getDish(dishId: string, signal?: AbortSignal): Promise<DishItem> {

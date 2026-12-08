@@ -24752,6 +24752,7 @@
           "auditBatchCode",
           "bomScope",
           "canCommit",
+          "createdDishes",
           "createdRows",
           "errorRows",
           "generatedAt",
@@ -24814,6 +24815,10 @@
             "items": {
               "type": "string"
             }
+          },
+          "createdDishes": {
+            "type": "integer",
+            "format": "int32"
           },
           "createdRows": {
             "type": "integer",
@@ -24972,6 +24977,10 @@
           },
           "dishName": {
             "type": "string"
+          },
+          "dishType": {
+            "type": "string",
+            "nullable": true
           },
           "ingredientCode": {
             "type": "string"
@@ -25988,15 +25997,14 @@
       },
       "CreateDishRequest": {
         "required": [
-          "dishCode",
           "dishName"
         ],
         "type": "object",
         "properties": {
           "dishCode": {
             "maxLength": 50,
-            "minLength": 1,
-            "type": "string"
+            "type": "string",
+            "nullable": true
           },
           "dishName": {
             "maxLength": 200,
@@ -29059,6 +29067,10 @@
             "nullable": true
           },
           "canh": {
+            "type": "string",
+            "nullable": true
+          },
+          "pickle": {
             "type": "string",
             "nullable": true
           },
