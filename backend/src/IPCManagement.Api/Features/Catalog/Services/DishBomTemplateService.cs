@@ -158,7 +158,7 @@ public sealed class DishBomTemplateService : IDishBomTemplateService
                         line.EffectiveFrom.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                         line.EffectiveTo?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty,
                         line.BomStatus,
-                        string.Empty,
+                        line.Note ?? string.Empty,
                         line.Ingredient.IngredientCode,
                         line.Unit.UnitCode
                     ]);

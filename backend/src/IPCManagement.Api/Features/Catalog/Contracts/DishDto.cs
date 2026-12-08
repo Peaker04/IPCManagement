@@ -31,6 +31,8 @@ public class CreateDishRequest
 
     [MaxLength(100)]
     public string? DishGroup { get; set; }
+
+    public IReadOnlyList<CreateDishBomLineRequest>? InitialBomLines { get; set; }
 }
 
 /// <summary>Request DTO — cập nhật món ăn.</summary>
@@ -85,6 +87,7 @@ public class DishCatalogBomLineDto
     public string BomStatusLabel { get; set; } = string.Empty;
     public DateOnly EffectiveFrom { get; set; }
     public DateOnly? EffectiveTo { get; set; }
+    public string? Note { get; set; }
     public decimal ReferencePrice { get; set; }
 }
 
@@ -207,6 +210,9 @@ public class CreateDishBomLineRequest
     public DateOnly? EffectiveTo { get; set; }
 
     [MaxLength(500)]
+    public string? Note { get; set; }
+
+    [MaxLength(500)]
     public string? Reason { get; set; }
 }
 
@@ -234,6 +240,9 @@ public class UpdateDishBomLineRequest
     public DateOnly? EffectiveFrom { get; set; }
 
     public DateOnly? EffectiveTo { get; set; }
+
+    [MaxLength(500)]
+    public string? Note { get; set; }
 
     [MaxLength(500)]
     public string? Reason { get; set; }

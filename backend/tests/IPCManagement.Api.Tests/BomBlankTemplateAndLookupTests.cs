@@ -21,7 +21,7 @@ namespace IPCManagement.Api.Tests;
 public class BomBlankTemplateAndLookupTests
 {
     [Fact]
-    public async Task BlankTemplate_Should_Emit300UnlockedRows_VisibleLookupSheet_SmartDisambiguation_AndFullDishTypes()
+    public async Task BlankTemplate_Should_Emit300UnlockedRows_HiddenLookupSheet_AutoFillDishTypeFormula_AndFullDishTypes()
     {
         await using var context = Infrastructure.SqliteRelationalTestDatabase.CreateSingleContext();
         var (kgUnit, _, hopUnit, _) = await SeedUnitsAndWarehouseAsync(context);
@@ -68,7 +68,7 @@ public class BomBlankTemplateAndLookupTests
 
         var workbook = XDocument.Load(archive.GetEntry("xl/workbook.xml")!.Open());
         var catalogSheetNode = workbook.Descendants(ss + "sheet").Single(node => (string?)node.Attribute("name") == "DANH_MUC");
-        catalogSheetNode.Attribute("state").Should().BeNull();
+        catalogSheetNode.Attribute("state")!.Value.Should().Be("hidden");
         workbook.Descendants(ss + "definedName").Should().Contain(node => (string?)node.Attribute("name") == "DanhMucPhanLoaiMonBOM");
 
         var bomSheet = XDocument.Load(archive.GetEntry("xl/worksheets/sheet1.xml")!.Open());
@@ -80,10 +80,18 @@ public class BomBlankTemplateAndLookupTests
         var row5Cells = dataRows[0].Elements(ss + "c").ToDictionary(cell => (string)cell.Attribute("r")!);
         row5Cells["A5"].Attribute("s")!.Value.Should().Be("2", "Tên món must be editable in blank template");
         row5Cells["B5"].Attribute("s")!.Value.Should().Be("2", "Phân loại must be editable in blank template");
+        row5Cells["B5"].Element(ss + "f").Should().BeNull("first data row B5 is plain input");
         row5Cells["H5"].Descendants(ss + "t").First().Value.Should().BeEmpty("Mã món must remain blank for auto-generation");
         row5Cells["I5"].Element(ss + "v")!.Value.Should().Be("25000");
         row5Cells["K5"].Descendants(ss + "t").First().Value.Should().Be("2026-12-08");
         row5Cells["M5"].Descendants(ss + "t").First().Value.Should().Be("PUBLISHED");
+
+        var row6B = dataRows[1].Elements(ss + "c").Single(cell => (string)cell.Attribute("r")! == "B6");
+        row6B.Attribute("s")!.Value.Should().Be("2", "auto-fill Phân loại cell must stay unlocked");
+        row6B.Element(ss + "f")!.Value.Should().Be("IF(A6=\"\",\"\",IFERROR(INDEX($B$5:B5,MATCH(A6,$A$5:A5,0))&\"\",\"\"))");
+        row6B.Element(ss + "f")!.Value.Should().NotContain("_xlfn.");
+        var row304B = dataRows[^1].Elements(ss + "c").Single(cell => (string)cell.Attribute("r")! == "B304");
+        row304B.Element(ss + "f")!.Value.Should().Be("IF(A304=\"\",\"\",IFERROR(INDEX($B$5:B303,MATCH(A304,$A$5:A303,0))&\"\",\"\"))");
 
         var validations = bomSheet.Descendants(ss + "dataValidation").ToList();
         validations.Should().Contain(v => (string?)v.Attribute("sqref") == "B5:B304" && v.Element(ss + "formula1")!.Value == "DanhMucPhanLoaiMonBOM");
@@ -154,13 +162,15 @@ public class BomBlankTemplateAndLookupTests
             // Row 6: New DAV pickle dish ONLY
             ["A6"] = "Dưa cải muối",
             ["B6"] = "Dưa món",
-            // Row 7: New dish WITH accent-insensitive ingredient name & BLANK unit (auto-fills default KG)
+            // Row 7: New dish WITH accent-insensitive ingredient name, BLANK unit, BLANK Phân loại (synced backward from row 8!), and Note
             ["A7"] = "Canh bí đỏ thịt bằm",
-            ["B7"] = "Canh",
             ["C7"] = "thit nac heo",
             ["E7"] = "0.08",
-            // Row 8: Same new dish, second ingredient using disambiguated unit suffix & blank unit column
+            ["F7"] = "5",
+            ["G7"] = "Băm nhỏ ướp tiêu",
+            // Row 8: Same new dish, second ingredient using disambiguated unit suffix, fills Phân loại = "Canh"
             ["A8"] = "Canh bí đỏ thịt bằm",
+            ["B8"] = "Canh",
             ["C8"] = "Sữa tươi (Hộp)",
             ["E8"] = "1",
             // Row 9: Existing dish + unique ingredient in convertible unit Gam (must reuse ING-THIT, not create duplicate!)
@@ -187,9 +197,9 @@ public class BomBlankTemplateAndLookupTests
         preview.Rows.Single(r => r.RowNumber == 6).Should().Match<BomImportPreviewRowDto>(r =>
             r.Action == "create_dish" && r.DishType == "Dưa món");
         preview.Rows.Single(r => r.RowNumber == 7).Should().Match<BomImportPreviewRowDto>(r =>
-            r.IngredientCode == "ING-THIT" && r.UnitCode == "KG");
+            r.DishType == "Canh" && r.IngredientCode == "ING-THIT" && r.UnitCode == "KG" && r.WasteRatePercent == 5m);
         preview.Rows.Single(r => r.RowNumber == 8).Should().Match<BomImportPreviewRowDto>(r =>
-            r.IngredientCode == "ING-SUA-HOP" && r.UnitCode == "HOP");
+            r.DishType == "Canh" && r.IngredientCode == "ING-SUA-HOP" && r.UnitCode == "HOP");
         preview.Rows.Single(r => r.RowNumber == 9).Should().Match<BomImportPreviewRowDto>(r =>
             r.DishCode == "DISH-EXIST" && r.IngredientCode == "ING-THIT" && r.UnitCode == "G");
 
@@ -213,9 +223,77 @@ public class BomBlankTemplateAndLookupTests
         var soupDish = dishes.Single(d => d.DishName == "Canh bí đỏ thịt bằm");
         soupDish.DishType.Should().Be("Canh");
         soupDish.Dishboms.Should().HaveCount(2);
+        soupDish.Dishboms.Should().Contain(b => b.WasteRatePercent == 5m && b.Note == "Băm nhỏ ướp tiêu");
+
+        var (exportedBytes, _) = await templateService.BuildAsync(new BomTemplateQueryDto
+        {
+            PriceTier = 25000m,
+            TemplateType = "all",
+            MrxShared = true,
+            EffectiveDate = new DateOnly(2026, 12, 8)
+        });
+        var exportedTemp = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.xlsx");
+        try
+        {
+            await File.WriteAllBytesAsync(exportedTemp, exportedBytes);
+            var exportedRows = new IPCManagement.Api.Features.SampleData.Services.XlsxWorkbookReader()
+                .ReadTable(exportedTemp, "BOM", BomTemplateWorkbookBuilder.DisplayHeaders);
+            exportedRows.Should().Contain(row =>
+                row["Tên món"] == "Canh bí đỏ thịt bằm" &&
+                row["Ghi chú"] == "Băm nhỏ ướp tiêu");
+        }
+        finally
+        {
+            if (File.Exists(exportedTemp)) File.Delete(exportedTemp);
+        }
 
         (await context.Ingredients.CountAsync()).Should().Be(3, "unit family conversion G -> KG must reuse ING-THIT without duplicating ingredients");
         gramUnit.UnitCode.Should().Be("G");
+    }
+
+    [Fact]
+    public async Task BlankTemplateImport_ConflictingDishTypesForSameDish_Should_BlockCommit()
+    {
+        await using var context = Infrastructure.SqliteRelationalTestDatabase.CreateSingleContext();
+        var (kgUnit, _, _, warehouseId) = await SeedUnitsAndWarehouseAsync(context);
+        context.Ingredients.Add(new Ingredient
+        {
+            IngredientId = GuidHelper.NewId(), IngredientCode = "ING-THIT", IngredientName = "Thịt nạc heo",
+            UnitId = kgUnit.UnitId, WarehouseId = warehouseId, ReferencePrice = 120000, IsActive = true
+        });
+        await context.SaveChangesAsync();
+
+        var templateService = new DishBomTemplateService(context);
+        var (templateBytes, _) = await templateService.BuildAsync(new BomTemplateQueryDto
+        {
+            PriceTier = 25000m,
+            TemplateType = "blank",
+            MrxShared = true,
+            EffectiveDate = new DateOnly(2026, 12, 8)
+        });
+        var patched = PatchBlankTemplate(templateBytes, new Dictionary<string, string>
+        {
+            ["A5"] = "Cá thu kho tộ",
+            ["B5"] = "Món mặn chính",
+            ["C5"] = "Thịt nạc heo",
+            ["E5"] = "0.1",
+            ["A6"] = "Cá thu kho tộ",
+            ["B6"] = "Canh",
+            ["C6"] = "Thịt nạc heo",
+            ["E6"] = "0.05"
+        });
+
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var importService = new DishBomImportService(context, cache, new EfTransactionRunner(context), CreateWarehouseResolver(warehouseId));
+        var preview = await importService.PreviewAsync(new MemoryStream(patched), new BomImportPreviewRequestDto
+        {
+            PriceTier = 25000m,
+            MrxShared = true,
+            EffectiveFrom = new DateOnly(2026, 12, 8)
+        });
+
+        preview.CanCommit.Should().BeFalse();
+        preview.Rows.Should().OnlyContain(row => row.Errors.Any(e => e.Contains("không đồng nhất")));
     }
 
     [Fact]
@@ -285,6 +363,144 @@ public class BomBlankTemplateAndLookupTests
             .WithMessage("*đã tồn tại*");
     }
 
+    [Fact]
+    public async Task DishCatalogService_CreateAsync_WithInitialBomLines_Should_PersistAtomically_AndRejectInvalidLinesWithoutOrphanDish()
+    {
+        await using var context = Infrastructure.SqliteRelationalTestDatabase.CreateSingleContext();
+        var (kgUnit, gramUnit, _, warehouseId) = await SeedUnitsAndWarehouseAsync(context);
+        var meat = new Ingredient
+        {
+            IngredientId = GuidHelper.NewId(), IngredientCode = "ING-MEAT", IngredientName = "Thịt heo",
+            UnitId = kgUnit.UnitId, WarehouseId = warehouseId, ReferencePrice = 140000, IsActive = true
+        };
+        var spice = new Ingredient
+        {
+            IngredientId = GuidHelper.NewId(), IngredientCode = "ING-SPICE", IngredientName = "Tiêu đen",
+            UnitId = gramUnit.UnitId, WarehouseId = warehouseId, ReferencePrice = 200, IsActive = true
+        };
+        context.Ingredients.AddRange(meat, spice);
+        await context.SaveChangesAsync();
+
+        var repository = new DishRepository(context);
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var catalogService = new DishCatalogService(repository, context, cache);
+        var bomService = new DishBomService(context, cache);
+
+        var created = await catalogService.CreateAsync(new CreateDishRequest
+        {
+            DishName = "Thịt kho tiêu",
+            DishType = "Món mặn chính",
+            InitialBomLines =
+            [
+                new CreateDishBomLineRequest
+                {
+                    IngredientId = GuidHelper.ToGuidString(meat.IngredientId),
+                    UnitId = GuidHelper.ToGuidString(kgUnit.UnitId),
+                    PriceTierAmount = 25000m,
+                    GrossQtyPerServing = 0.12m,
+                    WasteRatePercent = 5m,
+                    Note = "Cắt miếng 2cm"
+                },
+                new CreateDishBomLineRequest
+                {
+                    IngredientId = GuidHelper.ToGuidString(spice.IngredientId),
+                    UnitId = GuidHelper.ToGuidString(gramUnit.UnitId),
+                    PriceTierAmount = 25000m,
+                    GrossQtyPerServing = 3m,
+                    WasteRatePercent = 0m,
+                    Note = "Xay nhuyễn"
+                }
+            ]
+        });
+
+        created.DishCode.Should().StartWith("DISH-");
+        var persistedLines = await bomService.GetBomLinesAsync(created.DishId);
+        persistedLines.Should().HaveCount(2);
+        persistedLines!.Single(l => l.IngredientCode == "ING-MEAT").Should().Match<DishCatalogBomLineDto>(l =>
+            l.UnitCode == "KG" && l.GrossQtyPerServing == 0.12m && l.WasteRatePercent == 5m && l.Note == "Cắt miếng 2cm");
+        persistedLines!.Single(l => l.IngredientCode == "ING-SPICE").Should().Match<DishCatalogBomLineDto>(l =>
+            l.UnitCode == "G" && l.GrossQtyPerServing == 3m && l.Note == "Xay nhuyễn");
+
+        // Invalid second line must fail before saving, leaving zero orphan dish.
+        var badAct = () => catalogService.CreateAsync(new CreateDishRequest
+        {
+            DishName = "Món lỗi nguyên liệu",
+            InitialBomLines =
+            [
+                new CreateDishBomLineRequest
+                {
+                    IngredientId = GuidHelper.ToGuidString(meat.IngredientId),
+                    PriceTierAmount = 25000m,
+                    GrossQtyPerServing = 0.1m
+                },
+                new CreateDishBomLineRequest
+                {
+                    IngredientId = GuidHelper.ToGuidString(GuidHelper.NewId()),
+                    PriceTierAmount = 25000m,
+                    GrossQtyPerServing = 0.1m
+                }
+            ]
+        });
+        await badAct.Should().ThrowAsync<ArgumentException>();
+        (await context.Dishes.CountAsync(d => d.DishName == "Món lỗi nguyên liệu")).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task DishBomService_AddAndUpdateBomLine_Should_PersistAndVersionUnitWasteRateAndNote()
+    {
+        await using var context = Infrastructure.SqliteRelationalTestDatabase.CreateSingleContext();
+        var (kgUnit, gramUnit, _, warehouseId) = await SeedUnitsAndWarehouseAsync(context);
+        var meat = new Ingredient
+        {
+            IngredientId = GuidHelper.NewId(), IngredientCode = "ING-BO", IngredientName = "Thịt bò",
+            UnitId = kgUnit.UnitId, WarehouseId = warehouseId, ReferencePrice = 240000, IsActive = true
+        };
+        var dish = new Dish
+        {
+            DishId = GuidHelper.NewId(), DishCode = "DISH-NOTE-01", DishName = "Bò xào hành", DishType = "Món mặn chính", IsActive = true
+        };
+        context.Ingredients.Add(meat);
+        context.Dishes.Add(dish);
+        await context.SaveChangesAsync();
+
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var bomService = new DishBomService(context, cache);
+        var dishId = GuidHelper.ToGuidString(dish.DishId);
+
+        var added = await bomService.AddBomLineAsync(dishId, new CreateDishBomLineRequest
+        {
+            IngredientId = GuidHelper.ToGuidString(meat.IngredientId),
+            UnitId = GuidHelper.ToGuidString(gramUnit.UnitId),
+            PriceTierAmount = 25000m,
+            GrossQtyPerServing = 80m,
+            WasteRatePercent = 4.5m,
+            EffectiveFrom = new DateOnly(2026, 12, 1),
+            Note = "Thái lát mỏng ngang thớ"
+        });
+
+        added.Should().NotBeNull();
+        added!.UnitCode.Should().Be("G");
+        added.WasteRatePercent.Should().Be(4.5m);
+        added.Note.Should().Be("Thái lát mỏng ngang thớ");
+
+        var updated = await bomService.UpdateBomLineAsync(dishId, added.BomId, new UpdateDishBomLineRequest
+        {
+            UnitId = GuidHelper.ToGuidString(kgUnit.UnitId),
+            GrossQtyPerServing = 0.09m,
+            WasteRatePercent = 3m,
+            EffectiveFrom = new DateOnly(2026, 12, 8),
+            Note = "Ướp gừng tỏi 10 phút",
+            Reason = "Chuẩn hóa đơn vị KG"
+        }, userId: null);
+
+        updated.Should().NotBeNull();
+        updated!.BomId.Should().NotBe(added.BomId);
+        updated.UnitCode.Should().Be("KG");
+        updated.GrossQtyPerServing.Should().Be(0.09m);
+        updated.WasteRatePercent.Should().Be(3m);
+        updated.Note.Should().Be("Ướp gừng tỏi 10 phút");
+    }
+
     private static async Task<(Unit Kg, Unit Gram, Unit Hop, byte[] WarehouseId)> SeedUnitsAndWarehouseAsync(IpcManagementContext context)
     {
         var kg = new Unit { UnitId = GuidHelper.NewId(), UnitCode = "KG", UnitName = "Kilogram", BaseUnitCode = "KG", ConvertRateToBase = 1 };
@@ -319,6 +535,7 @@ public class BomBlankTemplateAndLookupTests
             foreach (var (reference, value) in cellValues)
             {
                 var cell = cells[reference];
+                cell.CellFormula = null;
                 cell.InlineString = null;
                 cell.CellValue = new CellValue(value);
                 cell.DataType = CellValues.String;

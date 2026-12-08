@@ -1392,7 +1392,8 @@ public partial class DishCatalogTests
                 wasteRatePercent TEXT NOT NULL,
                 bomStatus TEXT NOT NULL DEFAULT 'PUBLISHED',
                 effectiveFrom TEXT NOT NULL,
-                effectiveTo TEXT NULL
+                effectiveTo TEXT NULL,
+                note TEXT NULL
             );
 
             CREATE TABLE menus (menuId BLOB PRIMARY KEY, menuCode TEXT NOT NULL, menuName TEXT NOT NULL, fromDate TEXT NULL, toDate TEXT NULL, isActive INTEGER NULL);

@@ -76,6 +76,11 @@ internal sealed class DishBomConfiguration : IEntityTypeConfiguration<DishBom>
         entity.Property(e => e.IngredientId).HasMaxLength(16).IsFixedLength().HasColumnName("ingredientId");
         entity.Property(e => e.UnitId).HasMaxLength(16).IsFixedLength().HasColumnName("unitId");
         entity.Property(e => e.WasteRatePercent).HasPrecision(5, 2).HasColumnName("wasteRatePercent");
+        entity.Property(e => e.Note)
+            .HasMaxLength(500)
+            .HasColumnName("note")
+            .HasCharSet("utf8mb4")
+            .UseCollation("utf8mb4_unicode_ci");
 
         entity.HasOne(d => d.Customer).WithMany(p => p.Dishboms)
             .HasForeignKey(d => d.CustomerId).OnDelete(DeleteBehavior.SetNull).HasConstraintName("dishbom_ibfk_4");

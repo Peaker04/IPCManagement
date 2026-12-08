@@ -54,7 +54,7 @@ public partial class DishCatalogTests
                 var workbook = XDocument.Load(workbookStream);
                 workbook.Descendants(ns + "sheet")
                     .Single(sheet => (string?)sheet.Attribute("name") == "DANH_MUC")
-                    .Attribute("state").Should().BeNull("DANH_MUC must stay visible for Ctrl+F lookup in older Excel");
+                    .Attribute("state")!.Value.Should().Be("hidden", "DANH_MUC must remain hidden while powering dropdown ranges");
                 var ingredientRange = workbook.Descendants(ns + "definedName")
                     .Single(name => name.Value.StartsWith("'DANH_MUC'!$A$2:$A$", StringComparison.Ordinal));
                 worksheet.Descendants(ns + "dataValidation")

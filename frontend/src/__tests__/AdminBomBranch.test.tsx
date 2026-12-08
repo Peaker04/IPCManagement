@@ -80,6 +80,7 @@ describe('AdminBomBranch Sub-tree Branch Tests (Rule TA-2 & TA-4)', () => {
         return coverage;
       }
       if (/^\/Dishes\/d-\d\/bom$/.test(url.pathname)) return [];
+      if (url.pathname === '/Units') return [{ unitId: 'u-kg', unitCode: 'KG', unitName: 'Kilôgam', baseUnitCode: 'KG', convertRateToBase: 1 }];
       if (url.pathname === '/ingredients') return { items: [], totalCount: 0, pageNumber: 1, pageSize: Number(url.searchParams.get('pageSize') ?? 25), totalPages: 0, hasPrev: false, hasNext: false };
       throw new Error(`Unexpected BOM test request ${endpoint}`);
     });
@@ -306,6 +307,7 @@ describe('AdminBomBranch Sub-tree Branch Tests (Rule TA-2 & TA-4)', () => {
         items: [{ ingredientId: 'ing-1', ingredientCode: 'NL-GA', ingredientName: 'Thịt gà', unitId: 'u-kg', unitName: 'kg', isActive: true }],
         totalCount: 1, pageNumber: 1, pageSize: 200, totalPages: 1, hasPrev: false, hasNext: false,
       };
+      if (url.pathname === '/Units') return [{ unitId: 'u-kg', unitCode: 'KG', unitName: 'kg', baseUnitCode: 'KG', convertRateToBase: 1 }];
       if (url.pathname === '/coordination/customers') return [];
       throw new Error(`Unexpected request ${endpoint}`);
     });
@@ -335,6 +337,11 @@ describe('AdminBomBranch Sub-tree Branch Tests (Rule TA-2 & TA-4)', () => {
       if (url.pathname === '/system-operation-mode') return { mode, label: 'Đối soát MRX', version: 1, updatedAt: '2026-11-02T00:00:00Z', reasonRequired: false, capabilities: { navigation: [], pageTabs: {} } };
       if (url.pathname === '/Dishes/bom-price-tiers') return [25000, 30000, 34000];
       if (url.pathname === '/Dishes/bom-coverage') return coverage;
+      if (url.pathname === '/ingredients') return {
+        items: [{ ingredientId: 'ing-1', ingredientCode: 'NL-CAI', ingredientName: 'Cải bẹ xanh', unitId: 'u-kg', unitName: 'Kilôgam', warehouseId: 'wh-1', referencePrice: 15000, isActive: true }],
+        totalCount: 1, pageNumber: 1, pageSize: 200, totalPages: 1, hasPrev: false, hasNext: false,
+      };
+      if (url.pathname === '/Units') return [{ unitId: 'u-kg', unitCode: 'KG', unitName: 'Kilôgam', baseUnitCode: 'KG', convertRateToBase: 1 }];
       if (url.pathname === '/Dishes' && options?.method === 'POST') {
         createdBodies.push(JSON.parse(String(options.body)));
         return {

@@ -15028,6 +15028,7 @@ export interface components {
             /** Format: double */
             readonly grossQtyPerServing: number;
             readonly ingredientId: string;
+            readonly note?: string | null;
             /** Format: double */
             readonly priceTierAmount?: number | null;
             readonly reason?: string | null;
@@ -15040,6 +15041,7 @@ export interface components {
             readonly dishGroup?: string | null;
             readonly dishName: string;
             readonly dishType?: string | null;
+            readonly initialBomLines?: readonly components["schemas"]["CreateDishBomLineRequest"][] | null;
         };
         readonly CreateEmployeeRequest: {
             readonly fullName: string;
@@ -15698,6 +15700,7 @@ export interface components {
             readonly ingredient: components["schemas"]["Ingredient"];
             /** Format: byte */
             readonly ingredientId: string;
+            readonly note?: string | null;
             /** Format: double */
             readonly priceTierAmount: number;
             readonly unit: components["schemas"]["Unit"];
@@ -15723,6 +15726,7 @@ export interface components {
             readonly ingredientCode: string;
             readonly ingredientId: string;
             readonly ingredientName: string;
+            readonly note?: string | null;
             /** Format: double */
             readonly priceTierAmount: number;
             /** Format: double */
@@ -21235,6 +21239,7 @@ export interface components {
             /** Format: double */
             readonly grossQtyPerServing?: number | null;
             readonly ingredientId?: string | null;
+            readonly note?: string | null;
             /** Format: double */
             readonly priceTierAmount?: number | null;
             readonly reason?: string | null;

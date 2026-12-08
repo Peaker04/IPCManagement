@@ -45,6 +45,7 @@ export interface DishBomLine {
   bomStatusLabel: string;
   effectiveFrom: string;
   effectiveTo?: string | null;
+  note?: string | null;
   referencePrice: number;
 }
 
@@ -58,13 +59,16 @@ export interface CreateBomLinePayload {
   wasteRatePercent?: number;
   effectiveFrom?: string;
   effectiveTo?: string;
+  note?: string;
 }
 
 export interface UpdateBomLinePayload {
+  unitId?: string;
   grossQtyPerServing?: number;
   wasteRatePercent?: number;
   effectiveFrom?: string;
   effectiveTo?: string;
+  note?: string;
   reason?: string;
 }
 

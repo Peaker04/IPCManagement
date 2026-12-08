@@ -585,7 +585,8 @@ public partial class WorkflowGenerationTests
                     wasteRatePercent TEXT NOT NULL,
                     bomStatus TEXT NOT NULL DEFAULT 'PUBLISHED',
                     effectiveFrom TEXT NOT NULL,
-                    effectiveTo TEXT NULL
+                    effectiveTo TEXT NULL,
+                    note TEXT NULL
                 );
                 CREATE TABLE customerweekmenutiers (
                     tierId BLOB PRIMARY KEY,

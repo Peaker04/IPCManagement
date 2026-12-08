@@ -83,4 +83,17 @@ public static class DishBomPolicy
         => string.IsNullOrWhiteSpace(dishId)
             ? null
             : GuidHelper.ParseGuidString(dishId) ?? throw new ArgumentException("Món ăn không hợp lệ.");
+
+    public static string? NormalizeNote(string? note)
+    {
+        if (string.IsNullOrWhiteSpace(note))
+        {
+            return null;
+        }
+
+        var trimmed = note.Trim();
+        return trimmed.Length > 500
+            ? throw new ArgumentException("Ghi chú BOM tối đa 500 ký tự.")
+            : trimmed;
+    }
 }

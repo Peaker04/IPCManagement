@@ -211,6 +211,8 @@ CREATE TABLE dishbom (
   effectiveTo        DATE          NULL,
   -- added by 20260630161000_AddBomVersionStatus
   bomStatus          VARCHAR(20)   NOT NULL DEFAULT 'PUBLISHED',
+  -- added by 20261208150000_AddDishBomNote
+  note               VARCHAR(500)  NULL,
   FOREIGN KEY (dishId)       REFERENCES dishes(dishId),
   FOREIGN KEY (ingredientId) REFERENCES ingredients(ingredientId),
   FOREIGN KEY (unitId)       REFERENCES units(unitId)

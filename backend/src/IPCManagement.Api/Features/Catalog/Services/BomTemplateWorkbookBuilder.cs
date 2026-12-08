@@ -153,7 +153,7 @@ internal static class BomTemplateWorkbookBuilder
                   <sheets>
                     <sheet name="BOM" sheetId="1" r:id="rId1"/>
                     <sheet name="HUONG_DAN" sheetId="2" r:id="rId3"/>
-                    <sheet name="DANH_MUC" sheetId="3" r:id="rId4"/>
+                    <sheet name="DANH_MUC" sheetId="3" state="hidden" r:id="rId4"/>
                   </sheets>
                   <definedNames>
                     <definedName name="_xlnm.Print_Area" localSheetId="0">'BOM'!$A$1:${{printLastVisibleCol}}${{Math.Max(5, rows.Count + 4)}}</definedName>
@@ -244,10 +244,10 @@ internal static class BomTemplateWorkbookBuilder
         AddTextRow(builder, 1, ["IPC - ĐỊNH LƯỢNG NGUYÊN LIỆU THEO SUẤT"], styleIndex: 3, height: 30);
         AddTextRow(builder, 2, ["Mức giá", priceTier.ToString("0", CultureInfo.InvariantCulture), "Phạm vi", scope, "Ngày tạo", generatedDate.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)], height: 48);
         AddTextRow(builder, 3, [blankTemplate
-            ? "Mẫu trống 300 dòng: điền Tên món (tùy chọn Phân loại). Có thể để trống nguyên liệu nếu chỉ tạo danh mục món thiếu BOM. Không sửa các cột ẩn."
+            ? "Mẫu trống 300 dòng: điền Tên món và Phân loại (dòng sau cùng tên món tự đồng bộ Phân loại). Có thể để trống nguyên liệu nếu chỉ tạo món thiếu BOM. Không sửa cột ẩn."
             : editableRows
                 ? "Món thiếu BOM có 5 dòng trống. Mỗi dòng điền một nguyên liệu. Nếu cần thêm, sao chép cả dòng của món."
-                : "Ô màu vàng là vùng nhập liệu. Chọn nguyên liệu từ danh sách, gõ trực tiếp tên, hoặc mở tab DANH_MUC bấm Ctrl+F để tra cứu."], height: 32);
+                : "Ô màu vàng là vùng nhập liệu. Chọn nguyên liệu từ danh sách thả xuống hoặc gõ trực tiếp tên nguyên liệu (hỗ trợ không dấu)."], height: 32);
         var headers = blankTemplate
             ? (editableRows ? [.. BlankDisplayHeaders, "Mã nguyên liệu", "BomUnitCode"] : BlankDisplayHeaders)
             : (editableRows ? [.. DisplayHeaders, "Mã nguyên liệu", "BomUnitCode"] : DisplayHeaders);
@@ -270,8 +270,15 @@ internal static class BomTemplateWorkbookBuilder
             }
             if (editableRows)
                 displayed.AddRange([row.ElementAtOrDefault(12) ?? "", row.ElementAtOrDefault(13) ?? ""]);
-            AddTextRow(builder, rowNumber++, displayed, editableColumns: editableCols, numericColumns: numericCols,
-                height: blankTemplate ? 28 : EstimateDataRowHeight(displayed, widths), singleLineDishCode: !blankTemplate && editableRows);
+            var currentRowNumber = rowNumber++;
+            var dishTypeFormula = blankTemplate && currentRowNumber > 5
+                ? string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"IF(A{currentRowNumber}=\"\",\"\",IFERROR(INDEX($B$5:B{currentRowNumber - 1},MATCH(A{currentRowNumber},$A$5:A{currentRowNumber - 1},0))&\"\",\"\"))")
+                : null;
+            AddTextRow(builder, currentRowNumber, displayed, editableColumns: editableCols, numericColumns: numericCols,
+                height: blankTemplate ? 28 : EstimateDataRowHeight(displayed, widths), singleLineDishCode: !blankTemplate && editableRows,
+                formulaColumnIndex: dishTypeFormula is null ? null : 2, formulaExpression: dishTypeFormula);
         }
         builder.AppendLine("  </sheetData>");
         if (!editableRows)
@@ -282,8 +289,8 @@ internal static class BomTemplateWorkbookBuilder
         if (blankTemplate)
         {
             builder.AppendLine("  <dataValidations count=\"5\">");
-            builder.AppendLine(CultureInfo.InvariantCulture, $"    <dataValidation type=\"list\" allowBlank=\"1\" showInputMessage=\"1\" showErrorMessage=\"0\" promptTitle=\"Phân loại món\" prompt=\"Tùy chọn: chọn phân loại món trong danh sách hoặc để trống.\" sqref=\"B5:B{lastRow}\"><formula1>{DishTypeListName}</formula1></dataValidation>");
-            builder.AppendLine(CultureInfo.InvariantCulture, $"    <dataValidation type=\"list\" allowBlank=\"1\" showInputMessage=\"1\" showErrorMessage=\"0\" promptTitle=\"Chọn nguyên liệu\" prompt=\"Chọn trong danh sách, gõ trực tiếp tên, hoặc mở tab DANH_MUC bấm Ctrl+F để tra cứu. Để trống nếu chỉ tạo món mới chưa có BOM.\" sqref=\"C5:C{lastRow}\"><formula1>{IngredientListName}</formula1></dataValidation>");
+            builder.AppendLine(CultureInfo.InvariantCulture, $"    <dataValidation type=\"list\" allowBlank=\"1\" showInputMessage=\"1\" showErrorMessage=\"0\" promptTitle=\"Phân loại món\" prompt=\"Tùy chọn: chọn phân loại ở dòng đầu của món, các dòng sau cùng tên món tự động đồng bộ.\" sqref=\"B5:B{lastRow}\"><formula1>{DishTypeListName}</formula1></dataValidation>");
+            builder.AppendLine(CultureInfo.InvariantCulture, $"    <dataValidation type=\"list\" allowBlank=\"1\" showInputMessage=\"1\" showErrorMessage=\"0\" promptTitle=\"Chọn nguyên liệu\" prompt=\"Chọn trong danh sách thả xuống hoặc gõ trực tiếp tên (hỗ trợ gõ không dấu). Để trống nếu chỉ tạo món chưa có BOM.\" sqref=\"C5:C{lastRow}\"><formula1>{IngredientListName}</formula1></dataValidation>");
             builder.AppendLine(CultureInfo.InvariantCulture, $"    <dataValidation type=\"list\" allowBlank=\"1\" showInputMessage=\"1\" showErrorMessage=\"1\" errorStyle=\"stop\" errorTitle=\"Đơn vị không hợp lệ\" error=\"Vui lòng chọn đơn vị trong danh sách.\" sqref=\"D5:D{lastRow}\"><formula1>{UnitListName}</formula1></dataValidation>");
             builder.AppendLine(CultureInfo.InvariantCulture, $"    <dataValidation type=\"decimal\" operator=\"greaterThan\" allowBlank=\"1\" showErrorMessage=\"1\" errorStyle=\"stop\" errorTitle=\"Định lượng không hợp lệ\" error=\"Định lượng phải lớn hơn 0.\" sqref=\"E5:E{lastRow}\"><formula1>0</formula1></dataValidation>");
             builder.AppendLine(CultureInfo.InvariantCulture, $"    <dataValidation type=\"decimal\" operator=\"between\" allowBlank=\"1\" showErrorMessage=\"1\" errorStyle=\"stop\" errorTitle=\"Hao hụt không hợp lệ\" error=\"Hao hụt phải từ 0 đến 100%.\" sqref=\"F5:F{lastRow}\"><formula1>0</formula1><formula2>100</formula2></dataValidation>");
@@ -292,7 +299,7 @@ internal static class BomTemplateWorkbookBuilder
         else
         {
             builder.AppendLine("  <dataValidations count=\"4\">");
-            builder.AppendLine(CultureInfo.InvariantCulture, $"    <dataValidation type=\"list\" allowBlank=\"1\" showInputMessage=\"1\" showErrorMessage=\"0\" promptTitle=\"Chọn nguyên liệu\" prompt=\"Chọn trong danh sách, gõ trực tiếp tên nguyên liệu, hoặc mở tab DANH_MUC bấm Ctrl+F để tra cứu.\" sqref=\"B5:B{lastRow}\"><formula1>{IngredientListName}</formula1></dataValidation>");
+            builder.AppendLine(CultureInfo.InvariantCulture, $"    <dataValidation type=\"list\" allowBlank=\"1\" showInputMessage=\"1\" showErrorMessage=\"0\" promptTitle=\"Chọn nguyên liệu\" prompt=\"Chọn trong danh sách thả xuống hoặc gõ trực tiếp tên nguyên liệu (hỗ trợ gõ không dấu).\" sqref=\"B5:B{lastRow}\"><formula1>{IngredientListName}</formula1></dataValidation>");
             builder.AppendLine(CultureInfo.InvariantCulture, $"    <dataValidation type=\"list\" allowBlank=\"1\" showInputMessage=\"1\" showErrorMessage=\"1\" errorStyle=\"stop\" errorTitle=\"Đơn vị không hợp lệ\" error=\"Vui lòng chọn đơn vị trong danh sách.\" sqref=\"C5:C{lastRow}\"><formula1>{UnitListName}</formula1></dataValidation>");
             builder.AppendLine(CultureInfo.InvariantCulture, $"    <dataValidation type=\"decimal\" operator=\"greaterThan\" allowBlank=\"1\" showErrorMessage=\"1\" errorStyle=\"stop\" errorTitle=\"Định lượng không hợp lệ\" error=\"Định lượng phải lớn hơn 0.\" sqref=\"D5:D{lastRow}\"><formula1>0</formula1></dataValidation>");
             builder.AppendLine(CultureInfo.InvariantCulture, $"    <dataValidation type=\"decimal\" operator=\"between\" allowBlank=\"1\" showErrorMessage=\"1\" errorStyle=\"stop\" errorTitle=\"Hao hụt không hợp lệ\" error=\"Hao hụt phải từ 0 đến 100%.\" sqref=\"E5:E{lastRow}\"><formula1>0</formula1><formula2>100</formula2></dataValidation>");
@@ -312,13 +319,13 @@ internal static class BomTemplateWorkbookBuilder
         if (blankTemplate)
         {
             AddTextRow(builder, 4, ["Tên món", "Bắt buộc", "Nhập tên món mới (hoặc tên món đã có). Nếu một món có nhiều nguyên liệu, lặp lại đúng tên món trên từng dòng."]);
-            AddTextRow(builder, 5, ["Phân loại", "Tùy chọn", "Chọn từ danh sách (Món mặn chính, Món chay chính, Phụ 1, Phụ 2, Rau, Canh, Dưa món, Trái cây, Tráng miệng) hoặc để trống."]);
-            AddTextRow(builder, 6, ["Nguyên liệu chính", "Tùy chọn với món mới", "Để trống cả Nguyên liệu/Đơn vị/Định lượng nếu chỉ muốn tạo món mới chưa có BOM. Khi nhập BOM, chọn trong danh sách hoặc gõ trực tiếp tên."]);
+            AddTextRow(builder, 5, ["Phân loại", "Tùy chọn", "Chọn từ danh sách (Món mặn chính, Món chay chính, Phụ 1, Phụ 2, Rau, Canh, Dưa món, Trái cây, Tráng miệng) hoặc để trống. Nếu cùng một món có nhiều nguyên liệu, chỉ cần chọn ở dòng đầu — các dòng sau tự động đồng bộ."]);
+            AddTextRow(builder, 6, ["Nguyên liệu chính", "Tùy chọn với món mới", "Để trống cả Nguyên liệu/Đơn vị/Định lượng nếu chỉ muốn tạo món mới chưa có BOM. Khi nhập BOM, chọn trong danh sách thả xuống hoặc gõ trực tiếp tên."]);
             AddTextRow(builder, 7, ["Đơn vị", "Tùy chọn khi khớp sẵn", "Chọn trong danh sách; nếu bỏ trống và tên nguyên liệu khớp duy nhất trong hệ thống, hệ thống tự điền đơn vị mặc định."]);
             AddTextRow(builder, 8, ["Định lượng/suất", "Bắt buộc khi có NL", "Số dương, theo đúng đơn vị đã chọn"]);
             AddTextRow(builder, 9, ["Hao hụt (%)", "Tùy chọn", "Từ 0 đến 100; để trống được hiểu là 0"]);
             AddTextRow(builder, 10, ["Ghi chú", "Tùy chọn", "Ghi cách sơ chế hoặc yêu cầu riêng"]);
-            AddTextRow(builder, 12, ["Tra cứu trên Excel cũ", "Tab DANH_MUC", "Nếu máy dùng Excel cũ không tự lọc dropdown, mở tab DANH_MUC và nhấn Ctrl+F để tìm tên nguyên liệu và đơn vị mặc định."]);
+            AddTextRow(builder, 12, ["Hỗ trợ Excel cũ", "Gõ trực tiếp tên", "Nếu máy dùng Excel cũ không tự lọc dropdown, chỉ cần gõ trực tiếp tên nguyên liệu (kể cả không dấu); hệ thống tự khớp và tự điền đơn vị mặc định nếu khớp duy nhất."]);
             AddTextRow(builder, 13, ["Quy trình", "1. Điền tên món / BOM", "2. Tải lên → 3. Xem trước → 4. Xác nhận nhập"]);
             AddTextRow(builder, 15, ["Lưu ý cột ẩn", "Hệ thống tự sinh", "Không cần điền Mã món, Mức giá, Hiệu lực hay Trạng thái. Hệ thống tự tạo mã món (DISH-...) và áp dụng đúng chuẩn."], height: 42);
         }
@@ -327,7 +334,7 @@ internal static class BomTemplateWorkbookBuilder
             AddTextRow(builder, 4, editableRows
                 ? ["Mã món / hiệu lực", "Giữ khi sao chép", "Dùng 5 dòng trống có sẵn cho món thiếu BOM. Khi cần thêm, sao chép cả dòng để giữ mã món và ngày hiệu lực."]
                 : ["Tên món", "Hệ thống khóa", "Dùng để xác định món đang khai báo"]);
-            AddTextRow(builder, 5, ["Nguyên liệu chính", "Bắt buộc", "Chọn trong danh sách, gõ trực tiếp tên, hoặc mở tab DANH_MUC bấm Ctrl+F để tra cứu trên Excel cũ"]);
+            AddTextRow(builder, 5, ["Nguyên liệu chính", "Bắt buộc", "Chọn trong danh sách thả xuống hoặc gõ trực tiếp tên nguyên liệu (hỗ trợ gõ không dấu trên Excel cũ)"]);
             AddTextRow(builder, 6, ["Đơn vị", "Bắt buộc (tự điền nếu khớp)", "Chọn trong danh sách; có thể bỏ trống khi tên nguyên liệu khớp duy nhất để tự dùng đơn vị mặc định"]);
             AddTextRow(builder, 7, ["Định lượng/suất", "Bắt buộc", "Số dương, theo đúng đơn vị đã chọn"]);
             AddTextRow(builder, 8, ["Hao hụt (%)", "Tùy chọn", "Từ 0 đến 100; để trống được hiểu là 0"]);
@@ -380,7 +387,7 @@ internal static class BomTemplateWorkbookBuilder
         return Math.Clamp(lines * 15 + 8, 28, 409);
     }
 
-    private static void AddTextRow(StringBuilder builder, int rowNumber, IReadOnlyList<string> cells, int styleIndex = 0, IReadOnlySet<int>? editableColumns = null, IReadOnlySet<int>? numericColumns = null, double? height = null, bool singleLineDishCode = false)
+    private static void AddTextRow(StringBuilder builder, int rowNumber, IReadOnlyList<string> cells, int styleIndex = 0, IReadOnlySet<int>? editableColumns = null, IReadOnlySet<int>? numericColumns = null, double? height = null, bool singleLineDishCode = false, int? formulaColumnIndex = null, string? formulaExpression = null)
     {
         var rowHeight = height.HasValue ? FormattableString.Invariant($" ht=\"{height.Value}\"") : string.Empty;
         builder.Append(CultureInfo.InvariantCulture, $"<row r=\"{rowNumber}\"{rowHeight}>");
@@ -389,13 +396,20 @@ internal static class BomTemplateWorkbookBuilder
             var resolvedStyle = singleLineDishCode && index == 6 ? 4 : editableColumns?.Contains(index + 1) == true ? 2 : styleIndex;
             var style = resolvedStyle > 0 ? $" s=\"{resolvedStyle}\"" : string.Empty;
             var reference = $"{ColumnIndexToLetter(index + 1)}{rowNumber}";
-            if (numericColumns?.Contains(index + 1) == true && decimal.TryParse(cells[index], NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var number))
+            if (formulaColumnIndex == index + 1 && !string.IsNullOrWhiteSpace(formulaExpression))
+                builder.Append(CultureInfo.InvariantCulture, $"<c r=\"{reference}\" t=\"str\"{style}><f>{EscapeFormula(formulaExpression)}</f><v/></c>");
+            else if (numericColumns?.Contains(index + 1) == true && decimal.TryParse(cells[index], NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var number))
                 builder.Append(CultureInfo.InvariantCulture, $"<c r=\"{reference}\" t=\"n\"{style}><v>{number.ToString(CultureInfo.InvariantCulture)}</v></c>");
             else
                 builder.Append(CultureInfo.InvariantCulture, $"<c r=\"{reference}\" t=\"inlineStr\"{style}><is><t>{Escape(cells[index])}</t></is></c>");
         }
         builder.AppendLine("</row>");
     }
+
+    private static string EscapeFormula(string formula)
+        => formula.Replace("&", "&amp;", StringComparison.Ordinal)
+            .Replace("<", "&lt;", StringComparison.Ordinal)
+            .Replace(">", "&gt;", StringComparison.Ordinal);
 
     private static string ColumnIndexToLetter(int column)
     {

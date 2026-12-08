@@ -20,9 +20,6 @@ const DishBomEditorModal = lazy(() =>
 const DishBomBatchImportModal = lazy(() =>
   import('../../../components/workbench/DishBomBatchImportModal').then((m) => ({ default: m.DishBomBatchImportModal }))
 );
-const CreateDishModal = lazy(() =>
-  import('../../../components/workbench/CreateDishModal').then((m) => ({ default: m.CreateDishModal }))
-);
 import { bomApi, type BomCoverageDish, type BomCoverageReport } from '../../../api/bomApi';
 import { useSupportedPriceTiers } from '../../../hooks/useSupportedPriceTiers';
 import { Select } from '../../../components/ui/select';
@@ -81,7 +78,7 @@ export function AdminBomBranch() {
       return next;
     }, { replace: true });
   };
-  const [editingDish, setEditingDish] = useState<{ dishId: string; dishCode: string; dishName: string; readOnly?: boolean } | null>(null);
+  const [editingDish, setEditingDish] = useState<{ dishId: string; dishCode: string; dishName: string; dishType?: string; readOnly?: boolean } | null>(null);
   const [isCreateDishOpen, setIsCreateDishOpen] = useState(false);
   const [createdDishNotice, setCreatedDishNotice] = useState<string | null>(null);
   const [isBatchImportOpen, setIsBatchImportOpen] = useState(false);
@@ -142,7 +139,7 @@ export function AdminBomBranch() {
       width: '26%',
       minWidth: '220px',
       cell: (row) => <Button variant="link" className="text-left text-sm font-semibold"
-        onClick={() => setEditingDish({ dishId: row.dishId, dishCode: row.dishCode, dishName: row.dishName, readOnly: true })}>{row.dishName}</Button>,
+        onClick={() => setEditingDish({ dishId: row.dishId, dishCode: row.dishCode, dishName: row.dishName, dishType: row.dishType, readOnly: true })}>{row.dishName}</Button>,
     },
     {
       id: 'type',
@@ -186,7 +183,7 @@ export function AdminBomBranch() {
         <Button
           variant="outline"
           size="xs"
-          onClick={() => setEditingDish({ dishId: row.dishId, dishCode: row.dishCode, dishName: row.dishName })}
+          onClick={() => setEditingDish({ dishId: row.dishId, dishCode: row.dishCode, dishName: row.dishName, dishType: row.dishType })}
           className="h-7 text-xs font-medium"
         >
           Chỉnh sửa BOM
@@ -393,11 +390,12 @@ export function AdminBomBranch() {
         hasPrev={currentPage > 1} hasNext={currentPage < totalPages} pending={isLoading || isFetching}
         onPageChange={setPage} onPageSizeChange={setPageSize} />
 
-      {/* BOM Editor Modal */}
+      {/* BOM Editor Modal (unified create + edit flow) */}
       {editingDish && (
         <Suspense fallback={null}>
           <DishBomEditorModal
             key={`${operationalMode}:${editingDish.dishId}-${Boolean(editingDish.readOnly)}`}
+            mode="edit"
             mrxShared={mrxShared}
             readOnly={editingDish.readOnly || !canManage}
             initialPriceTier={selectedTier}
@@ -411,11 +409,20 @@ export function AdminBomBranch() {
 
       {isCreateDishOpen && canManage && (
         <Suspense fallback={null}>
-          <CreateDishModal
+          <DishBomEditorModal
+            key={`${operationalMode}:create-${selectedTier ?? ''}`}
+            mode="create"
+            mrxShared={mrxShared}
+            initialPriceTier={selectedTier}
             isOpen={true}
             onClose={() => setIsCreateDishOpen(false)}
-            onCreated={(dish) => {
-              setCreatedDishNotice(`Đã tạo món "${dish.dishName}" (${dish.dishCode}) chưa có BOM.`);
+            dish={null}
+            onCreated={(dish, bomLineCount) => {
+              setCreatedDishNotice(
+                bomLineCount > 0
+                  ? `Đã tạo món "${dish.dishName}" (${dish.dishCode}) kèm ${bomLineCount} dòng định mức BOM.`
+                  : `Đã tạo món "${dish.dishName}" (${dish.dishCode}) chưa có BOM.`
+              );
               afterSaved();
             }}
           />

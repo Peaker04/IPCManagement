@@ -25987,6 +25987,11 @@
             "format": "date",
             "nullable": true
           },
+          "note": {
+            "maxLength": 500,
+            "type": "string",
+            "nullable": true
+          },
           "reason": {
             "maxLength": 500,
             "type": "string",
@@ -26019,6 +26024,13 @@
           "dishGroup": {
             "maxLength": 100,
             "type": "string",
+            "nullable": true
+          },
+          "initialBomLines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreateDishBomLineRequest"
+            },
             "nullable": true
           }
         },
@@ -28419,6 +28431,10 @@
             "format": "date",
             "nullable": true
           },
+          "note": {
+            "type": "string",
+            "nullable": true
+          },
           "bomadjustments": {
             "type": "array",
             "items": {
@@ -28521,6 +28537,10 @@
           "effectiveTo": {
             "type": "string",
             "format": "date",
+            "nullable": true
+          },
+          "note": {
+            "type": "string",
             "nullable": true
           },
           "referencePrice": {
@@ -47777,6 +47797,11 @@
           "effectiveTo": {
             "type": "string",
             "format": "date",
+            "nullable": true
+          },
+          "note": {
+            "maxLength": 500,
+            "type": "string",
             "nullable": true
           },
           "reason": {

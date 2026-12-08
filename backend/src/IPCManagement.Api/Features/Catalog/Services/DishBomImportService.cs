@@ -120,7 +120,9 @@ public sealed class DishBomImportService : IDishBomImportService
                         {
                             if (status != DishBomPolicy.Published ||
                                 existing.GrossQtyPerServing != DecimalPolicy.RoundQuantity(row.GrossQtyPerServing) ||
-                                existing.WasteRatePercent != row.WasteRatePercent || existing.EffectiveTo != effectiveTo)
+                                existing.WasteRatePercent != row.WasteRatePercent ||
+                                existing.EffectiveTo != effectiveTo ||
+                                !string.Equals(DishBomPolicy.NormalizeNote(existing.Note), DishBomPolicy.NormalizeNote(row.Note), StringComparison.Ordinal))
                                 throw new BusinessRuleException("Dòng BOM đã xuất bản đã thay đổi kể từ khi xem trước; hãy tải lại và tạo phiên bản có ngày hiệu lực mới.");
                             continue;
                         }
@@ -132,6 +134,7 @@ public sealed class DishBomImportService : IDishBomImportService
                             existing.WasteRatePercent = row.WasteRatePercent;
                             existing.EffectiveTo = effectiveTo;
                             existing.BomStatus = status;
+                            existing.Note = DishBomPolicy.NormalizeNote(row.Note);
                             AddBomAdjustmentIfNeeded(
                                 existing.BomId,
                                 oldGross,
@@ -164,7 +167,8 @@ public sealed class DishBomImportService : IDishBomImportService
                         WasteRatePercent = row.WasteRatePercent,
                         BomStatus = status,
                         EffectiveFrom = effectiveFrom,
-                        EffectiveTo = effectiveTo
+                        EffectiveTo = effectiveTo,
+                        Note = DishBomPolicy.NormalizeNote(row.Note)
                     });
                     created++;
                 }

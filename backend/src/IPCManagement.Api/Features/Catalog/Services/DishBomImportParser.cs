@@ -47,7 +47,7 @@ internal sealed class DishBomImportParser(IpcManagementContext context)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var generatedDishCodesByName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var seenDishOnlyNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var newDishTypesByCode = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        var (resolvedDishTypesByName, conflictingDishTypesByName) = ResolveDishTypesAcrossRows(importRows);
 
         var ingredientList = await context.Ingredients
             .AsNoTracking()
@@ -109,6 +109,18 @@ internal sealed class DishBomImportParser(IpcManagementContext context)
             var dishName = DishCodeGenerator.NormalizeDishName(Get("DishName"));
             var rawDishType = Get("DishType");
             var dishType = string.IsNullOrWhiteSpace(rawDishType) ? null : rawDishType;
+            if (!string.IsNullOrWhiteSpace(dishName))
+            {
+                if (conflictingDishTypesByName.TryGetValue(dishName, out var conflicts))
+                {
+                    errors.Add($"Phân loại món '{dishName}' đang không đồng nhất giữa các dòng ({string.Join(", ", conflicts)}). Hãy thống nhất một phân loại.");
+                }
+                else if (string.IsNullOrWhiteSpace(dishType) &&
+                         resolvedDishTypesByName.TryGetValue(dishName, out var syncedDishType))
+                {
+                    dishType = syncedDishType;
+                }
+            }
             var ingredientCode = Get("IngredientCode");
             var ingredientName = Get("IngredientName");
             var unitCode = Get("UnitCode");
@@ -165,10 +177,6 @@ internal sealed class DishBomImportParser(IpcManagementContext context)
                         dishCode = DishCodeGenerator.CreateUniqueCode(dishName, usedDishCodes);
                         generatedDishCodesByName[dishName] = dishCode;
                     }
-                    if (!string.IsNullOrWhiteSpace(dishType) && !newDishTypesByCode.ContainsKey(dishCode))
-                        newDishTypesByCode[dishCode] = dishType;
-                    else if (newDishTypesByCode.TryGetValue(dishCode, out var rememberedType))
-                        dishType = rememberedType;
 
                     if (seenDishOnlyNames.Add(dishName))
                     {
@@ -244,10 +252,6 @@ internal sealed class DishBomImportParser(IpcManagementContext context)
                         dishCode = DishCodeGenerator.CreateUniqueCode(dishName, usedDishCodes);
                         generatedDishCodesByName[dishName] = dishCode;
                     }
-                    if (!string.IsNullOrWhiteSpace(dishType) && !newDishTypesByCode.ContainsKey(dishCode))
-                        newDishTypesByCode[dishCode] = dishType;
-                    else if (newDishTypesByCode.TryGetValue(dishCode, out var rememberedType))
-                        dishType = rememberedType;
                     isNewDish = true;
                     warnings.Add($"Món ăn mới sẽ được tạo kèm định mức BOM: {dishCode}.");
                 }
@@ -352,7 +356,7 @@ internal sealed class DishBomImportParser(IpcManagementContext context)
                         else if (sameFamily.Length > 1)
                         {
                             ambiguousIngredientName = true;
-                            errors.Add("Tên nguyên liệu đang trùng nhiều dòng cùng nhóm đơn vị; hãy chọn đúng dòng có mã từ tab DANH_MUC.");
+                            errors.Add("Tên nguyên liệu đang trùng nhiều dòng cùng nhóm đơn vị; hãy chọn đúng dòng có mã từ danh sách thả xuống.");
                         }
                     }
                 }
@@ -373,7 +377,7 @@ internal sealed class DishBomImportParser(IpcManagementContext context)
                         else
                         {
                             ambiguousIngredientName = true;
-                            errors.Add("Tên nguyên liệu đang trùng nhiều dòng; hãy điền đơn vị hoặc chọn đúng dòng phân biệt từ tab DANH_MUC.");
+                            errors.Add("Tên nguyên liệu đang trùng nhiều dòng; hãy điền đơn vị hoặc chọn đúng dòng phân biệt từ danh sách thả xuống.");
                         }
                     }
                     else if (ingredientsByNormalizedName.TryGetValue(NormalizeTextKey(ingredientName), out var normalizedCandidates))
@@ -390,7 +394,7 @@ internal sealed class DishBomImportParser(IpcManagementContext context)
                         else
                         {
                             ambiguousIngredientName = true;
-                            errors.Add("Tên nguyên liệu khớp nhiều dòng trong danh mục; hãy chọn đúng tên từ tab DANH_MUC hoặc điền đơn vị.");
+                            errors.Add("Tên nguyên liệu khớp nhiều dòng trong danh mục; hãy chọn đúng tên từ danh sách thả xuống hoặc điền đơn vị.");
                         }
                     }
                 }
@@ -500,6 +504,19 @@ internal sealed class DishBomImportParser(IpcManagementContext context)
                 }
             }
 
+            var rawNote = Get("Note");
+            string? normalizedNote = null;
+            if (!string.IsNullOrWhiteSpace(rawNote))
+            {
+                if (rawNote.Length > 500)
+                {
+                    errors.Add("Ghi chú BOM tối đa 500 ký tự.");
+                }
+                else
+                {
+                    normalizedNote = rawNote;
+                }
+            }
             var action = "create";
             BomImportExistingVersion? existingVersion = null;
             if (dish is not null && ingredient is not null && unit is not null)
@@ -511,7 +528,9 @@ internal sealed class DishBomImportParser(IpcManagementContext context)
                 if (exportedUnitCode.Length > 0 && request.EffectiveFrom.HasValue && matchingLines.Any(line =>
                     line.EffectiveFrom == exportedStart && line.EffectiveTo == effectiveTo &&
                     DishBomPolicy.IsPublished(line) && status == DishBomPolicy.Published &&
-                    line.GrossQtyPerServing == DecimalPolicy.RoundQuantity(grossQty) && line.WasteRatePercent == wasteRate))
+                    line.GrossQtyPerServing == DecimalPolicy.RoundQuantity(grossQty) &&
+                    line.WasteRatePercent == wasteRate &&
+                    string.Equals(DishBomPolicy.NormalizeNote(line.Note), normalizedNote, StringComparison.Ordinal)))
                     effectiveFrom = exportedStart;
                 if (request.MrxShared && request.ScopeCustomerId is null)
                 {
@@ -533,12 +552,14 @@ internal sealed class DishBomImportParser(IpcManagementContext context)
                 var overlap = overlaps.OrderByDescending(line => line.EffectiveFrom).FirstOrDefault();
                 if (request.MrxShared && overlap is not null)
                     existingVersion = new(GuidHelper.ToGuidString(overlap.BomId), overlap.GrossQtyPerServing,
-                        overlap.WasteRatePercent, overlap.BomStatus, overlap.EffectiveFrom, overlap.EffectiveTo);
+                        overlap.WasteRatePercent, overlap.BomStatus, overlap.EffectiveFrom, overlap.EffectiveTo, overlap.Note);
                 if (overlap is not null && overlap.EffectiveFrom == effectiveFrom && DishBomPolicy.IsPublished(overlap))
                 {
                     if (status != DishBomPolicy.Published ||
                         overlap.GrossQtyPerServing != DecimalPolicy.RoundQuantity(grossQty) ||
-                        overlap.WasteRatePercent != wasteRate || overlap.EffectiveTo != effectiveTo)
+                        overlap.WasteRatePercent != wasteRate ||
+                        overlap.EffectiveTo != effectiveTo ||
+                        !string.Equals(DishBomPolicy.NormalizeNote(overlap.Note), normalizedNote, StringComparison.Ordinal))
                         errors.Add("Dòng BOM đã xuất bản không được ghi đè cùng ngày hiệu lực; hãy chỉnh sửa bằng phiên bản có ngày hiệu lực mới.");
                     else action = "skip";
                 }
@@ -561,7 +582,7 @@ internal sealed class DishBomImportParser(IpcManagementContext context)
                 effectiveFrom,
                 effectiveTo,
                 status,
-                Get("Note"),
+                normalizedNote,
                 action,
                 dish,
                 ingredient,
@@ -823,6 +844,53 @@ internal sealed class DishBomImportParser(IpcManagementContext context)
         };
     }
 
+    private static (
+        Dictionary<string, string> Resolved,
+        Dictionary<string, List<string>> Conflicts) ResolveDishTypesAcrossRows(
+        IReadOnlyList<BomImportSourceRow> importRows)
+    {
+        var dishTypeKey = NormalizeHeader("DishType");
+        var dishNameKey = NormalizeHeader("DishName");
+        var typesByDishName = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var row in importRows)
+        {
+            var dishName = DishCodeGenerator.NormalizeDishName(row.Cells.GetValueOrDefault(dishNameKey, string.Empty));
+            var dishType = row.Cells.GetValueOrDefault(dishTypeKey, string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(dishName) || string.IsNullOrWhiteSpace(dishType))
+            {
+                continue;
+            }
+
+            if (!typesByDishName.TryGetValue(dishName, out var values))
+            {
+                values = [];
+                typesByDishName[dishName] = values;
+            }
+
+            if (!values.Any(existing => string.Equals(existing, dishType, StringComparison.OrdinalIgnoreCase)))
+            {
+                values.Add(dishType);
+            }
+        }
+
+        var resolved = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var conflicts = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (dishName, values) in typesByDishName)
+        {
+            if (values.Count == 1)
+            {
+                resolved[dishName] = values[0];
+            }
+            else if (values.Count > 1)
+            {
+                conflicts[dishName] = values;
+            }
+        }
+
+        return (resolved, conflicts);
+    }
+
     private static bool IsBlankBomEntry(
         string ingredientCode,
         string ingredientName,
@@ -907,4 +975,4 @@ internal sealed record BomImportRow(
     bool IsDishOnly = false);
 
 internal sealed record BomImportExistingVersion(string BomId, decimal Quantity, decimal WasteRate, string Status,
-    DateOnly EffectiveFrom, DateOnly? EffectiveTo);
+    DateOnly EffectiveFrom, DateOnly? EffectiveTo, string? Note = null);

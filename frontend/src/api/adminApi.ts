@@ -1,5 +1,6 @@
 import { invalidateMrxCaches } from './mrxCacheInvalidation';
 import { apiClient } from './client';
+import type { CreateBomLinePayload } from './bomApi';
 
 export interface PagedResult<T> {
   items: T[];
@@ -82,6 +83,14 @@ export interface CreateDishInput {
   dishName: string;
   dishType?: string;
   dishGroup?: string;
+  initialBomLines?: CreateBomLinePayload[];
+}
+
+export interface UpdateDishInput {
+  dishName?: string;
+  dishType?: string;
+  dishGroup?: string;
+  isActive?: boolean;
 }
 
 export interface ApprovalRuleItem {
@@ -240,6 +249,19 @@ export const adminApi = {
   async createDish(input: CreateDishInput): Promise<DishItem> {
     const dish = await apiClient<RawDish>('/Dishes', {
       method: 'POST',
+      body: JSON.stringify(input),
+    });
+    invalidateMrxCaches();
+    return {
+      ...dish,
+      dishType: dish.dishType ?? undefined,
+      dishGroup: dish.dishGroup ?? undefined,
+    };
+  },
+
+  async updateDish(dishId: string, input: UpdateDishInput): Promise<DishItem> {
+    const dish = await apiClient<RawDish>(`/Dishes/${encodeURIComponent(dishId)}`, {
+      method: 'PUT',
       body: JSON.stringify(input),
     });
     invalidateMrxCaches();

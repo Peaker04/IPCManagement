@@ -81,9 +81,9 @@ it('creates a missing catalog ingredient, then retains its selection after a sep
   render(<DishBomEditorModal isOpen onClose={vi.fn()} dish={dish} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Tạo nguyên liệu mới' }));
   fireEvent.focus(screen.getByRole('combobox', { name: 'Đơn vị nguyên liệu mới' }));
-  await screen.findByRole('option', { name: 'Kilôgam' });
-  expect(within(screen.getByRole('listbox')).getAllByRole('option')).toHaveLength(5);
-  fireEvent.click(await screen.findByRole('option', { name: 'Kilôgam' }));
+  const unitListbox = await screen.findByRole('listbox');
+  expect(within(unitListbox).getAllByRole('option')).toHaveLength(5);
+  fireEvent.click(within(unitListbox).getByRole('option', { name: 'Kilôgam' }));
   fireEvent.change(screen.getByRole('textbox', { name: 'Tên nguyên liệu mới' }), { target: { value: 'Rau răm' } });
   expect(screen.queryByRole('textbox', { name: 'Mã nguyên liệu mới' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Lưu nguyên liệu' }));
@@ -109,7 +109,7 @@ it('reuses an existing ingredient with the same name and unit instead of creatin
   render(<DishBomEditorModal isOpen onClose={vi.fn()} dish={dish} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Tạo nguyên liệu mới' }));
   fireEvent.focus(screen.getByRole('combobox', { name: 'Đơn vị nguyên liệu mới' }));
-  fireEvent.click(await screen.findByRole('option', { name: 'Kilôgam' }));
+  fireEvent.click(within(await screen.findByRole('listbox')).getByRole('option', { name: 'Kilôgam' }));
   fireEvent.change(screen.getByRole('textbox', { name: 'Tên nguyên liệu mới' }), { target: { value: 'Rau răm' } });
   fireEvent.click(screen.getByRole('button', { name: 'Lưu nguyên liệu' }));
   expect(await screen.findByText('Nguyên liệu đã có trong danh mục. Đã chọn để nhập định mức BOM.')).toBeVisible();
@@ -132,7 +132,7 @@ it('does not silently select the first of two active ingredients with the same c
   render(<DishBomEditorModal isOpen onClose={vi.fn()} dish={dish} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Tạo nguyên liệu mới' }));
   fireEvent.focus(screen.getByRole('combobox', { name: 'Đơn vị nguyên liệu mới' }));
-  fireEvent.click(await screen.findByRole('option', { name: 'Kilôgam' }));
+  fireEvent.click(within(await screen.findByRole('listbox')).getByRole('option', { name: 'Kilôgam' }));
   fireEvent.change(screen.getByRole('textbox', { name: 'Tên nguyên liệu mới' }), { target: { value: 'RAU RĂM' } });
   fireEvent.click(screen.getByRole('button', { name: 'Lưu nguyên liệu' }));
   expect(await screen.findByText(/nhiều nguyên liệu cùng tên và đơn vị/i)).toBeVisible();
@@ -172,7 +172,7 @@ it('checks every matching catalog page before creating an ingredient with an exi
   render(<DishBomEditorModal isOpen onClose={vi.fn()} dish={dish} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Tạo nguyên liệu mới' }));
   fireEvent.focus(screen.getByRole('combobox', { name: 'Đơn vị nguyên liệu mới' }));
-  fireEvent.click(await screen.findByRole('option', { name: 'Kilôgam' }));
+  fireEvent.click(within(await screen.findByRole('listbox')).getByRole('option', { name: 'Kilôgam' }));
   fireEvent.change(screen.getByRole('textbox', { name: 'Tên nguyên liệu mới' }), { target: { value: 'Rau răm' } });
   fireEvent.click(screen.getByRole('button', { name: 'Lưu nguyên liệu' }));
   expect(await screen.findByText('Nguyên liệu đã có trong danh mục. Đã chọn để nhập định mức BOM.')).toBeVisible();
@@ -199,7 +199,7 @@ it('keeps an uncertain ingredient write from being sent twice and reconciles it 
   render(<DishBomEditorModal isOpen onClose={vi.fn()} dish={dish} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Tạo nguyên liệu mới' }));
   fireEvent.focus(screen.getByRole('combobox', { name: 'Đơn vị nguyên liệu mới' }));
-  fireEvent.click(await screen.findByRole('option', { name: 'Kilôgam' }));
+  fireEvent.click(within(await screen.findByRole('listbox')).getByRole('option', { name: 'Kilôgam' }));
   fireEvent.change(screen.getByRole('textbox', { name: 'Tên nguyên liệu mới' }), { target: { value: 'Rau răm' } });
   fireEvent.click(screen.getByRole('button', { name: 'Lưu nguyên liệu' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Kiểm tra kết quả tạo' }));
@@ -298,4 +298,113 @@ it('submits a new BOM line through the existing add endpoint', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Thêm vào BOM' }));
   await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
   expect(transport.apiClient).toHaveBeenCalledWith('/Dishes/dish-1/bom', expect.objectContaining({ method: 'POST', body: JSON.stringify({ ingredientId: 'ing-1', grossQtyPerServing: 0.2, unitId: 'unit-kg', priceTierAmount: 25000, bomScope: 'global' }) }));
+});
+
+it('synchronizes dish type, unit, waste rate and note in edit mode', async () => {
+  const api = vi.mocked(transport.apiClient);
+  const base = api.getMockImplementation()!;
+  const sentPosts: unknown[] = [];
+  const sentDishPuts: unknown[] = [];
+  api.mockImplementation(async (endpoint, options) => {
+    const url = new URL(endpoint, 'http://localhost');
+    if (url.pathname === '/Units') return [
+      { unitId: 'unit-kg', unitCode: 'KG', unitName: 'Kilôgam', baseUnitCode: 'KG', convertRateToBase: 1 },
+      { unitId: 'unit-g', unitCode: 'G', unitName: 'Gam', baseUnitCode: 'KG', convertRateToBase: 0.001 },
+    ];
+    if (url.pathname === '/Dishes/dish-1' && options?.method === 'PUT') {
+      sentDishPuts.push(JSON.parse(String(options.body)));
+      return { dishId: 'dish-1', dishCode: 'MON-BO-01', dishName: 'Bò lúc lắc', dishType: 'Món mặn chính', isActive: true };
+    }
+    if (url.pathname === '/Dishes/dish-1/bom' && options?.method === 'POST') {
+      const parsed = JSON.parse(String(options.body));
+      sentPosts.push(parsed);
+      return { ...original, bomId: 'created-note', ...parsed, unitCode: 'G', unitName: 'Gam' };
+    }
+    return base(endpoint, options);
+  });
+
+  const onSaved = vi.fn();
+  render(<DishBomEditorModal isOpen onClose={vi.fn()} dish={{ ...dish, dishType: 'Phụ 1' }} onSaved={onSaved} mrxShared />);
+  await screen.findByText(/Món ăn chưa có BOM/);
+
+  fireEvent.change(screen.getByRole('combobox', { name: 'Phân loại món ăn' }), { target: { value: 'Món mặn chính' } });
+  await waitFor(() => expect(sentDishPuts).toEqual([{ dishType: 'Món mặn chính' }]));
+
+  fireEvent.change(screen.getByRole('combobox', { name: 'Đơn vị tính' }), { target: { value: 'unit-g' } });
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Định mức / suất' }), { target: { value: '80' } });
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Hao hụt (%)' }), { target: { value: '5' } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Ghi chú BOM' }), { target: { value: 'Thái lát mỏng' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Thêm vào BOM' }));
+
+  await waitFor(() => expect(sentPosts).toEqual([
+    {
+      ingredientId: 'ing-1',
+      grossQtyPerServing: 80,
+      unitId: 'unit-g',
+      priceTierAmount: 25000,
+      bomScope: 'global',
+      wasteRatePercent: 5,
+      note: 'Thái lát mỏng',
+    },
+  ]));
+});
+
+it('creates a new dish with full BOM lines (unit, qty, waste, note) in unified create mode without showing DishCode', async () => {
+  const api = vi.mocked(transport.apiClient);
+  const base = api.getMockImplementation()!;
+  const createdPayloads: unknown[] = [];
+  api.mockImplementation(async (endpoint, options) => {
+    const url = new URL(endpoint, 'http://localhost');
+    if (url.pathname === '/Units') return [
+      { unitId: 'unit-kg', unitCode: 'KG', unitName: 'Kilôgam', baseUnitCode: 'KG', convertRateToBase: 1 },
+      { unitId: 'unit-g', unitCode: 'G', unitName: 'Gam', baseUnitCode: 'KG', convertRateToBase: 0.001 },
+    ];
+    if (url.pathname === '/Dishes' && options?.method === 'POST') {
+      createdPayloads.push(JSON.parse(String(options.body)));
+      return { dishId: 'dish-new', dishCode: 'DISH-1122334455', dishName: 'Cá thu kho tộ', dishType: 'Món mặn chính', isActive: true };
+    }
+    return base(endpoint, options);
+  });
+
+  const onCreated = vi.fn();
+  const onClose = vi.fn();
+  render(<DishBomEditorModal isOpen mode="create" dish={null} onClose={onClose} onCreated={onCreated} mrxShared />);
+
+  const nameInput = await screen.findByLabelText(/Tên món ăn/);
+  expect(screen.queryByLabelText(/Mã món/)).not.toBeInTheDocument();
+  fireEvent.change(nameInput, { target: { value: 'Cá thu kho tộ' } });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Phân loại món ăn' }), { target: { value: 'Món mặn chính' } });
+
+  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Đơn vị tính' })).toHaveValue('unit-kg'));
+  fireEvent.change(screen.getByRole('combobox', { name: 'Đơn vị tính' }), { target: { value: 'unit-g' } });
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Định mức / suất' }), { target: { value: '120' } });
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Hao hụt (%)' }), { target: { value: '4' } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Ghi chú BOM' }), { target: { value: 'Kho tiêu xanh' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Thêm nguyên liệu' }));
+
+  expect(await screen.findByText('Kho tiêu xanh')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo món mới' }));
+
+  await waitFor(() => expect(onCreated).toHaveBeenCalledWith(
+    expect.objectContaining({ dishCode: 'DISH-1122334455', dishName: 'Cá thu kho tộ' }),
+    1
+  ));
+  expect(createdPayloads).toEqual([
+    {
+      dishName: 'Cá thu kho tộ',
+      dishType: 'Món mặn chính',
+      initialBomLines: [
+        {
+          ingredientId: 'ing-1',
+          grossQtyPerServing: 120,
+          unitId: 'unit-g',
+          priceTierAmount: 25000,
+          bomScope: 'global',
+          wasteRatePercent: 4,
+          note: 'Kho tiêu xanh',
+        },
+      ],
+    },
+  ]);
+  expect(onClose).toHaveBeenCalledTimes(1);
 });

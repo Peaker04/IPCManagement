@@ -883,6 +883,14 @@ namespace IPCManagement.Api.Migrations
                         .HasColumnName("ingredientId")
                         .IsFixedLength();
 
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)")
+                        .HasColumnName("note")
+                        .UseCollation("utf8mb4_unicode_ci");
+
+                    MySqlPropertyBuilderExtensions.HasCharSet(b.Property<string>("Note"), "utf8mb4");
+
                     b.Property<decimal>("PriceTierAmount")
                         .ValueGeneratedOnAdd()
                         .HasPrecision(18, 2)
