@@ -1,5 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Popover } from '@base-ui/react/popover';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { mrxApi, type MrxKitchenCooking, type MrxBatchSummary, type MrxBatchPage } from '../../api/mrxApi';
@@ -12,6 +11,7 @@ import { WorkbenchSkeleton } from '../../components/workbench/WorkbenchSkeleton'
 import { WorkspaceFrame } from '../../components/workbench/WorkspaceFrame';
 import { InlineBanner } from '../../components/ui/inline-banner';
 import { Button } from '../../components/ui/button';
+import { FloatingPopover } from '../../components/ui/floating-popover';
 import { getCachedArray, serverStateCache } from '../../store/serverStateCache';
 import { workspaceSessionStore } from '../../store/workspaceSessionStore';
 import { toVietnameseDate, weekStartFor } from '../../utils/dates';
@@ -37,6 +37,7 @@ export function MrxCookingWorkbench() {
   const [historyPickerOpen, setHistoryPickerOpen] = useState(false);
   const [outputOpen, setOutputOpen] = useState(false);
   const outputTriggerRef = useRef<HTMLButtonElement>(null);
+  const outputMenuId = useId();
   const [catalogInfo, setCatalogInfo] = useState<MrxBatchPage | null>(null);
   const [catalogLoading, setCatalogLoading] = useState(!cachedBatches);
   const hasSessionSelection = Boolean(sessionScope.customerId || sessionScope.customerCode || sessionScope.weekStartDate);
@@ -258,18 +259,34 @@ export function MrxCookingWorkbench() {
         onSelectShift={(shift) => setSelectedShift(shift)}
         isPending={isScopePending}
         data={displayedError || isLegacyLineageMissing ? null : data}
-        actions={<Popover.Root open={outputOpen && canOutput} onOpenChange={setOutputOpen}>
-          <Popover.Trigger ref={outputTriggerRef} disabled={!canOutput} render={<Button size="sm" />}>Tải / In<ChevronDown size={14} aria-hidden="true" /></Popover.Trigger>
-          <Popover.Portal>
-            <Popover.Positioner sideOffset={4} align="end" className="z-50">
-              <Popover.Popup className="grid gap-1 rounded border border-slate-200 bg-white p-2 shadow-sm print:hidden" aria-label="Tải và in phiếu nấu">
-                <Button variant="ghost" className="justify-start" disabled={!canOutput || isDownloading} onClick={() => { setOutputOpen(false); void downloadCooking(); }}>Tải CSV cả lô</Button>
-                <Button variant="ghost" className="justify-start" disabled={!canOutput || !exportWeek || isDownloading} onClick={() => { outputTriggerRef.current?.focus(); setOutputOpen(false); setExportBatchId(batchId); }}>Xuất phiếu nấu Excel</Button>
-                <Button variant="ghost" className="justify-start" disabled={!canOutput || isFilteredEmpty} onClick={() => { setOutputOpen(false); window.print(); }}>In phiếu nấu theo ca</Button>
-              </Popover.Popup>
-            </Popover.Positioner>
-          </Popover.Portal>
-        </Popover.Root>}
+        actions={<>
+          <Button
+            ref={outputTriggerRef}
+            type="button"
+            size="sm"
+            disabled={!canOutput}
+            aria-expanded={outputOpen && canOutput}
+            aria-controls={outputOpen && canOutput ? outputMenuId : undefined}
+            onClick={() => setOutputOpen((prev) => !prev)}
+          >
+            Tải / In<ChevronDown size={14} aria-hidden="true" />
+          </Button>
+          <FloatingPopover
+            open={outputOpen && canOutput}
+            onOpenChange={setOutputOpen}
+            anchorRef={outputTriggerRef}
+            returnFocusRef={outputTriggerRef}
+            sideOffset={4}
+            align="end"
+            id={outputMenuId}
+            aria-label="Tải và in phiếu nấu"
+            className="z-50 grid gap-1 rounded border border-slate-200 bg-white p-2 shadow-sm print:hidden"
+          >
+            <Button variant="ghost" className="justify-start" disabled={!canOutput || isDownloading} onClick={() => { setOutputOpen(false); void downloadCooking(); }}>Tải CSV cả lô</Button>
+            <Button variant="ghost" className="justify-start" disabled={!canOutput || !exportWeek || isDownloading} onClick={() => { outputTriggerRef.current?.focus(); setOutputOpen(false); setExportBatchId(batchId); }}>Xuất phiếu nấu Excel</Button>
+            <Button variant="ghost" className="justify-start" disabled={!canOutput || isFilteredEmpty} onClick={() => { setOutputOpen(false); window.print(); }}>In phiếu nấu theo ca</Button>
+          </FloatingPopover>
+        </>}
         catalogNavigation={<><PaginationBar label="Phân trang danh sách lô nấu" placement="selector" page={catalogInfo?.pageNumber ?? catalogPage} pageSize={50}
           totalCount={catalogInfo?.totalCount} totalPages={catalogInfo?.totalPages}
           hasPrev={catalogInfo?.hasPrev ?? false} hasNext={catalogInfo?.hasNext ?? false}

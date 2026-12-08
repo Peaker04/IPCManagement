@@ -27,7 +27,7 @@ public sealed class SystemOperationModeService(IpcManagementContext context, Sys
         if (!SystemOperationEligibility.IsValidMode(request.Mode)) throw new ArgumentException("Chế độ vận hành không hợp lệ.");
         var actor = GuidHelper.ParseGuidString(actorId) ?? throw new ArgumentException("Không xác định được người thực hiện.");
         var resultingVersion = request.ExpectedVersion;
-        return await transactions.ExecuteAsync(
+        var result = await transactions.ExecuteAsync(
             async operationToken =>
             {
                 var rows = await context.Systemoperationmodes.OrderBy(x => x.Id).Take(2).ToListAsync(operationToken);
@@ -69,6 +69,8 @@ public sealed class SystemOperationModeService(IpcManagementContext context, Sys
                 row => row.Id == 1 && row.Mode == request.Mode && row.Version == resultingVersion,
                 verifyToken),
             cancellationToken: cancellationToken);
+        guard.InvalidateCache();
+        return result;
     }
 
     private Task<bool> HasWorkInProgressAsync(CancellationToken cancellationToken) =>

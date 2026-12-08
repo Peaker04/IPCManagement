@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Suspense, lazy, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useUrlWorkbenchState } from '../../../hooks/useUrlWorkbenchState';
 import { useUrlSearchDraft } from '../../../hooks/useUrlSearchDraft';
@@ -14,8 +14,12 @@ import { WorkspaceFrame } from '../../../components/workbench/WorkspaceFrame';
 import { WorkspaceHeader } from '../../../components/workbench/WorkspaceHeader';
 import { LocalFindBar } from '../../../components/workbench/LocalFindBar';
 import { normalizeSearchText } from '../../../utils/search';
-import { DishBomEditorModal } from '../../../components/workbench/DishBomEditorModal';
-import { DishBomBatchImportModal } from '../../../components/workbench/DishBomBatchImportModal';
+const DishBomEditorModal = lazy(() =>
+  import('../../../components/workbench/DishBomEditorModal').then((m) => ({ default: m.DishBomEditorModal }))
+);
+const DishBomBatchImportModal = lazy(() =>
+  import('../../../components/workbench/DishBomBatchImportModal').then((m) => ({ default: m.DishBomBatchImportModal }))
+);
 import { bomApi, type BomCoverageDish, type BomCoverageReport } from '../../../api/bomApi';
 import { useSupportedPriceTiers } from '../../../hooks/useSupportedPriceTiers';
 import { Select } from '../../../components/ui/select';
@@ -369,26 +373,34 @@ export function AdminBomBranch() {
         onPageChange={setPage} onPageSizeChange={setPageSize} />
 
       {/* BOM Editor Modal */}
-      <DishBomEditorModal
-        key={`${operationalMode}:${editingDish?.dishId}-${Boolean(editingDish?.readOnly)}`}
-        mrxShared={mrxShared}
-        readOnly={editingDish?.readOnly || !canManage}
-        initialPriceTier={selectedTier}
-        isOpen={Boolean(editingDish)}
-        onClose={() => setEditingDish(null)}
-        dish={editingDish}
-        onSaved={afterSaved}
-      />
+      {editingDish && (
+        <Suspense fallback={null}>
+          <DishBomEditorModal
+            key={`${operationalMode}:${editingDish.dishId}-${Boolean(editingDish.readOnly)}`}
+            mrxShared={mrxShared}
+            readOnly={editingDish.readOnly || !canManage}
+            initialPriceTier={selectedTier}
+            isOpen={true}
+            onClose={() => setEditingDish(null)}
+            dish={editingDish}
+            onSaved={afterSaved}
+          />
+        </Suspense>
+      )}
 
-      <DishBomBatchImportModal
-        key={`${operationalMode}:${selectedTier ?? ''}`}
-        isOpen={isBatchImportOpen && canManage}
-        mrxShared={mrxShared}
-        initialPriceTier={mrxShared ? selectedTier : undefined}
-        catalogInspectionDate={mrxShared ? inspectionDate : undefined}
-        onClose={() => setIsBatchImportOpen(false)}
-        onImportSuccess={afterSaved}
-      />
+      {isBatchImportOpen && canManage && (
+        <Suspense fallback={null}>
+          <DishBomBatchImportModal
+            key={`${operationalMode}:${selectedTier ?? ''}`}
+            isOpen={true}
+            mrxShared={mrxShared}
+            initialPriceTier={mrxShared ? selectedTier : undefined}
+            catalogInspectionDate={mrxShared ? inspectionDate : undefined}
+            onClose={() => setIsBatchImportOpen(false)}
+            onImportSuccess={afterSaved}
+          />
+        </Suspense>
+      )}
     </WorkspaceFrame.Root>
   );
 }

@@ -1,11 +1,14 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ChefHat, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../../store/useAuth';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { InlineBanner } from '../../components/ui/inline-banner';
+import { getServerWarmupStatus, subscribeServerWarmup } from '../../api/serverWarmup';
 import type { OperationalMode, UserInfo } from '../../types';
+
+const SLOW_SUBMIT_NOTICE_MS = 3000;
 
 interface LoginPageProps {
   isReturnDestinationEligible?: (user: UserInfo, mode: OperationalMode, pathname: string, search: string) => boolean;
@@ -17,14 +20,27 @@ export function LoginPage({ isReturnDestinationEligible }: LoginPageProps) {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSubmitSlow, setIsSubmitSlow] = useState(false);
+  const warmupStatus = useSyncExternalStore(subscribeServerWarmup, getServerWarmupStatus, () => 'idle');
   const { login } = useAuth();
   const navigate = useNavigate();
   const { state } = useLocation();
   const [loginNotice] = useState(() => sessionStorage.getItem('ipc_login_notice'));
 
+  useEffect(() => {
+    if (!isSubmitting) return;
+    const timer = window.setTimeout(() => {
+      setIsSubmitSlow(true);
+    }, SLOW_SUBMIT_NOTICE_MS);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [isSubmitting]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setIsSubmitSlow(false);
     setIsSubmitting(true);
 
     try {
@@ -45,11 +61,12 @@ export function LoginPage({ isReturnDestinationEligible }: LoginPageProps) {
       setError(msg);
     } finally {
       setIsSubmitting(false);
+      setIsSubmitSlow(false);
     }
   };
 
   return (
-    <div className="flex min-h-dvh w-screen items-center justify-center bg-slate-100/70 p-4">
+    <div className="flex min-h-dvh w-full items-center justify-center bg-slate-100/70 p-4">
       <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-7 shadow-sm">
         {/* Header */}
         <div className="mb-6 flex flex-col items-center text-center">
@@ -64,15 +81,21 @@ export function LoginPage({ isReturnDestinationEligible }: LoginPageProps) {
           </p>
         </div>
 
-        {loginNotice && <InlineBanner variant="info">{loginNotice}</InlineBanner>}
+        {loginNotice && <InlineBanner variant="info" className="mb-4">{loginNotice}</InlineBanner>}
+        {isSubmitting && isSubmitSlow ? (
+          <InlineBanner variant="info" title="Đang thiết lập kết nối máy chủ" className="mb-4">
+            Máy chủ đang khởi động lại, quá trình xác thực có thể mất thêm vài chục giây. Vui lòng giữ nguyên trang và chờ trong giây lát.
+          </InlineBanner>
+        ) : !error && warmupStatus === 'slow' ? (
+          <InlineBanner variant="info" title="Hệ thống đang khởi động máy chủ" className="mb-4">
+            Quá trình thiết lập kết nối có thể mất khoảng 30–50 giây. Bạn có thể nhập sẵn thông tin tài khoản, hệ thống sẽ sẵn sàng ngay khi hoàn tất.
+          </InlineBanner>
+        ) : null}
         {/* Error Feedback */}
         {error && (
-          <div
-            role="alert"
-            className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-700"
-          >
+          <InlineBanner variant="error" title="Đăng nhập thất bại" className="mb-4">
             {error}
-          </div>
+          </InlineBanner>
         )}
 
         {/* Form */}
@@ -86,6 +109,7 @@ export function LoginPage({ isReturnDestinationEligible }: LoginPageProps) {
             </label>
             <Input
               id="username"
+              autoComplete="username"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               placeholder="Nhập tên tài khoản"
@@ -106,6 +130,7 @@ export function LoginPage({ isReturnDestinationEligible }: LoginPageProps) {
               <Input
                 id="password"
                 type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"

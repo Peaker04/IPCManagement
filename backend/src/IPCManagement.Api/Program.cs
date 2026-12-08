@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Text;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
@@ -27,18 +28,29 @@ var environmentName = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT
 var isDevelopmentEnvironment = string.Equals(
     environmentName, Environments.Development, StringComparison.OrdinalIgnoreCase);
 
+var disableFileSinkEnv = Environment.GetEnvironmentVariable("LOGGING_DISABLE_FILE_SINK");
+var isRenderRuntime = string.Equals(
+    Environment.GetEnvironmentVariable("RENDER"), "true", StringComparison.OrdinalIgnoreCase);
+var disableFileSink = string.Equals(disableFileSinkEnv, "true", StringComparison.OrdinalIgnoreCase)
+    || string.Equals(disableFileSinkEnv, "1", StringComparison.Ordinal)
+    || (!isDevelopmentEnvironment && isRenderRuntime);
+
 var loggerConfiguration = new LoggerConfiguration()
     .MinimumLevel.Information()
     .MinimumLevel.Override("Microsoft", LogEventLevel.Warning)
     .MinimumLevel.Override("Microsoft.Hosting.Lifetime", LogEventLevel.Information)
     .MinimumLevel.Override("Microsoft.EntityFrameworkCore.Database.Command", LogEventLevel.Warning)
-    .Enrich.FromLogContext()
-    // Ghi file chạy nền để I/O đĩa không chặn request thread.
-    .WriteTo.Async(sink => sink.File(
+    .Enrich.FromLogContext();
+
+if (!disableFileSink)
+{
+    // Ghi file chạy nền để I/O đĩa không chặn request thread (tự tắt trên container đĩa tạm như Render).
+    loggerConfiguration.WriteTo.Async(sink => sink.File(
         formatter: new CompactJsonFormatter(),
         path: "logs/ipc-.jsonl",
         rollingInterval: RollingInterval.Day,
         retainedFileCountLimit: 30));
+}
 
 if (isDevelopmentEnvironment)
 {
@@ -251,6 +263,15 @@ builder.Services.AddResponseCompression(options =>
 {
     options.EnableForHttps = true;
     options.Providers.Add<Microsoft.AspNetCore.ResponseCompression.BrotliCompressionProvider>();
+    options.Providers.Add<Microsoft.AspNetCore.ResponseCompression.GzipCompressionProvider>();
+});
+builder.Services.Configure<Microsoft.AspNetCore.ResponseCompression.BrotliCompressionProviderOptions>(options =>
+{
+    options.Level = CompressionLevel.Fastest;
+});
+builder.Services.Configure<Microsoft.AspNetCore.ResponseCompression.GzipCompressionProviderOptions>(options =>
+{
+    options.Level = CompressionLevel.Fastest;
 });
 
 // ── FluentValidation ────────────────────────────────────────────────────────
@@ -399,8 +420,6 @@ app.UseRateLimiter();
 app.UseAuthorization();
 app.MapControllers();
 
-await WarmAuthPathAsync(app.Services);
-
 app.Lifetime.ApplicationStarted.Register(() =>
 {
     Log.Information("IPC Management API started in {Environment}", app.Environment.EnvironmentName);
@@ -414,10 +433,18 @@ app.Lifetime.ApplicationStarted.Register(() =>
             Log.Information("Swagger UI available at {SwaggerUrl}", $"{url.TrimEnd('/')}/swagger");
         }
     }
+
+    // Chạy làm ấm auth/EF nền sau khi Kestrel đã mở cổng để rút ngắn thời gian phản hồi /health/live khi cold start.
+    _ = Task.Run(() => WarmAuthPathAsync(app.Services, app.Lifetime.ApplicationStopping));
 });
 
-static async Task WarmAuthPathAsync(IServiceProvider services)
+static async Task WarmAuthPathAsync(IServiceProvider services, CancellationToken cancellationToken)
 {
+    if (cancellationToken.IsCancellationRequested)
+    {
+        return;
+    }
+
     var startedAt = System.Diagnostics.Stopwatch.StartNew();
     try
     {
@@ -429,6 +456,11 @@ static async Task WarmAuthPathAsync(IServiceProvider services)
 
         // Compile the login query/provider path without reading a real account.
         await userRepository.FindByUsernameAsync($"__auth_warmup_{Guid.NewGuid():N}");
+
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
 
         // JIT token and response serialization paths without creating a session or DB row.
         var warmupUser = new IPCManagement.Api.Features.Auth.Contracts.UserInfoDto
@@ -454,6 +486,10 @@ static async Task WarmAuthPathAsync(IServiceProvider services)
                 .SuccessResult(warmupResponse));
 
         Log.Information("Auth cold path warmed in {ElapsedMs} ms", startedAt.Elapsed.TotalMilliseconds);
+    }
+    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+    {
+        // App đang dừng, bỏ qua warmup nền.
     }
     catch (Exception ex)
     {

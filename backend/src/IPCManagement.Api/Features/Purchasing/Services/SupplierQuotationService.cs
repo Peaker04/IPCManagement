@@ -22,6 +22,7 @@ public class SupplierQuotationService : ISupplierQuotationService
             ?? throw new ArgumentException("Nguyên liệu không hợp lệ.");
 
         var quotations = await _context.Supplierquotations
+            .AsNoTracking()
             .Include(q => q.Supplier)
             .Include(q => q.Ingredient)
             .Where(q => q.IngredientId == ingredientIdBytes)
@@ -39,11 +40,20 @@ public class SupplierQuotationService : ISupplierQuotationService
             ?? throw new ArgumentException("Nguyên liệu không hợp lệ.");
 
         var baseQuery = _context.Supplierquotations
+            .AsNoTracking()
             .Include(q => q.Supplier)
             .Include(q => q.Ingredient)
             .Where(q => q.IngredientId == ingredientIdBytes);
 
         var totalCount = await baseQuery.CountAsync(cancellationToken);
+        if (totalCount == 0)
+        {
+            return PagedResponseDto<SupplierQuotationDto>.Create(
+                [],
+                totalCount,
+                query.PageNumber,
+                query.PageSize);
+        }
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var bestQuotationIdBytes = await baseQuery
             .Where(q => q.IsActive != false
@@ -77,6 +87,7 @@ public class SupplierQuotationService : ISupplierQuotationService
             ?? throw new ArgumentException("Nhà cung cấp không hợp lệ.");
 
         var quotations = await _context.Supplierquotations
+            .AsNoTracking()
             .Include(q => q.Supplier)
             .Include(q => q.Ingredient)
             .Where(q => q.SupplierId == supplierIdBytes)

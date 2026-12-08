@@ -56,11 +56,14 @@ public sealed class ReconciliationReportsService(
                 .Where(m => request.WeekTo == null || m.WeekStartDate <= request.WeekTo);
             pendingChanges = await amendments.CountAsync(token);
             queueCounts["PENDING_SOURCE_CHANGE"] = pendingChanges.Value;
-            foreach (var amendment in await amendments.OrderBy(m => m.CreatedAt).ThenBy(m => m.MenuAmendmentId).Skip(queueSkip).Take(queuePage.PageSize).ToListAsync(token))
-                items.Add(new("PENDING_SOURCE_CHANGE", GuidHelper.ToGuidString(amendment.MenuAmendmentId),
-                    $"Thay đổi nguồn: {amendment.Reason}", $"Tuần {amendment.WeekStartDate:dd/MM/yyyy}",
-                    $"/approvals?targetType=mrx-source-change&targetId={GuidHelper.ToGuidString(amendment.MenuAmendmentId)}",
-                    amendment.CreatedAt, "MANAGER", "OWN_ACTION"));
+            if (pendingChanges.Value > queueSkip)
+            {
+                foreach (var amendment in await amendments.OrderBy(m => m.CreatedAt).ThenBy(m => m.MenuAmendmentId).Skip(queueSkip).Take(queuePage.PageSize).ToListAsync(token))
+                    items.Add(new("PENDING_SOURCE_CHANGE", GuidHelper.ToGuidString(amendment.MenuAmendmentId),
+                        $"Thay đổi nguồn: {amendment.Reason}", $"Tuần {amendment.WeekStartDate:dd/MM/yyyy}",
+                        $"/approvals?targetType=mrx-source-change&targetId={GuidHelper.ToGuidString(amendment.MenuAmendmentId)}",
+                        amendment.CreatedAt, "MANAGER", "OWN_ACTION"));
+            }
         }
 
         if (canIssue || canDecide)
@@ -71,10 +74,13 @@ public sealed class ReconciliationReportsService(
                 select delta;
             pendingDeltas = await deltas.CountAsync(token);
             queueCounts["PENDING_DELTA"] = pendingDeltas.Value;
-            foreach (var delta in await deltas.OrderBy(d => d.CreatedAt).ThenBy(d => d.SourceDeltaId).Skip(queueSkip).Take(queuePage.PageSize).ToListAsync(token))
-                items.Add(new("PENDING_DELTA", GuidHelper.ToGuidString(delta.SourceDeltaId), "Biến động nguồn lịch sử",
-                    $"Ngày {delta.ServiceDate:dd/MM/yyyy}", null,
-                    delta.CreatedAt, "WAREHOUSE", "READ_ONLY"));
+            if (pendingDeltas.Value > queueSkip)
+            {
+                foreach (var delta in await deltas.OrderBy(d => d.CreatedAt).ThenBy(d => d.SourceDeltaId).Skip(queueSkip).Take(queuePage.PageSize).ToListAsync(token))
+                    items.Add(new("PENDING_DELTA", GuidHelper.ToGuidString(delta.SourceDeltaId), "Biến động nguồn lịch sử",
+                        $"Ngày {delta.ServiceDate:dd/MM/yyyy}", null,
+                        delta.CreatedAt, "WAREHOUSE", "READ_ONLY"));
+            }
         }
 
         if (canDecide)

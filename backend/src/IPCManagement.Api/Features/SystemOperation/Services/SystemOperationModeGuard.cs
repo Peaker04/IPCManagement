@@ -1,12 +1,15 @@
 using IPCManagement.Api.Data;
-using Microsoft.EntityFrameworkCore;
-
 using IPCManagement.Api.Exceptions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace IPCManagement.Api.Features.SystemOperation.Services;
 
-public sealed class SystemOperationModeGuard(IpcManagementContext context)
+public sealed class SystemOperationModeGuard(IpcManagementContext context, IMemoryCache? cache = null)
 {
+    private const string ReadCacheKey = "system-operation-mode:snapshot";
+    private static readonly TimeSpan ReadCacheTtl = TimeSpan.FromSeconds(3);
+
     public async Task<SystemOperationSnapshot> ReadRequiredAsync(CancellationToken cancellationToken = default)
     {
         var rows = await context.Systemoperationmodes.AsNoTracking().OrderBy(x => x.Id).Take(2).ToListAsync(cancellationToken);
@@ -15,6 +18,22 @@ public sealed class SystemOperationModeGuard(IpcManagementContext context)
         var row = rows[0];
         return new(row.Mode, row.Version, row.UpdatedAt);
     }
+
+    public async Task<SystemOperationSnapshot> ReadForReadRequestAsync(CancellationToken cancellationToken = default)
+    {
+        if (cache is not null && cache.TryGetValue(ReadCacheKey, out SystemOperationSnapshot? cached) && cached is not null)
+        {
+            return cached;
+        }
+
+        var snapshot = await ReadRequiredAsync(cancellationToken);
+        cache?.Set(ReadCacheKey, snapshot, ReadCacheTtl);
+        return snapshot;
+    }
+
+    public void InvalidateCache() => InvalidateCache(cache);
+
+    public static void InvalidateCache(IMemoryCache? memoryCache) => memoryCache?.Remove(ReadCacheKey);
 
     public async Task ValidateAsync(string operationKey, long expectedVersion, OperationDisposition disposition, CancellationToken cancellationToken = default)
     {

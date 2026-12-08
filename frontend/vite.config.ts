@@ -1,19 +1,52 @@
 import { defineConfig } from 'vitest/config'
+import type { Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'path'
 
+function preloadInterFonts(): Plugin {
+  return {
+    name: 'ipc-preload-inter-fonts',
+    transformIndexHtml: {
+      order: 'post',
+      handler(html, ctx) {
+        if (!ctx.bundle) return html;
+        const tags = Object.values(ctx.bundle)
+          .filter(
+            (asset) =>
+              asset.type === 'asset' &&
+              /inter-(vietnamese|latin)-wght-normal.*\.woff2$/.test(asset.fileName)
+          )
+          .map((asset) => ({
+            tag: 'link',
+            attrs: {
+              rel: 'preload',
+              as: 'font',
+              type: 'font/woff2',
+              crossorigin: '',
+              href: `/${asset.fileName}`,
+            },
+            injectTo: 'head' as const,
+          }));
+        return { html, tags };
+      },
+    },
+  };
+}
+
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), preloadInterFonts()],
   build: {
     manifest: true,
     rollupOptions: {
       output: {
         manualChunks(id) {
           if (id.includes('node_modules')) {
-            if (id.includes('lucide-react')) return 'vendor-icons';
-            if (id.includes('react-router') || id.includes('react-dom') || id.includes('react')) return 'vendor-react';
+            if (/[\\/]node_modules[\\/]lucide-react[\\/]/.test(id)) return 'vendor-icons';
+            if (/[\\/]node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/.test(id)) {
+              return 'vendor-react';
+            }
           }
         },
       },
@@ -32,11 +65,19 @@ export default defineConfig({
         target: process.env.VITE_PROXY_TARGET ?? 'http://127.0.0.1:5262',
         changeOrigin: true,
       },
+      '/health': {
+        target: process.env.VITE_PROXY_TARGET ?? 'http://127.0.0.1:5262',
+        changeOrigin: true,
+      },
     },
   },
   preview: {
     proxy: {
       '/api': {
+        target: process.env.VITE_PROXY_TARGET ?? 'http://127.0.0.1:5262',
+        changeOrigin: true,
+      },
+      '/health': {
         target: process.env.VITE_PROXY_TARGET ?? 'http://127.0.0.1:5262',
         changeOrigin: true,
       },
