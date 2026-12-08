@@ -52,14 +52,19 @@ public partial class DishCatalogTests
                 var ns = worksheet.Name.Namespace;
                 using var workbookStream = archive.GetEntry("xl/workbook.xml")!.Open();
                 var workbook = XDocument.Load(workbookStream);
+                workbook.Descendants(ns + "sheet")
+                    .Single(sheet => (string?)sheet.Attribute("name") == "DANH_MUC")
+                    .Attribute("state")!.Value.Should().Be("hidden", "DANH_MUC must remain hidden while powering dropdown ranges");
                 var ingredientRange = workbook.Descendants(ns + "definedName")
                     .Single(name => name.Value.StartsWith("'DANH_MUC'!$A$2:$A$", StringComparison.Ordinal));
                 worksheet.Descendants(ns + "dataValidation")
                     .Single(validation => ((string?)validation.Attribute("sqref"))!.StartsWith("B5:", StringComparison.Ordinal))
                     .Element(ns + "formula1")!.Value.Should().Be((string?)ingredientRange.Attribute("name"));
                 using var catalogStream = archive.GetEntry("xl/worksheets/sheet3.xml")!.Open();
-                XDocument.Load(catalogStream).Descendants(ns + "t").Select(cell => cell.Value)
-                    .Should().Contain("Nguyên liệu BOM [Mã: ING-BOM]");
+                var catalogTexts = XDocument.Load(catalogStream).Descendants(ns + "t").Select(cell => cell.Value).ToList();
+                catalogTexts.Should().Contain("Nguyên liệu BOM")
+                    .And.NotContain("Nguyên liệu BOM [Mã: ING-BOM]")
+                    .And.Contain("ING-BOM");
             }
 
             var reader = new XlsxWorkbookReader();

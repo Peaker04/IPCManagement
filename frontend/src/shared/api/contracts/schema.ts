@@ -14705,6 +14705,8 @@ export interface components {
             readonly bomScope: string;
             readonly canCommit: boolean;
             /** Format: int32 */
+            readonly createdDishes: number;
+            /** Format: int32 */
             readonly createdRows: number;
             readonly customerId?: string | null;
             /** Format: int32 */
@@ -14761,6 +14763,7 @@ export interface components {
             readonly action: string;
             readonly dishCode: string;
             readonly dishName: string;
+            readonly dishType?: string | null;
             /** Format: date */
             readonly effectiveFrom: string;
             /** Format: date */
@@ -15025,6 +15028,7 @@ export interface components {
             /** Format: double */
             readonly grossQtyPerServing: number;
             readonly ingredientId: string;
+            readonly note?: string | null;
             /** Format: double */
             readonly priceTierAmount?: number | null;
             readonly reason?: string | null;
@@ -15033,10 +15037,11 @@ export interface components {
             readonly wasteRatePercent: number;
         };
         readonly CreateDishRequest: {
-            readonly dishCode: string;
+            readonly dishCode?: string | null;
             readonly dishGroup?: string | null;
             readonly dishName: string;
             readonly dishType?: string | null;
+            readonly initialBomLines?: readonly components["schemas"]["CreateDishBomLineRequest"][] | null;
         };
         readonly CreateEmployeeRequest: {
             readonly fullName: string;
@@ -15695,6 +15700,7 @@ export interface components {
             readonly ingredient: components["schemas"]["Ingredient"];
             /** Format: byte */
             readonly ingredientId: string;
+            readonly note?: string | null;
             /** Format: double */
             readonly priceTierAmount: number;
             readonly unit: components["schemas"]["Unit"];
@@ -15720,6 +15726,7 @@ export interface components {
             readonly ingredientCode: string;
             readonly ingredientId: string;
             readonly ingredientName: string;
+            readonly note?: string | null;
             /** Format: double */
             readonly priceTierAmount: number;
             /** Format: double */
@@ -15870,6 +15877,7 @@ export interface components {
             readonly dessert?: string | null;
             readonly fruit?: string | null;
             readonly main?: string | null;
+            readonly pickle?: string | null;
             readonly rau?: string | null;
             readonly sub1?: string | null;
             readonly sub2?: string | null;
@@ -21231,6 +21239,7 @@ export interface components {
             /** Format: double */
             readonly grossQtyPerServing?: number | null;
             readonly ingredientId?: string | null;
+            readonly note?: string | null;
             /** Format: double */
             readonly priceTierAmount?: number | null;
             readonly reason?: string | null;

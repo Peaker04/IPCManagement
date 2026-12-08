@@ -1051,8 +1051,8 @@ public sealed class Phase30InactiveReconciliationOwnerTests
             };
         }
 
-        // PreparationGroupCode, ServiceShiftNames and the supplemental/allocation tables participate in full reconstruction; no cells are excluded.
-        private const string ExpectedScalarSchemaHash = "0F8E43EE0742DDE2F8DE8F0ACFEBC8CA933BBF8E65F11C337E0797CC3F9B0807";
+        // PreparationGroupCode, ServiceShiftNames, DishBom.Note and the supplemental/allocation tables participate in full reconstruction; no cells are excluded.
+        private const string ExpectedScalarSchemaHash = "740E026E2E8E7A2A7745C6CC6A50679112D01298AA296F44E62CFAD7FB6EDABE";
 
         private sealed record EntityMapping(IEntityType Entity, string Table, StoreObjectIdentifier Store);
 

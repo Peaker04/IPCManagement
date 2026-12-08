@@ -11,6 +11,7 @@ public sealed class DishBomTemplateService : IDishBomTemplateService
 {
     private const int BlankBomRowsPerDish = 8;
     private const int MrxBlankBomRowsPerDish = 5;
+    internal const int BlankTemplateRowCount = 300;
     private readonly IpcManagementContext _context;
 
     public DishBomTemplateService(IpcManagementContext context)
@@ -83,6 +84,18 @@ public sealed class DishBomTemplateService : IDishBomTemplateService
             }
         }
 
+        else if (templateType == "blank")
+        {
+            AddBlankBomRows(
+                rows,
+                string.Empty,
+                string.Empty,
+                priceTier,
+                customerCode,
+                today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                count: BlankTemplateRowCount);
+        }
+
         if (templateType != "blank" && templateType != "mrx-missing")
         {
             var dishesQuery = _context.Dishes
@@ -145,7 +158,7 @@ public sealed class DishBomTemplateService : IDishBomTemplateService
                         line.EffectiveFrom.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                         line.EffectiveTo?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty,
                         line.BomStatus,
-                        string.Empty,
+                        line.Note ?? string.Empty,
                         line.Ingredient.IngredientCode,
                         line.Unit.UnitCode
                     ]);
@@ -156,12 +169,21 @@ public sealed class DishBomTemplateService : IDishBomTemplateService
         var ingredients = await _context.Ingredients
             .AsNoTracking()
             .Where(item => item.IsActive ?? true)
-            .OrderBy(item => item.IngredientName)
-            .ThenBy(item => item.IngredientCode)
-            .Select(item => new { item.IngredientName, item.IngredientCode })
+            .Select(item => new
+            {
+                item.IngredientName,
+                item.IngredientCode,
+                UnitCode = item.Unit != null ? item.Unit.UnitCode : string.Empty,
+                UnitName = item.Unit != null ? item.Unit.UnitName : string.Empty
+            })
             .ToListAsync(cancellationToken);
-        var ingredientNames = ingredients.Select(item =>
-            BomTemplateWorkbookBuilder.FormatIngredientOption(item.IngredientName, item.IngredientCode)).ToList();
+        var ingredientCatalog = BomTemplateWorkbookBuilder.BuildIngredientCatalogEntries(
+            ingredients.Select(item => (
+                item.IngredientName,
+                item.IngredientCode,
+                string.IsNullOrWhiteSpace(item.UnitCode) && string.IsNullOrWhiteSpace(item.UnitName)
+                    ? string.Empty
+                    : BomUnitDisplayPolicy.Format(item.UnitCode, item.UnitName))));
         var units = await _context.Units
             .AsNoTracking()
             .OrderBy(item => item.UnitName)
@@ -180,8 +202,10 @@ public sealed class DishBomTemplateService : IDishBomTemplateService
             $"{scope} / {scopeDescription}",
             today,
             rows,
-            ingredientNames,
-            unitOptions, editableRows: query.MrxShared);
+            unitOptions: unitOptions,
+            editableRows: query.MrxShared,
+            ingredientCatalog: ingredientCatalog,
+            blankTemplate: templateType == "blank");
         return (content, TemplateFileNames.Bom(customerCode, priceTier, scopeLabel));
     }
 

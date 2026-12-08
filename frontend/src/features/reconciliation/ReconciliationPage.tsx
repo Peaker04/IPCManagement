@@ -1,22 +1,28 @@
-import { useState } from 'react';
+import { Suspense, lazy, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { LocalFindBar } from '../../components/workbench/LocalFindBar';
 import { TelemetrySubbar } from '../../components/workbench/TelemetrySubbar';
 import { StateBoundary, type StateBoundaryProps } from '../../components/workbench/StateBoundary';
 import { WorkspaceFrame } from '../../components/workbench/WorkspaceFrame';
+import { WorkbenchSkeleton } from '../../components/workbench/WorkbenchSkeleton';
 import { Button } from '../../components/ui/button';
 import { Tabs } from '../../components/ui/tabs';
 import { InlineBanner } from '../../components/ui/inline-banner';
 import { ApiError } from '../../api/client';
 import { downloadAuthenticatedFile } from '../../utils/fileDownload';
-import { ReconciliationReportTables } from './ReconciliationReportTables';
 import { ReconciliationBatchPicker } from '../../components/workbench/ReconciliationBatchPicker';
 import { ReconciliationLifecycleStrip } from './ReconciliationLifecycleStrip';
 import { ReconciliationBlockerStrip } from './ReconciliationBlockerStrip';
 import { ReconciliationCompletionModal } from './ReconciliationCompletionModal';
 import { ReconciliationLinesBranch } from './branches/ReconciliationLinesBranch';
 import { ReconciliationHeaderBranch } from './branches/ReconciliationHeaderBranch';
-import { MrxBatchDishesModal } from '../../components/workbench/MrxBatchDishesModal';
+
+const ReconciliationReportTables = lazy(() =>
+  import('./ReconciliationReportTables').then((m) => ({ default: m.ReconciliationReportTables }))
+);
+const MrxBatchDishesModal = lazy(() =>
+  import('../../components/workbench/MrxBatchDishesModal').then((m) => ({ default: m.MrxBatchDishesModal }))
+);
 import { toVietnameseDate } from '../../utils/dates';
 import { useReconciliationWorkspace } from './hooks/useReconciliationWorkspace';
 import { useAuth } from '../../store/useAuth';
@@ -353,29 +359,30 @@ export function ReconciliationPage() {
           onStatusFilterChange={setLineStatusFilter}
           hasBatch={Boolean(batchId || data)}
         /> : <StateBoundary {...bodyState}>
-
-          <ReconciliationReportTables
-              activeTab={activeReportTab}
-              batchId={batchId}
-              isReportLoading={reports.isReportLoading}
-              hasExactReport={reports.hasExactReport}
-              reportError={reports.reportError}
-              onRetry={() => { void reports.reloadReport(); }}
-              variancesReport={reports.variancesReport}
-              transactionsReport={reports.transactionsReport}
-              transactionPage={reports.transactionPage}
-              onTransactionPageChange={reports.setTransactionPage}
-              auditReport={reports.auditReport}
-              auditPage={reports.auditPage}
-              auditSearch={reports.auditSearch}
-              sourceTotalCount={reports.sourceTotalCount}
-              onAuditPageChange={reports.setAuditPage}
-              completedReport={reports.completedReport}
-              completedPage={reports.completedPage}
-              onCompletedPageChange={reports.setCompletedPage}
-              sourceChanges={reports.sourceChanges}
-              auditSubTab={auditSubTab}
-            />
+          <Suspense fallback={<WorkbenchSkeleton geometry={{ kind: 'table', rows: 8, columns: 6 }} />}>
+            <ReconciliationReportTables
+                activeTab={activeReportTab}
+                batchId={batchId}
+                isReportLoading={reports.isReportLoading}
+                hasExactReport={reports.hasExactReport}
+                reportError={reports.reportError}
+                onRetry={() => { void reports.reloadReport(); }}
+                variancesReport={reports.variancesReport}
+                transactionsReport={reports.transactionsReport}
+                transactionPage={reports.transactionPage}
+                onTransactionPageChange={reports.setTransactionPage}
+                auditReport={reports.auditReport}
+                auditPage={reports.auditPage}
+                auditSearch={reports.auditSearch}
+                sourceTotalCount={reports.sourceTotalCount}
+                onAuditPageChange={reports.setAuditPage}
+                completedReport={reports.completedReport}
+                completedPage={reports.completedPage}
+                onCompletedPageChange={reports.setCompletedPage}
+                sourceChanges={reports.sourceChanges}
+                auditSubTab={auditSubTab}
+              />
+          </Suspense>
         </StateBoundary>}
       </WorkspaceFrame.Body>
 
@@ -383,12 +390,16 @@ export function ReconciliationPage() {
         customerId={selectedCustomerId} month={selectedMonth} selectedBatchId={batchId}
         onClose={() => setIsBatchPickerOpen(false)} onSelect={batch => { handleSelectBatch(batch); setIsBatchPickerOpen(false); }} />}
 
-      <MrxBatchDishesModal
-        isOpen={isDishesModalOpen && canUseBatchActions}
-        onClose={() => setIsDishesModalOpen(false)}
-        batchId={batchId}
-        customerName={data?.customerName}
-      />
+      {isDishesModalOpen && canUseBatchActions && (
+        <Suspense fallback={null}>
+          <MrxBatchDishesModal
+            isOpen={true}
+            onClose={() => setIsDishesModalOpen(false)}
+            batchId={batchId}
+            customerName={data?.customerName}
+          />
+        </Suspense>
+      )}
 
       <ReconciliationCompletionModal
         isOpen={isCompleteOpen}

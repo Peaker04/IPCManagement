@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ShieldAlert } from 'lucide-react';
 import { Button } from '../../components/ui/button';
@@ -5,8 +6,23 @@ import { useAuth } from '../../store/useAuth';
 
 export function ForbiddenPage() {
   const navigate = useNavigate();
-  const { landingPath, operationalMode, hasRole } = useAuth();
+  const { landingPath, operationalMode, hasRole, logout } = useAuth();
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
   const isAdmin = hasRole(['Admin', 'ADMIN', 'Quản trị viên']);
+  const canReturnHome = Boolean(landingPath && landingPath !== '/forbidden');
+
+  const handleLogout = async () => {
+    if (isLoggingOut) return;
+    setIsLoggingOut(true);
+    try {
+      await logout();
+    } catch {
+      // AuthProvider clears local session state in finally even if revoke fails.
+    } finally {
+      setIsLoggingOut(false);
+      navigate('/login', { replace: true });
+    }
+  };
 
   return (
     <div className="flex h-full w-full flex-col items-center justify-center p-8 text-center bg-white">
@@ -23,16 +39,27 @@ export function ForbiddenPage() {
         Tài khoản của bạn không có đủ thẩm quyền truy cập vào phân hệ này, hoặc phân hệ không thuộc chế độ vận hành hiện tại. Hiện đang ở chế độ: <strong className="text-slate-700">{operationalMode === 'MATERIAL_RECONCILIATION' ? 'Đối soát MRX' : 'Mặc định (DEFAULT)'}</strong>.
       </p>
       <div className="flex flex-wrap items-center justify-center gap-2">
-        <Button variant="outline" size="sm" onClick={() => navigate(-1)}>
+        <Button variant="outline" size="sm" disabled={isLoggingOut} onClick={() => navigate(-1)}>
           Quay lại
         </Button>
         {isAdmin && (
-          <Button variant="outline" size="sm" onClick={() => navigate('/settings/advanced?view=mode')}>
+          <Button variant="outline" size="sm" disabled={isLoggingOut} onClick={() => navigate('/settings/advanced?view=mode')}>
             Cấu hình chế độ vận hành
           </Button>
         )}
-        <Button variant="default" size="sm" onClick={() => navigate(landingPath)}>
-          Về bàn điều hành
+        {canReturnHome && (
+          <Button variant="default" size="sm" disabled={isLoggingOut} onClick={() => navigate(landingPath)}>
+            Về bàn điều hành
+          </Button>
+        )}
+        <Button
+          variant={canReturnHome ? 'outline' : 'default'}
+          size="sm"
+          loading={isLoggingOut}
+          loadingText="Đang đăng xuất..."
+          onClick={() => void handleLogout()}
+        >
+          Đăng xuất
         </Button>
       </div>
     </div>

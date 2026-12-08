@@ -149,6 +149,7 @@ public class ImportedCustomComponentsDto
     public string? Sub2 { get; set; }
     public string? Rau { get; set; }
     public string? Canh { get; set; }
+    public string? Pickle { get; set; }
     public string? Fruit { get; set; }
     public string? Dessert { get; set; }
 }

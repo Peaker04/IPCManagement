@@ -111,6 +111,7 @@ public sealed class DishBomService : IDishBomService
             BomStatus = bomStatus,
             EffectiveFrom = effectiveFrom,
             EffectiveTo = dto.EffectiveTo,
+            Note = DishBomPolicy.NormalizeNote(dto.Note),
             Ingredient = ingredient,
             Unit = unit
         };
@@ -155,6 +156,7 @@ public sealed class DishBomService : IDishBomService
         var targetEffectiveFrom = dto.EffectiveFrom ?? entity.EffectiveFrom;
         var targetEffectiveTo = dto.EffectiveTo ?? entity.EffectiveTo;
         var targetStatus = DishBomPolicy.NormalizeStatus(dto.BomStatus, entity.BomStatus);
+        var targetNote = dto.Note is null ? entity.Note : DishBomPolicy.NormalizeNote(dto.Note);
 
         if (!string.IsNullOrWhiteSpace(dto.IngredientId))
         {
@@ -212,7 +214,8 @@ public sealed class DishBomService : IDishBomService
             targetPriceTier != entity.PriceTierAmount ||
             targetGrossQty != entity.GrossQtyPerServing ||
             targetWasteRate != entity.WasteRatePercent ||
-            targetEffectiveFrom != entity.EffectiveFrom;
+            targetEffectiveFrom != entity.EffectiveFrom ||
+            !string.Equals(targetNote, entity.Note, StringComparison.Ordinal);
         var shouldCreateNewVersion = DishBomPolicy.IsPublished(entity) && versionedFieldsChanged;
 
         if (shouldCreateNewVersion)
@@ -256,6 +259,7 @@ public sealed class DishBomService : IDishBomService
                 BomStatus = targetStatus,
                 EffectiveFrom = targetEffectiveFrom,
                 EffectiveTo = targetEffectiveTo,
+                Note = targetNote,
                 Ingredient = targetIngredient,
                 Unit = targetUnit
             };
@@ -293,6 +297,7 @@ public sealed class DishBomService : IDishBomService
         entity.BomStatus = targetStatus;
         entity.EffectiveFrom = targetEffectiveFrom;
         entity.EffectiveTo = targetEffectiveTo;
+        entity.Note = targetNote;
 
         AddBomAdjustmentIfNeeded(entity.BomId, oldGrossQty, targetGrossQty, oldWasteRate, targetWasteRate, dto.Reason, userId);
 
@@ -354,6 +359,7 @@ public sealed class DishBomService : IDishBomService
         BomStatusLabel = DishBomPolicy.MapStatusLabel(bom.BomStatus),
         EffectiveFrom = bom.EffectiveFrom,
         EffectiveTo = bom.EffectiveTo,
+        Note = bom.Note,
         ReferencePrice = bom.Ingredient.ReferencePrice
     };
 

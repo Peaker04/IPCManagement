@@ -2,7 +2,7 @@ import { StrictMode } from 'react';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { beforeEach, describe, it, expect, vi } from 'vitest';
-import { render, screen, act } from '@testing-library/react';
+import { render, screen, act, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { LoginPage } from '../features/auth/LoginPage';
@@ -541,6 +541,32 @@ describe('Auth Feature (FR-AUTH)', () => {
     expect(screen.getByRole('heading', { name: 'Truy cập bị từ chối' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Quay lại' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Về bàn điều hành' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Đăng xuất' })).toBeInTheDocument();
+  });
+
+  it('ForbiddenPage: hides Về bàn điều hành and navigates to /login on Đăng xuất when landingPath itself is /forbidden', async () => {
+    localStorage.setItem('ipc_v3_token', 'purchasing-token');
+    localStorage.setItem('ipc_v3_mode', 'MATERIAL_RECONCILIATION');
+    localStorage.setItem('ipc_v3_user', JSON.stringify({
+      userId: 'pur-1', username: 'thumua', fullName: 'Thu mua', roleCode: 'PURCHASING', roleName: 'Purchasing', isActive: true,
+      isAdminFullAccess: false, permissions: ['purchase.read'],
+    }));
+    vi.spyOn(systemApi, 'getOperationalMode').mockResolvedValue({
+      mode: 'MATERIAL_RECONCILIATION',
+      label: 'Đối soát MRX',
+      version: 9,
+      updatedAt: '2026-10-20T00:00:00Z',
+      reasonRequired: false,
+      capabilities: { navigation: [], pageTabs: {} },
+    });
+    vi.spyOn(authApi, 'logout').mockResolvedValue(undefined);
+    renderWithProviders(<LoginPage />, '/forbidden');
+
+    expect(screen.queryByRole('button', { name: 'Về bàn điều hành' })).not.toBeInTheDocument();
+    const logoutBtn = screen.getByRole('button', { name: 'Đăng xuất' });
+    await userEvent.click(logoutBtn);
+    await waitFor(() => expect(localStorage.getItem('ipc_v3_user')).toBeNull());
+    expect(await screen.findByLabelText(/Tên đăng nhập/i)).toBeInTheDocument();
   });
 
   it('Route 1: resolves exact MRX landing page for Coordinator, Warehouse, and Chef', () => {

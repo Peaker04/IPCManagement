@@ -52,9 +52,21 @@ export const MRX_SHIFT_OPTIONS: MrxShiftOption[] = [
   { value: 'AFTERNOON', label: 'Chiều' },
 ];
 
+export const DISH_TYPE_OPTIONS = [
+  'Món mặn chính',
+  'Món chay chính',
+  'Phụ 1',
+  'Phụ 2',
+  'Rau',
+  'Canh',
+  'Dưa món',
+  'Trái cây',
+  'Tráng miệng',
+] as const;
+
 export function getMrxDishSlotLabel(slot?: string | null): string {
   // Keep persisted slot categories aligned with WeeklyMenuImportSupport.ParsePersistedDishSlot; unknown is not main.
-  const labels: Record<string, string> = { main: 'Món chính', sub1: 'Phụ 1', sub2: 'Phụ 2', rau: 'Rau', canh: 'Canh', fruit: 'Trái cây', dessert: 'Tráng miệng' };
+  const labels: Record<string, string> = { main: 'Món chính', sub1: 'Phụ 1', sub2: 'Phụ 2', rau: 'Rau', canh: 'Canh', pickle: 'Dưa món', fruit: 'Trái cây', dessert: 'Tráng miệng' };
   const key = (slot ?? '').replace(/^(savory|vegetarian)-/, '');
   return labels[key] ?? `Chưa rõ phân loại (${slot || 'trống'})`;
 }

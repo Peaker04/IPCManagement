@@ -3,17 +3,18 @@ using IPCManagement.Api.Data.Transactions;
 using IPCManagement.Api.Helpers;
 using IPCManagement.Api.Models.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace IPCManagement.Api.Features.SystemOperation.Services;
 
-public sealed class SystemOperationModeInitializer(IpcManagementContext context, IEfTransactionRunner transactions)
+public sealed class SystemOperationModeInitializer(IpcManagementContext context, IEfTransactionRunner transactions, IMemoryCache? cache = null)
 {
     public async Task<InitializationResult> InitializeAsync(string actorId, CancellationToken cancellationToken = default)
     {
         var actor = GuidHelper.ParseGuidString(actorId) ?? throw new ArgumentException("actorId must be a valid GUID", nameof(actorId));
         try
         {
-            return await transactions.ExecuteAsync(
+            var result = await transactions.ExecuteAsync(
                 async operationToken =>
                 {
                     var existing = await ReadAuthorityAsync(operationToken);
@@ -26,6 +27,8 @@ public sealed class SystemOperationModeInitializer(IpcManagementContext context,
                 },
                 verifySucceeded: async verifyToken => await ReadAuthorityAsync(verifyToken) is not null,
                 cancellationToken: cancellationToken);
+            SystemOperationModeGuard.InvalidateCache(cache);
+            return result;
         }
         catch (DbUpdateException insertError)
         {
@@ -35,7 +38,11 @@ public sealed class SystemOperationModeInitializer(IpcManagementContext context,
             for (var attempt = 0; attempt < 5; attempt++)
             {
                 var winner = await ReadAuthorityAsync(cancellationToken);
-                if (winner is not null) return new InitializationResult(false, winner.Mode, winner.Version);
+                if (winner is not null)
+                {
+                    SystemOperationModeGuard.InvalidateCache(cache);
+                    return new InitializationResult(false, winner.Mode, winner.Version);
+                }
                 if (attempt < 4) await Task.Delay(TimeSpan.FromMilliseconds(20), cancellationToken);
             }
             throw new SystemOperationAuthorityException($"Không thể xác nhận chế độ vận hành sau khởi tạo đồng thời: {insertError.Message}");

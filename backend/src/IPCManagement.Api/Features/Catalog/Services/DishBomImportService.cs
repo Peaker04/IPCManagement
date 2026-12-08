@@ -66,28 +66,40 @@ public sealed class DishBomImportService : IDishBomImportService
                 priceTier = preview.PriceTier;
                 var batchCode = $"BOM-{priceTier:0}-{now:yyyyMMddHHmmss}";
                 validRows = parsedRows;
+                var createdDishes = 0;
                 var created = 0;
                 var updated = 0;
                 var archived = 0;
+                var importedDishes = new Dictionary<string, Dish>(StringComparer.OrdinalIgnoreCase);
                 var importedIngredients = new Dictionary<string, Ingredient>(StringComparer.OrdinalIgnoreCase);
                 foreach (var unitId in validRows
-                    .Where(row => row.Ingredient is null)
+                    .Where(row => !row.IsDishOnly && row.Ingredient is null)
                     .Select(row => row.Unit!.UnitId)
                     .DistinctBy(key => Convert.ToHexString(key))
                     .OrderBy(key => Convert.ToHexString(key)))
                     await IngredientUnitLock.AcquireAsync(_context, unitId, token);
                 foreach (var row in validRows)
                 {
+                    if (row.IsDishOnly)
+                    {
+                        if (string.Equals(row.Action, "create_dish", StringComparison.OrdinalIgnoreCase))
+                        {
+                            await CreateImportedDishAsync(row, importedDishes, () => createdDishes++, token);
+                        }
+                        continue;
+                    }
+
                     var effectiveFrom = row.EffectiveFrom;
                     var effectiveTo = row.EffectiveTo;
                     var status = DishBomPolicy.NormalizeStatus(row.BomStatus);
+                    var dish = row.Dish ?? await CreateImportedDishAsync(row, importedDishes, () => createdDishes++, token);
                     var ingredient = row.Ingredient ?? await CreateImportedIngredientAsync(row, importedIngredients, token);
                     var unit = row.Unit!;
                     var overlaps = await _context.Dishboms
                         .Include(line => line.Ingredient)
                         .Include(line => line.Unit)
                         .Where(line =>
-                            line.DishId == row.Dish!.DishId &&
+                            line.DishId == dish.DishId &&
                             line.IngredientId == ingredient.IngredientId &&
                             line.UnitId == unit.UnitId &&
                             line.PriceTierAmount == priceTier &&
@@ -108,7 +120,9 @@ public sealed class DishBomImportService : IDishBomImportService
                         {
                             if (status != DishBomPolicy.Published ||
                                 existing.GrossQtyPerServing != DecimalPolicy.RoundQuantity(row.GrossQtyPerServing) ||
-                                existing.WasteRatePercent != row.WasteRatePercent || existing.EffectiveTo != effectiveTo)
+                                existing.WasteRatePercent != row.WasteRatePercent ||
+                                existing.EffectiveTo != effectiveTo ||
+                                !string.Equals(DishBomPolicy.NormalizeNote(existing.Note), DishBomPolicy.NormalizeNote(row.Note), StringComparison.Ordinal))
                                 throw new BusinessRuleException("Dòng BOM đã xuất bản đã thay đổi kể từ khi xem trước; hãy tải lại và tạo phiên bản có ngày hiệu lực mới.");
                             continue;
                         }
@@ -120,6 +134,7 @@ public sealed class DishBomImportService : IDishBomImportService
                             existing.WasteRatePercent = row.WasteRatePercent;
                             existing.EffectiveTo = effectiveTo;
                             existing.BomStatus = status;
+                            existing.Note = DishBomPolicy.NormalizeNote(row.Note);
                             AddBomAdjustmentIfNeeded(
                                 existing.BomId,
                                 oldGross,
@@ -143,7 +158,7 @@ public sealed class DishBomImportService : IDishBomImportService
                     _context.Dishboms.Add(new DishBom
                     {
                         BomId = GuidHelper.NewId(),
-                        DishId = row.Dish!.DishId,
+                        DishId = dish.DishId,
                         IngredientId = ingredient.IngredientId,
                         UnitId = unit.UnitId,
                         CustomerId = customerId,
@@ -152,7 +167,8 @@ public sealed class DishBomImportService : IDishBomImportService
                         WasteRatePercent = row.WasteRatePercent,
                         BomStatus = status,
                         EffectiveFrom = effectiveFrom,
-                        EffectiveTo = effectiveTo
+                        EffectiveTo = effectiveTo,
+                        Note = DishBomPolicy.NormalizeNote(row.Note)
                     });
                     created++;
                 }
@@ -169,7 +185,7 @@ public sealed class DishBomImportService : IDishBomImportService
                         EntityId = actor,
                         FieldName = "BulkImport",
                         OldValue = null,
-                        NewValue = $"{batchCode}; created={created}; updated={updated}; archived={archived}; rows={validRows.Count}; tier={priceTier}; scope={preview.BomScope}",
+                        NewValue = $"{batchCode}; dishesCreated={createdDishes}; created={created}; updated={updated}; archived={archived}; rows={validRows.Count}; tier={priceTier}; scope={preview.BomScope}",
                         Reason = "Import BOM theo đơn giá/khách hàng từ file Excel-compatible."
                     });
                 }
@@ -188,6 +204,7 @@ public sealed class DishBomImportService : IDishBomImportService
                     CanCommit = true,
                     Rows = preview.Rows,
                     Warnings = preview.Warnings,
+                    CreatedDishes = createdDishes,
                     CreatedRows = created,
                     UpdatedRows = updated,
                     ArchivedRows = archived,
@@ -198,6 +215,20 @@ public sealed class DishBomImportService : IDishBomImportService
             {
                 foreach (var row in validRows)
                 {
+                    var dishId = row.Dish?.DishId ?? await _context.Dishes
+                        .AsNoTracking()
+                        .Where(dish => dish.DishCode == row.DishCode)
+                        .Select(dish => dish.DishId)
+                        .FirstOrDefaultAsync(token);
+                    if (dishId is null)
+                    {
+                        return false;
+                    }
+                    if (row.IsDishOnly)
+                    {
+                        continue;
+                    }
+
                     var ingredientId = row.Ingredient?.IngredientId ?? await _context.Ingredients
                         .Where(ingredient => ingredient.IngredientCode == row.IngredientCode)
                         .Select(ingredient => ingredient.IngredientId)
@@ -207,7 +238,7 @@ public sealed class DishBomImportService : IDishBomImportService
                             .AsNoTracking()
                             .AnyAsync(
                                 bom =>
-                                    bom.DishId == row.Dish!.DishId &&
+                                    bom.DishId == dishId &&
                                     bom.IngredientId == ingredientId &&
                                     bom.UnitId == row.Unit!.UnitId &&
                                     bom.PriceTierAmount == priceTier &&
@@ -254,12 +285,14 @@ public sealed class DishBomImportService : IDishBomImportService
         var customerId = DishBomPolicy.ParseOptionalCustomerId(request.CustomerId);
         var rows = await _parser.ParseAsync(fileStream, request, cancellationToken);
         var duplicateKeys = rows
+            .Where(row => !row.IsDishOnly)
             .GroupBy(row => $"{row.DishCode}|{row.IngredientCode}|{row.UnitCode}|{row.EffectiveFrom:yyyy-MM-dd}")
             .Where(group => group.Count() > 1)
             .Select(group => group.Key)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var overlapRows = rows
             .Where(row =>
+                !row.IsDishOnly &&
                 !string.IsNullOrWhiteSpace(row.DishCode) &&
                 !string.IsNullOrWhiteSpace(row.IngredientCode) &&
                 !string.IsNullOrWhiteSpace(row.UnitCode))
@@ -271,19 +304,22 @@ public sealed class DishBomImportService : IDishBomImportService
         {
             var errors = row.Errors.ToList();
             var warnings = row.Warnings.ToList();
-            if (coverage is not null && (row.Dish is null || !coverage.MissingDishes.Any(dish =>
+            if (coverage is not null && (row.IsDishOnly || row.Dish is null || !coverage.MissingDishes.Any(dish =>
                     dish.DishId == GuidHelper.ToGuidString(row.Dish.DishId)
                     && dish.Intervals.Any(interval => row.EffectiveFrom == interval.EffectiveFrom && row.EffectiveTo == interval.EffectiveTo))
                 || row.BomStatus != DishBomPolicy.Published))
                 errors.Add("Mã món hoặc khoảng hiệu lực không thuộc danh sách BOM thiếu của tuần. Hãy tải lại mẫu.");
-            var key = $"{row.DishCode}|{row.IngredientCode}|{row.UnitCode}|{row.EffectiveFrom:yyyy-MM-dd}";
-            if (duplicateKeys.Contains(key))
+            if (!row.IsDishOnly)
             {
-                errors.Add("Trùng dish/ingredient/unit/effective date trong file.");
-            }
-            if (overlapRows.Contains(row.RowNumber))
-            {
-                errors.Add("Khoảng hiệu lực BOM bị overlap trong file.");
+                var key = $"{row.DishCode}|{row.IngredientCode}|{row.UnitCode}|{row.EffectiveFrom:yyyy-MM-dd}";
+                if (duplicateKeys.Contains(key))
+                {
+                    errors.Add("Trùng dish/ingredient/unit/effective date trong file.");
+                }
+                if (overlapRows.Contains(row.RowNumber))
+                {
+                    errors.Add("Khoảng hiệu lực BOM bị overlap trong file.");
+                }
             }
 
             return new BomImportPreviewRowDto
@@ -291,6 +327,7 @@ public sealed class DishBomImportService : IDishBomImportService
                 RowNumber = row.RowNumber,
                 DishCode = row.DishCode,
                 DishName = row.Dish?.DishName ?? row.DishName,
+                DishType = row.Dish?.DishType ?? row.DishType,
                 IngredientCode = row.IngredientCode,
                 IngredientName = row.Ingredient?.IngredientName ?? row.IngredientName,
                 UnitCode = row.Unit?.UnitCode ?? row.UnitCode,
@@ -354,6 +391,55 @@ public sealed class DishBomImportService : IDishBomImportService
         }
 
         return rowNumbers;
+    }
+
+    private async Task<Dish> CreateImportedDishAsync(
+        BomImportRow row,
+        IDictionary<string, Dish> importedDishes,
+        Action onCreated,
+        CancellationToken cancellationToken)
+    {
+        if (importedDishes.TryGetValue(row.DishCode, out var cachedDish))
+        {
+            return cachedDish;
+        }
+
+        var normalizedName = DishCodeGenerator.NormalizeDishName(row.DishName);
+        var existingByCode = await _context.Dishes
+            .FirstOrDefaultAsync(item => item.DishCode == row.DishCode, cancellationToken);
+        if (existingByCode is not null)
+        {
+            if (!(existingByCode.IsActive ?? true) ||
+                !string.Equals(DishCodeGenerator.NormalizeDishName(existingByCode.DishName), normalizedName, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new BusinessRuleException($"Mã món '{row.DishCode}' đã được dùng cho món ăn khác. Hãy xem trước lại file BOM.");
+            }
+            importedDishes[row.DishCode] = existingByCode;
+            return existingByCode;
+        }
+
+        var activeDishes = await _context.Dishes
+            .AsNoTracking()
+            .Where(item => item.IsActive != false)
+            .Select(item => new { item.DishCode, item.DishName })
+            .ToListAsync(cancellationToken);
+        if (activeDishes.Any(item => string.Equals(DishCodeGenerator.NormalizeDishName(item.DishName), normalizedName, StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new BusinessRuleException($"Món ăn '{normalizedName}' đã được tạo với mã khác kể từ khi xem trước. Hãy xem trước lại file BOM.");
+        }
+
+        var dish = new Dish
+        {
+            DishId = GuidHelper.NewId(),
+            DishCode = row.DishCode,
+            DishName = normalizedName,
+            DishType = string.IsNullOrWhiteSpace(row.DishType) ? null : row.DishType.Trim(),
+            IsActive = true
+        };
+        _context.Dishes.Add(dish);
+        importedDishes[row.DishCode] = dish;
+        onCreated();
+        return dish;
     }
 
     private async Task<Ingredient> CreateImportedIngredientAsync(

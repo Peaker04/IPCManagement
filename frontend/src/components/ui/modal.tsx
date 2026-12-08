@@ -1,4 +1,5 @@
 import React, { useEffect, useEffectEvent, useRef, useCallback, useId, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
@@ -154,9 +155,9 @@ export function Modal({
     };
   }, [isOpen]);
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === 'undefined') return null;
 
-  return (
+  return createPortal(
     <div
       role={isDiscardConfirmOpen ? undefined : role}
       aria-modal={isDiscardConfirmOpen ? undefined : true}
@@ -240,6 +241,7 @@ export function Modal({
           </div>
         </div>
       )}
-    </div>
+    </div>,
+    document.body
   );
 }

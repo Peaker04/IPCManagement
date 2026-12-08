@@ -448,10 +448,10 @@ internal sealed class PurchaseHistorySourceParser
 
     private static string NormalizeSheetPath(string target)
     {
-        var normalized = target.Replace('\\', '/');
+        var normalized = target.Replace('\\', '/').TrimStart('/');
         return normalized.StartsWith("xl/", StringComparison.OrdinalIgnoreCase)
             ? normalized
-            : $"xl/{normalized.TrimStart('/')}";
+            : $"xl/{normalized}";
     }
 
     private static string Hash(string value)

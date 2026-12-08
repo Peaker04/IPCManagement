@@ -17,7 +17,7 @@ import { useSupportedPriceTiers } from '../../hooks/useSupportedPriceTiers';
 import { VietnameseDateInput } from '../ui/vietnamese-date-input';
 import { todayInBusinessTimezone, isIsoDate } from '../../utils/dates';
 
-type BomDownload = 'missing' | 'by-dish' | 'all';
+type BomDownload = 'missing' | 'by-dish' | 'all' | 'blank';
 
 export interface DishBomBatchImportModalProps {
   isOpen: boolean;
@@ -178,9 +178,16 @@ export function DishBomBatchImportModal({
       const formData = buildForm(file);
       if (preview.previewFingerprint) formData.append('PreviewFingerprint', preview.previewFingerprint);
       const commitResult = mrxShared ? await bomApi.commitBomImport(formData, true) : await bomApi.commitBomImport(formData);
+      const createdDishes = commitResult.createdDishes ?? 0;
+      const bomRowsCount = commitResult.createdRows + commitResult.updatedRows;
+      const message = createdDishes > 0 && bomRowsCount === 0
+        ? `Đã tạo thành công ${createdDishes} món ăn mới (chưa có BOM) vào danh mục.`
+        : createdDishes > 0
+          ? `Đã tạo ${createdDishes} món ăn mới và nhập ${bomRowsCount} dòng BOM (${commitResult.createdRows} tạo mới, ${commitResult.updatedRows} cập nhật) cho catalog.`
+          : `Đã nhập thành công ${bomRowsCount} dòng BOM (${commitResult.createdRows} tạo mới, ${commitResult.updatedRows} cập nhật) cho catalog.`;
       setFeedback({
         type: 'success',
-        message: `Đã nhập thành công ${commitResult.createdRows + commitResult.updatedRows} dòng BOM (${commitResult.createdRows} tạo mới, ${commitResult.updatedRows} cập nhật) cho catalog.`,
+        message,
       });
       setFile(null);
       setPreview(null);
@@ -330,6 +337,11 @@ export function DishBomBatchImportModal({
               <Download size={14} aria-hidden="true" />{downloading === 'missing' ? 'Đang tải mẫu…'
                 : isCurrentMrxScope ? 'Tải mẫu món thiếu của tuần này' : 'Tải mẫu BOM còn thiếu'}
             </Button>
+            {!isCurrentMrxScope && <Button type="button" variant="outline" size="sm"
+              disabled={!hasUsableTier || isDownloading || isCommitting}
+              onClick={() => void handleDownloadTemplate('blank')}>
+              <Download size={14} aria-hidden="true" />{downloading === 'blank' ? 'Đang tải mẫu trắng…' : 'Tải mẫu BOM trắng'}
+            </Button>}
           </div>}
           {mrxShared && !isCurrentMrxScope && catalogInspectionDate && <p>
             Ngày hiệu lực của mẫu · {catalogInspectionDate.split('-').reverse().join('/')}
@@ -361,6 +373,9 @@ export function DishBomBatchImportModal({
               <Download size={14} aria-hidden="true" />{isCurrentMrxScope ? 'Tải Excel món thiếu của tuần MRX' : 'Tải Excel món thiếu theo phạm vi'}
             </Button>
             <Button type="button" variant="ghost" size="sm" disabled={!hasUsableTier || isDownloading || isCommitting || isLoadingCustomers || Boolean(customerError) || !generalDateReady} onClick={() => void handleDownloadTemplate('by-dish')}>Tải file toàn danh mục theo phạm vi</Button>
+            {!isCurrentMrxScope && <Button type="button" variant="ghost" size="sm" disabled={!hasUsableTier || isDownloading || isCommitting || isLoadingCustomers || Boolean(customerError) || !generalDateReady} onClick={() => void handleDownloadTemplate('blank')}>
+              {downloading === 'blank' ? 'Đang tải mẫu trắng…' : 'Tải mẫu BOM trắng'}
+            </Button>}
           </div>}
         </div>
 
@@ -414,15 +429,27 @@ export function DishBomBatchImportModal({
                             <th scope="row" className="px-1 py-1 text-center font-mono font-normal text-slate-600">{row.rowNumber}</th>
                             <td className="px-1.5 py-1 sm:px-3">
                               <span className="block font-medium text-slate-900" title={row.dishName}>{row.dishName}</span>
-                              <span className="block font-mono text-slate-600">{row.dishCode}</span>
+                              <span className="block font-mono text-slate-600">{row.dishCode}{row.dishType ? ` · ${row.dishType}` : ''}</span>
                             </td>
                             <td className="px-1.5 py-1 sm:px-3">
-                              <span className="block text-slate-900" title={row.ingredientName}>{row.ingredientName}</span>
-                              {row.ingredientCode && <IdentifierText value={row.ingredientCode} displayValue={row.ingredientCode.length > 11 ? `${row.ingredientCode.slice(0, 6)}…${row.ingredientCode.slice(-4)}` : row.ingredientCode} title={row.ingredientCode} className="max-w-full whitespace-nowrap [&>span:first-child]:truncate [&>span:last-child]:shrink-0" />}
+                              {row.action === 'create_dish' || (!row.ingredientName && !row.ingredientCode) ? (
+                                <span className="block text-slate-500 italic">Chưa khai báo BOM</span>
+                              ) : (
+                                <>
+                                  <span className="block text-slate-900" title={row.ingredientName}>{row.ingredientName}</span>
+                                  {row.ingredientCode && <IdentifierText value={row.ingredientCode} displayValue={row.ingredientCode.length > 11 ? `${row.ingredientCode.slice(0, 6)}…${row.ingredientCode.slice(-4)}` : row.ingredientCode} title={row.ingredientCode} className="max-w-full whitespace-nowrap [&>span:first-child]:truncate [&>span:last-child]:shrink-0" />}
+                                </>
+                              )}
                             </td>
                             <td className="px-1.5 py-1 text-right sm:px-3">
-                              <Num className="font-semibold" value={row.grossQtyPerServing} format="quantity" decimals={6} />
-                              <span className="block text-slate-600">{row.unitCode}</span>
+                              {row.action === 'create_dish' || (!row.ingredientName && !row.ingredientCode) ? (
+                                <span className="text-slate-400">—</span>
+                              ) : (
+                                <>
+                                  <Num className="font-semibold" value={row.grossQtyPerServing} format="quantity" decimals={6} />
+                                  <span className="block text-slate-600">{row.unitCode}</span>
+                                </>
+                              )}
                             </td>
                           </tr>
                           {hasMessages && (

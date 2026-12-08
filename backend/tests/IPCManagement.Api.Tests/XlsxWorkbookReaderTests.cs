@@ -63,7 +63,31 @@ public class XlsxWorkbookReaderTests
         }
     }
 
-    private static void CreateMinimalWorkbook(string path)
+    [Fact]
+    public void ReadRows_Should_SupportLeadingSlashXlRelationshipTarget()
+    {
+        var tempFile = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.xlsx");
+        try
+        {
+            CreateMinimalWorkbook(tempFile, sheetTarget: "/xl/worksheets/sheet1.xml");
+
+            var reader = new XlsxWorkbookReader();
+            var rows = reader.ReadRows(tempFile, "DATA");
+
+            rows.Should().HaveCount(4);
+            rows[1]["B"].Should().Be("Món");
+            rows[2]["C"].Should().Be("Heo đùi mông");
+        }
+        finally
+        {
+            if (File.Exists(tempFile))
+            {
+                File.Delete(tempFile);
+            }
+        }
+    }
+
+    private static void CreateMinimalWorkbook(string path, string sheetTarget = "worksheets/sheet1.xml")
     {
         using var archive = ZipFile.Open(path, ZipArchiveMode.Create);
         AddEntry(archive, "[Content_Types].xml", """
@@ -90,10 +114,10 @@ public class XlsxWorkbookReaderTests
               </sheets>
             </workbook>
             """);
-        AddEntry(archive, "xl/_rels/workbook.xml.rels", """
+        AddEntry(archive, "xl/_rels/workbook.xml.rels", $"""
             <?xml version="1.0" encoding="UTF-8"?>
             <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-              <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+              <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="{sheetTarget}"/>
             </Relationships>
             """);
         AddEntry(archive, "xl/sharedStrings.xml", """

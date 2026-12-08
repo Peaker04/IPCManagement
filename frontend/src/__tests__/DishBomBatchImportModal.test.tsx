@@ -217,4 +217,94 @@ describe('DishBomBatchImportModal Component Tests (Rule TA-2 & TA-4)', () => {
       expect(screen.getByText('Đã nhập thành công 3 dòng BOM (2 tạo mới, 1 cập nhật) cho catalog.')).toBeVisible();
     });
   });
+
+  it('offers Tải mẫu BOM trắng in MRX catalog scope, downloads TemplateType=blank, and previews/commits dish-only rows', async () => {
+    const fetcher = vi.fn().mockResolvedValue({
+      ok: true,
+      blob: async () => new Blob(['xlsx']),
+      headers: new Headers(),
+      status: 200,
+    });
+    vi.stubGlobal('fetch', fetcher);
+    vi.stubGlobal('URL', Object.assign(class extends URL {}, {
+      createObjectURL: () => 'blob:blank-bom',
+      revokeObjectURL: () => undefined,
+    }));
+
+    const dishOnlyPreview: BomImportPreviewResult = {
+      previewFingerprint: 'fp-blank-dishes',
+      generatedAt: '2026-12-08T12:00:00Z',
+      priceTier: 25000,
+      bomScope: 'global',
+      canCommit: true,
+      totalRows: 1,
+      validRows: 1,
+      errorRows: 0,
+      warningRows: 1,
+      rows: [
+        {
+          rowNumber: 5,
+          dishCode: 'DISH-1122334455',
+          dishName: 'Dưa cải muối',
+          dishType: 'Dưa món',
+          ingredientCode: '',
+          ingredientName: '',
+          unitCode: '',
+          grossQtyPerServing: 0,
+          wasteRatePercent: 0,
+          effectiveFrom: '2026-12-08',
+          status: 'warning',
+          action: 'create_dish',
+          errors: [],
+          warnings: ['Món ăn mới sẽ được tạo chưa có BOM (hiển thị tại Món thiếu BOM): DISH-1122334455.'],
+        },
+      ],
+      warnings: [],
+    };
+    previewResponder = () => dishOnlyPreview;
+    commitResponder = () => ({
+      ...dishOnlyPreview,
+      createdDishes: 1,
+      createdRows: 0,
+      updatedRows: 0,
+      archivedRows: 0,
+      auditBatchCode: 'BOM-25000-BLANK',
+    });
+
+    try {
+      const user = userEvent.setup();
+      render(
+        <DishBomBatchImportModal
+          isOpen={true}
+          mrxShared={true}
+          initialPriceTier={25000}
+          catalogInspectionDate="2026-12-08"
+          onClose={vi.fn()}
+          onImportSuccess={vi.fn()}
+        />
+      );
+
+      const blankBtn = await screen.findByRole('button', { name: 'Tải mẫu BOM trắng' });
+      await user.click(blankBtn);
+      await waitFor(() => expect(fetcher).toHaveBeenCalled());
+      const downloadUrl = new URL(String(fetcher.mock.calls[0][0]), 'http://localhost');
+      expect(downloadUrl.pathname).toBe('/api/Dishes/mrx/bom-template');
+      expect(downloadUrl.searchParams.get('TemplateType')).toBe('blank');
+
+      const file = new File(['blank xlsx'], 'IPC_MauDinhLuong_Chung_25000_Trong.xlsx', {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+      fireEvent.change(screen.getByLabelText('Chọn file Excel định mức BOM'), { target: { files: [file] } });
+      await user.click(screen.getByRole('button', { name: 'Xem trước' }));
+
+      expect(await screen.findByText('Dưa cải muối')).toBeVisible();
+      expect(screen.getByText('Chưa khai báo BOM')).toBeVisible();
+      expect(screen.getByText('DISH-1122334455 · Dưa món')).toBeVisible();
+
+      await user.click(screen.getByRole('button', { name: 'Xác nhận nhập BOM hàng loạt' }));
+      expect(await screen.findByText('Đã tạo thành công 1 món ăn mới (chưa có BOM) vào danh mục.')).toBeVisible();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

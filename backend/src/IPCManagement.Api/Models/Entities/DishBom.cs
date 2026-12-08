@@ -27,6 +27,8 @@ public partial class DishBom
 
     public DateOnly? EffectiveTo { get; set; }
 
+    public string? Note { get; set; }
+
     public virtual ICollection<BomAdjustment> Bomadjustments { get; set; } = new List<BomAdjustment>();
 
     public virtual Customer? Customer { get; set; }

@@ -174,14 +174,16 @@ export function DataGrid<T>({
                   tabIndex={onRowClick ? (isFocused ? 0 : -1) : undefined}
                   aria-selected={onRowClick ? isSelected : undefined}
                   data-highlighted={isHighlighted ? true : undefined}
-                  className={clsx(
-                    'h-10 transition-colors',
-                    onRowClick && 'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-500',
-                    isHighlighted && 'animate-row-flash bg-blue-50/80',
-                    isSelected
-                      ? 'bg-blue-50 hover:bg-blue-100/70'
-                      : 'hover:bg-slate-50/80',
-                    actualIndex % 2 === 1 ? 'bg-slate-50' : 'bg-white'
+                  className={twMerge(
+                    clsx(
+                      'h-10 transition-colors',
+                      actualIndex % 2 === 1 ? 'bg-slate-50' : 'bg-white',
+                      onRowClick && 'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-500',
+                      isSelected
+                        ? 'bg-blue-50 hover:bg-blue-100/70'
+                        : 'hover:bg-slate-50/80',
+                      isHighlighted && 'animate-row-flash bg-blue-50/80'
+                    )
                   )}
                 >
                   {columns.map((col, colIdx) => (

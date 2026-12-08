@@ -29,14 +29,26 @@ internal sealed class DishBomImportParser(IpcManagementContext context)
             return [];
         }
 
-        var dishes = await context.Dishes
+        var activeDishes = await context.Dishes
             .AsNoTracking()
             .Where(dish => dish.IsActive ?? true)
-            .ToDictionaryAsync(dish => dish.DishCode.Trim(), StringComparer.OrdinalIgnoreCase, cancellationToken);
-        var dishesByName = dishes.Values
-            .GroupBy(dish => dish.DishName.Trim(), StringComparer.OrdinalIgnoreCase)
-            .Where(group => group.Count() == 1)
-            .ToDictionary(group => group.Key, group => group.Single(), StringComparer.OrdinalIgnoreCase);
+            .ToListAsync(cancellationToken);
+        var dishes = activeDishes
+            .ToDictionary(dish => dish.DishCode.Trim(), StringComparer.OrdinalIgnoreCase);
+        var dishesByExactName = activeDishes
+            .GroupBy(dish => DishCodeGenerator.NormalizeDishName(dish.DishName), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.OrdinalIgnoreCase);
+        var allDishCodes = await context.Dishes
+            .AsNoTracking()
+            .Select(dish => dish.DishCode)
+            .ToListAsync(cancellationToken);
+        var usedDishCodes = allDishCodes
+            .Select(code => code.Trim())
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var generatedDishCodesByName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var seenDishOnlyNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var (resolvedDishTypesByName, conflictingDishTypesByName) = ResolveDishTypesAcrossRows(importRows);
+
         var ingredientList = await context.Ingredients
             .AsNoTracking()
             .Include(item => item.Unit)
@@ -46,6 +58,12 @@ internal sealed class DishBomImportParser(IpcManagementContext context)
             .ToDictionary(item => item.IngredientCode.Trim(), StringComparer.OrdinalIgnoreCase);
         var ingredientsByNameUnit = ingredientList
             .GroupBy(item => NormalizeIngredientLookupKey(item.IngredientName, item.Unit.UnitCode), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.OrdinalIgnoreCase);
+        var ingredientsByExactName = ingredientList
+            .GroupBy(item => DishCodeGenerator.NormalizeDishName(item.IngredientName), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.OrdinalIgnoreCase);
+        var ingredientsByNormalizedName = ingredientList
+            .GroupBy(item => NormalizeTextKey(item.IngredientName), StringComparer.OrdinalIgnoreCase)
             .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.OrdinalIgnoreCase);
         var allIngredientCodes = await context.Ingredients
             .AsNoTracking()
@@ -88,7 +106,21 @@ internal sealed class DishBomImportParser(IpcManagementContext context)
             var errors = new List<string>();
             var warnings = new List<string>();
             var dishCode = Get("DishCode");
-            var dishName = Get("DishName");
+            var dishName = DishCodeGenerator.NormalizeDishName(Get("DishName"));
+            var rawDishType = Get("DishType");
+            var dishType = string.IsNullOrWhiteSpace(rawDishType) ? null : rawDishType;
+            if (!string.IsNullOrWhiteSpace(dishName))
+            {
+                if (conflictingDishTypesByName.TryGetValue(dishName, out var conflicts))
+                {
+                    errors.Add($"Phân loại món '{dishName}' đang không đồng nhất giữa các dòng ({string.Join(", ", conflicts)}). Hãy thống nhất một phân loại.");
+                }
+                else if (string.IsNullOrWhiteSpace(dishType) &&
+                         resolvedDishTypesByName.TryGetValue(dishName, out var syncedDishType))
+                {
+                    dishType = syncedDishType;
+                }
+            }
             var ingredientCode = Get("IngredientCode");
             var ingredientName = Get("IngredientName");
             var unitCode = Get("UnitCode");
@@ -98,8 +130,87 @@ internal sealed class DishBomImportParser(IpcManagementContext context)
                 unitCode = exportedUnit.UnitCode;
             var grossQtyText = Get("GrossQtyPerServing");
             var wasteRateText = Get("WasteRatePercent");
-            if (IsBlankBomEntry(ingredientCode, ingredientName, unitCode, grossQtyText, wasteRateText))
+            var isBlankBom = IsBlankBomEntry(ingredientCode, ingredientName, unitCode, grossQtyText, wasteRateText);
+            if (isBlankBom)
             {
+                if (string.IsNullOrWhiteSpace(dishName) || !string.IsNullOrWhiteSpace(dishCode))
+                {
+                    continue;
+                }
+
+                var blankRowTierText = Get("PriceTier");
+                var blankRowHasTier = !string.IsNullOrWhiteSpace(blankRowTierText);
+                if (request.MrxShared && !string.IsNullOrWhiteSpace(Get("CustomerCode")))
+                    errors.Add("BOM MRX dùng chung không nhận mã khách hàng trong file.");
+                var parsedBlankTier = priceTier;
+                if (blankRowHasTier && !DishBomPolicy.TryNormalizeImportPriceTier(blankRowTierText, out parsedBlankTier))
+                    errors.Add("Mức giá chỉ được là 25000, 30000 hoặc 34000.");
+                else if (blankRowHasTier && parsedBlankTier != priceTier)
+                    errors.Add("Mức giá trong file không khớp với mức giá đang nhập.");
+
+                var blankEffectiveFrom = DateOnly.TryParse(Get("EffectiveFrom"), CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedBlankFrom)
+                    ? parsedBlankFrom
+                    : (request.EffectiveFrom ?? ServiceCalendar.Today());
+                if (request.MrxShared && request.EffectiveFrom is { } selectedBlankStart)
+                    blankEffectiveFrom = selectedBlankStart;
+
+                Dish? existingBlankDish = null;
+                var blankAction = "create_dish";
+                if (dishesByExactName.TryGetValue(dishName, out var existingDishMatches))
+                {
+                    if (existingDishMatches.Length == 1)
+                    {
+                        existingBlankDish = existingDishMatches[0];
+                        dishCode = existingBlankDish.DishCode;
+                        blankAction = "skip";
+                        warnings.Add("Món ăn đã có trong danh mục; bỏ qua dòng chưa khai báo nguyên liệu.");
+                    }
+                    else
+                    {
+                        errors.Add("Tên món ăn đang trùng nhiều dòng trong danh mục; hãy dùng mã món cụ thể.");
+                    }
+                }
+                else
+                {
+                    if (!generatedDishCodesByName.TryGetValue(dishName, out dishCode))
+                    {
+                        dishCode = DishCodeGenerator.CreateUniqueCode(dishName, usedDishCodes);
+                        generatedDishCodesByName[dishName] = dishCode;
+                    }
+
+                    if (seenDishOnlyNames.Add(dishName))
+                    {
+                        warnings.Add($"Món ăn mới sẽ được tạo chưa có BOM (hiển thị tại Món thiếu BOM): {dishCode}.");
+                    }
+                    else
+                    {
+                        blankAction = "skip";
+                        warnings.Add("Dòng lặp lại cùng tên món chưa có BOM; hệ thống chỉ tạo món một lần.");
+                    }
+                }
+
+                result.Add(new BomImportRow(
+                    importRow.RowNumber,
+                    dishCode,
+                    dishName,
+                    dishType,
+                    string.Empty,
+                    string.Empty,
+                    string.Empty,
+                    0m,
+                    0m,
+                    blankEffectiveFrom,
+                    null,
+                    DishBomPolicy.Published,
+                    Get("Note"),
+                    blankAction,
+                    existingBlankDish,
+                    null,
+                    null,
+                    errors,
+                    warnings,
+                    null,
+                    IsDishOnly: true));
                 continue;
             }
 
@@ -117,13 +228,32 @@ internal sealed class DishBomImportParser(IpcManagementContext context)
                 errors.Add("Mức giá trong file không khớp với mức giá đang nhập.");
             }
 
+            var isNewDish = false;
+            var hasExplicitDishCode = !string.IsNullOrWhiteSpace(dishCode);
             dishes.TryGetValue(dishCode, out var dish);
-            if (dish is null && string.IsNullOrWhiteSpace(dishCode) && !string.IsNullOrWhiteSpace(dishName))
+            if (dish is null && !hasExplicitDishCode && !string.IsNullOrWhiteSpace(dishName))
             {
-                if (dishesByName.TryGetValue(dishName, out var matchedDish))
+                if (dishesByExactName.TryGetValue(dishName, out var exactDishMatches))
                 {
-                    dish = matchedDish;
-                    dishCode = matchedDish.DishCode;
+                    if (exactDishMatches.Length == 1)
+                    {
+                        dish = exactDishMatches[0];
+                        dishCode = dish.DishCode;
+                    }
+                    else
+                    {
+                        errors.Add("Tên món ăn đang trùng nhiều dòng trong danh mục; hãy dùng mã món cụ thể.");
+                    }
+                }
+                else
+                {
+                    if (!generatedDishCodesByName.TryGetValue(dishName, out dishCode))
+                    {
+                        dishCode = DishCodeGenerator.CreateUniqueCode(dishName, usedDishCodes);
+                        generatedDishCodesByName[dishName] = dishCode;
+                    }
+                    isNewDish = true;
+                    warnings.Add($"Món ăn mới sẽ được tạo kèm định mức BOM: {dishCode}.");
                 }
             }
 
@@ -154,58 +284,130 @@ internal sealed class DishBomImportParser(IpcManagementContext context)
                     ingredientCode = string.Empty;
                 }
             }
+
+            if (!isCatalogSelection && ingredient is null && string.IsNullOrWhiteSpace(ingredientCode) &&
+                !string.IsNullOrWhiteSpace(ingredientName) &&
+                !ingredientsByExactName.ContainsKey(DishCodeGenerator.NormalizeDishName(ingredientName)) &&
+                TrySplitDisambiguatedUnitSuffix(ingredientName, out var baseIngredientName, out var suffixUnitLabel))
+            {
+                var suffixUnit = ResolveUnit(suffixUnitLabel, units, unitsByName, unitsByDisplayName);
+                if (suffixUnit is not null &&
+                    ingredientsByNameUnit.TryGetValue(NormalizeIngredientLookupKey(baseIngredientName, suffixUnit.UnitCode), out var disambiguatedMatches) &&
+                    disambiguatedMatches.Length == 1)
+                {
+                    ingredient = disambiguatedMatches[0];
+                    ingredientCode = ingredient.IngredientCode;
+                    ingredientName = ingredient.IngredientName;
+                }
+            }
+
             if (ingredient is not null && string.IsNullOrWhiteSpace(unitCode))
             {
                 unitCode = ingredient.Unit.UnitCode;
             }
 
-            units.TryGetValue(unitCode, out var unit);
-            if (unit is null && !string.IsNullOrWhiteSpace(unitCode) && unitsByName.TryGetValue(unitCode, out var matchedUnit))
+            var unit = ResolveUnit(unitCode, units, unitsByName, unitsByDisplayName);
+            if (unit is not null)
             {
-                unit = matchedUnit;
-                unitCode = matchedUnit.UnitCode;
-            }
-            if (unit is null && !string.IsNullOrWhiteSpace(unitCode) && unitsByDisplayName.TryGetValue(unitCode, out matchedUnit))
-            {
-                unit = matchedUnit;
-                unitCode = matchedUnit.UnitCode;
+                unitCode = unit.UnitCode;
             }
 
             var ambiguousIngredientName = false;
             if (!isCatalogSelection && ingredient is null && string.IsNullOrWhiteSpace(ingredientCode) &&
-                !string.IsNullOrWhiteSpace(ingredientName) && unit is not null)
+                !string.IsNullOrWhiteSpace(ingredientName))
             {
-                var nameUnitKey = NormalizeIngredientLookupKey(ingredientName, unit.UnitCode);
-                if (ingredientsByNameUnit.TryGetValue(nameUnitKey, out var candidates))
+                if (unit is not null)
                 {
-                    if (request.MrxShared && candidates.Length > 1)
+                    var nameUnitKey = NormalizeIngredientLookupKey(ingredientName, unit.UnitCode);
+                    if (ingredientsByNameUnit.TryGetValue(nameUnitKey, out var candidates))
                     {
-                        var exactMatches = candidates.Where(candidate =>
-                            candidate.UnitId.SequenceEqual(unit.UnitId) &&
-                            string.Equals(candidate.IngredientName.Trim(), ingredientName, StringComparison.OrdinalIgnoreCase))
-                            .Take(2).ToArray();
-                        if (exactMatches.Length == 1)
-                            candidates = exactMatches;
+                        if (request.MrxShared && candidates.Length > 1)
+                        {
+                            var exactMatches = candidates.Where(candidate =>
+                                candidate.UnitId.SequenceEqual(unit.UnitId) &&
+                                string.Equals(candidate.IngredientName.Trim(), ingredientName, StringComparison.OrdinalIgnoreCase))
+                                .Take(2).ToArray();
+                            if (exactMatches.Length == 1)
+                                candidates = exactMatches;
+                        }
+                        if (candidates.Length == 1)
+                        {
+                            ingredient = candidates[0];
+                            ingredientCode = ingredient.IngredientCode;
+                            ingredientName = ingredient.IngredientName;
+                        }
+                        else
+                        {
+                            ambiguousIngredientName = true;
+                            errors.Add("Tên nguyên liệu và mã đơn vị đang trùng nhiều dòng; hãy nhập mã nguyên liệu để hệ thống ghép đúng.");
+                        }
                     }
-                    if (candidates.Length == 1)
+                    else if (ingredientsByExactName.TryGetValue(DishCodeGenerator.NormalizeDishName(ingredientName), out var exactNameCandidates))
                     {
-                        ingredient = candidates[0];
-                        ingredientCode = ingredient.IngredientCode;
-                        ingredientName = ingredient.IngredientName;
+                        var sameFamily = exactNameCandidates
+                            .Where(candidate => SameUnitFamily(candidate.Unit, unit))
+                            .ToArray();
+                        if (sameFamily.Length == 1)
+                        {
+                            ingredient = sameFamily[0];
+                            ingredientCode = ingredient.IngredientCode;
+                            ingredientName = ingredient.IngredientName;
+                        }
+                        else if (sameFamily.Length > 1)
+                        {
+                            ambiguousIngredientName = true;
+                            errors.Add("Tên nguyên liệu đang trùng nhiều dòng cùng nhóm đơn vị; hãy chọn đúng dòng có mã từ danh sách thả xuống.");
+                        }
                     }
-                    else
+                }
+                else if (string.IsNullOrWhiteSpace(unitCode))
+                {
+                    var normalizedEnteredName = DishCodeGenerator.NormalizeDishName(ingredientName);
+                    if (ingredientsByExactName.TryGetValue(normalizedEnteredName, out var exactOnlyCandidates))
                     {
-                        ambiguousIngredientName = true;
-                        errors.Add("Tên nguyên liệu và mã đơn vị đang trùng nhiều dòng; hãy nhập mã nguyên liệu để hệ thống ghép đúng.");
+                        if (exactOnlyCandidates.Length == 1)
+                        {
+                            ingredient = exactOnlyCandidates[0];
+                            ingredientCode = ingredient.IngredientCode;
+                            ingredientName = ingredient.IngredientName;
+                            unit = ingredient.Unit;
+                            unitCode = unit.UnitCode;
+                            warnings.Add($"Tự điền đơn vị mặc định ({BomUnitDisplayPolicy.Format(unit)}) theo nguyên liệu '{ingredient.IngredientName}'.");
+                        }
+                        else
+                        {
+                            ambiguousIngredientName = true;
+                            errors.Add("Tên nguyên liệu đang trùng nhiều dòng; hãy điền đơn vị hoặc chọn đúng dòng phân biệt từ danh sách thả xuống.");
+                        }
+                    }
+                    else if (ingredientsByNormalizedName.TryGetValue(NormalizeTextKey(ingredientName), out var normalizedCandidates))
+                    {
+                        if (normalizedCandidates.Length == 1)
+                        {
+                            ingredient = normalizedCandidates[0];
+                            ingredientCode = ingredient.IngredientCode;
+                            ingredientName = ingredient.IngredientName;
+                            unit = ingredient.Unit;
+                            unitCode = unit.UnitCode;
+                            warnings.Add($"Tự khớp nguyên liệu '{ingredient.IngredientName}' và đơn vị mặc định ({BomUnitDisplayPolicy.Format(unit)}).");
+                        }
+                        else
+                        {
+                            ambiguousIngredientName = true;
+                            errors.Add("Tên nguyên liệu khớp nhiều dòng trong danh mục; hãy chọn đúng tên từ danh sách thả xuống hoặc điền đơn vị.");
+                        }
                     }
                 }
             }
 
-            if (dish is null)
+            if (dish is null && !isNewDish)
             {
-                errors.Add(string.IsNullOrWhiteSpace(dishCode) && string.IsNullOrWhiteSpace(dishName)
-                    ? "Cần nhập mã món hoặc tên món."
-                    : "Mã món không tồn tại hoặc món đã ngừng sử dụng.");
+                if (!errors.Any(error => error.Contains("Tên món ăn đang trùng")))
+                {
+                    errors.Add(string.IsNullOrWhiteSpace(dishCode) && string.IsNullOrWhiteSpace(dishName)
+                        ? "Cần nhập mã món hoặc tên món."
+                        : "Mã món không tồn tại hoặc món đã ngừng sử dụng.");
+                }
             }
             if (string.IsNullOrWhiteSpace(ingredientCode) && string.IsNullOrWhiteSpace(ingredientName))
             {
@@ -302,6 +504,19 @@ internal sealed class DishBomImportParser(IpcManagementContext context)
                 }
             }
 
+            var rawNote = Get("Note");
+            string? normalizedNote = null;
+            if (!string.IsNullOrWhiteSpace(rawNote))
+            {
+                if (rawNote.Length > 500)
+                {
+                    errors.Add("Ghi chú BOM tối đa 500 ký tự.");
+                }
+                else
+                {
+                    normalizedNote = rawNote;
+                }
+            }
             var action = "create";
             BomImportExistingVersion? existingVersion = null;
             if (dish is not null && ingredient is not null && unit is not null)
@@ -313,7 +528,9 @@ internal sealed class DishBomImportParser(IpcManagementContext context)
                 if (exportedUnitCode.Length > 0 && request.EffectiveFrom.HasValue && matchingLines.Any(line =>
                     line.EffectiveFrom == exportedStart && line.EffectiveTo == effectiveTo &&
                     DishBomPolicy.IsPublished(line) && status == DishBomPolicy.Published &&
-                    line.GrossQtyPerServing == DecimalPolicy.RoundQuantity(grossQty) && line.WasteRatePercent == wasteRate))
+                    line.GrossQtyPerServing == DecimalPolicy.RoundQuantity(grossQty) &&
+                    line.WasteRatePercent == wasteRate &&
+                    string.Equals(DishBomPolicy.NormalizeNote(line.Note), normalizedNote, StringComparison.Ordinal)))
                     effectiveFrom = exportedStart;
                 if (request.MrxShared && request.ScopeCustomerId is null)
                 {
@@ -335,12 +552,14 @@ internal sealed class DishBomImportParser(IpcManagementContext context)
                 var overlap = overlaps.OrderByDescending(line => line.EffectiveFrom).FirstOrDefault();
                 if (request.MrxShared && overlap is not null)
                     existingVersion = new(GuidHelper.ToGuidString(overlap.BomId), overlap.GrossQtyPerServing,
-                        overlap.WasteRatePercent, overlap.BomStatus, overlap.EffectiveFrom, overlap.EffectiveTo);
+                        overlap.WasteRatePercent, overlap.BomStatus, overlap.EffectiveFrom, overlap.EffectiveTo, overlap.Note);
                 if (overlap is not null && overlap.EffectiveFrom == effectiveFrom && DishBomPolicy.IsPublished(overlap))
                 {
                     if (status != DishBomPolicy.Published ||
                         overlap.GrossQtyPerServing != DecimalPolicy.RoundQuantity(grossQty) ||
-                        overlap.WasteRatePercent != wasteRate || overlap.EffectiveTo != effectiveTo)
+                        overlap.WasteRatePercent != wasteRate ||
+                        overlap.EffectiveTo != effectiveTo ||
+                        !string.Equals(DishBomPolicy.NormalizeNote(overlap.Note), normalizedNote, StringComparison.Ordinal))
                         errors.Add("Dòng BOM đã xuất bản không được ghi đè cùng ngày hiệu lực; hãy chỉnh sửa bằng phiên bản có ngày hiệu lực mới.");
                     else action = "skip";
                 }
@@ -354,6 +573,7 @@ internal sealed class DishBomImportParser(IpcManagementContext context)
                 importRow.RowNumber,
                 dishCode,
                 dishName,
+                dishType,
                 ingredientCode,
                 ingredientName,
                 unitCode,
@@ -362,14 +582,15 @@ internal sealed class DishBomImportParser(IpcManagementContext context)
                 effectiveFrom,
                 effectiveTo,
                 status,
-                Get("Note"),
+                normalizedNote,
                 action,
                 dish,
                 ingredient,
                 unit,
                 errors,
                 warnings,
-                existingVersion));
+                existingVersion,
+                IsDishOnly: false));
         }
 
         return result;
@@ -534,8 +755,8 @@ internal sealed class DishBomImportParser(IpcManagementContext context)
 
     private static readonly IReadOnlyDictionary<string, string> HeaderAliases = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     {
-        ["MÃMÓN"] = "DISHCODE", ["TÊNMÓN"] = "DISHNAME", ["MỨCGIÁ"] = "PRICETIER",
-        ["KHÁCHHÀNG"] = "CUSTOMERCODE", ["MÃNGUYÊNLIỆU"] = "INGREDIENTCODE", ["TÊNNGUYÊNLIỆU"] = "INGREDIENTNAME",
+        ["MÃMÓN"] = "DISHCODE", ["TÊNMÓN"] = "DISHNAME", ["PHÂNLOẠI"] = "DISHTYPE", ["LOẠIMÓN"] = "DISHTYPE",
+        ["MỨCGIÁ"] = "PRICETIER", ["KHÁCHHÀNG"] = "CUSTOMERCODE", ["MÃNGUYÊNLIỆU"] = "INGREDIENTCODE", ["TÊNNGUYÊNLIỆU"] = "INGREDIENTNAME",
         ["NGUYÊNLIỆUCHÍNH"] = "INGREDIENTNAME", ["ĐƠNVỊ"] = "UNITCODE",
         ["ĐỊNHLƯỢNG/SUẤT"] = "GROSSQTYPERSERVING", ["ĐỊNHLƯỢNG(GRAM)/KHAY"] = "GROSSQTYPERSERVING",
         ["HAOHỤT(%)"] = "WASTERATEPERCENT", ["HIỆULỰCTỪ"] = "EFFECTIVEFROM",
@@ -560,6 +781,114 @@ internal sealed class DishBomImportParser(IpcManagementContext context)
         return (comma < 0 || (comma > 0 && comma + 1 < value.Length &&
                             char.IsAsciiDigit(value[comma - 1]) && char.IsAsciiDigit(value[comma + 1]))) &&
                decimal.TryParse(value.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out result);
+    }
+
+    private static Unit? ResolveUnit(
+        string unitCode,
+        IReadOnlyDictionary<string, Unit> units,
+        IReadOnlyDictionary<string, Unit> unitsByName,
+        IReadOnlyDictionary<string, Unit> unitsByDisplayName)
+    {
+        if (string.IsNullOrWhiteSpace(unitCode))
+        {
+            return null;
+        }
+
+        if (units.TryGetValue(unitCode, out var matched))
+        {
+            return matched;
+        }
+
+        if (unitsByName.TryGetValue(unitCode, out matched))
+        {
+            return matched;
+        }
+
+        return unitsByDisplayName.TryGetValue(unitCode, out matched) ? matched : null;
+    }
+
+    private static bool TrySplitDisambiguatedUnitSuffix(string value, out string baseName, out string unitLabel)
+    {
+        baseName = string.Empty;
+        unitLabel = string.Empty;
+        var trimmed = value.Trim();
+        if (!trimmed.EndsWith(')'))
+        {
+            return false;
+        }
+
+        var openIndex = trimmed.LastIndexOf(" (", StringComparison.Ordinal);
+        if (openIndex <= 0 || openIndex + 2 >= trimmed.Length - 1)
+        {
+            return false;
+        }
+
+        baseName = trimmed[..openIndex].Trim();
+        unitLabel = trimmed[(openIndex + 2)..^1].Trim();
+        return baseName.Length > 0 && unitLabel.Length > 0;
+    }
+
+    private static bool SameUnitFamily(Unit left, Unit right)
+        => string.Equals(CanonicalUnitFamily(left), CanonicalUnitFamily(right), StringComparison.OrdinalIgnoreCase);
+
+    private static string CanonicalUnitFamily(Unit unit)
+    {
+        var code = string.IsNullOrWhiteSpace(unit.BaseUnitCode)
+            ? unit.UnitCode.Trim().ToUpperInvariant()
+            : unit.BaseUnitCode.Trim().ToUpperInvariant();
+        return code switch
+        {
+            "G" or "GRAM" => "KG",
+            "ML" => "L",
+            _ => code
+        };
+    }
+
+    private static (
+        Dictionary<string, string> Resolved,
+        Dictionary<string, List<string>> Conflicts) ResolveDishTypesAcrossRows(
+        IReadOnlyList<BomImportSourceRow> importRows)
+    {
+        var dishTypeKey = NormalizeHeader("DishType");
+        var dishNameKey = NormalizeHeader("DishName");
+        var typesByDishName = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var row in importRows)
+        {
+            var dishName = DishCodeGenerator.NormalizeDishName(row.Cells.GetValueOrDefault(dishNameKey, string.Empty));
+            var dishType = row.Cells.GetValueOrDefault(dishTypeKey, string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(dishName) || string.IsNullOrWhiteSpace(dishType))
+            {
+                continue;
+            }
+
+            if (!typesByDishName.TryGetValue(dishName, out var values))
+            {
+                values = [];
+                typesByDishName[dishName] = values;
+            }
+
+            if (!values.Any(existing => string.Equals(existing, dishType, StringComparison.OrdinalIgnoreCase)))
+            {
+                values.Add(dishType);
+            }
+        }
+
+        var resolved = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var conflicts = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (dishName, values) in typesByDishName)
+        {
+            if (values.Count == 1)
+            {
+                resolved[dishName] = values[0];
+            }
+            else if (values.Count > 1)
+            {
+                conflicts[dishName] = values;
+            }
+        }
+
+        return (resolved, conflicts);
     }
 
     private static bool IsBlankBomEntry(
@@ -626,6 +955,7 @@ internal sealed record BomImportRow(
     int RowNumber,
     string DishCode,
     string DishName,
+    string? DishType,
     string IngredientCode,
     string IngredientName,
     string UnitCode,
@@ -641,7 +971,8 @@ internal sealed record BomImportRow(
     Unit? Unit,
     IReadOnlyList<string> Errors,
     IReadOnlyList<string> Warnings,
-    BomImportExistingVersion? ExistingVersion);
+    BomImportExistingVersion? ExistingVersion,
+    bool IsDishOnly = false);
 
 internal sealed record BomImportExistingVersion(string BomId, decimal Quantity, decimal WasteRate, string Status,
-    DateOnly EffectiveFrom, DateOnly? EffectiveTo);
+    DateOnly EffectiveFrom, DateOnly? EffectiveTo, string? Note = null);

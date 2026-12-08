@@ -213,10 +213,10 @@ internal sealed class XlsxWorkbookReader
             ?.Value
             ?? throw new BusinessRuleException($"Sheet '{sheetName}' không có target path.");
 
-        var normalized = target.Replace('\\', '/');
+        var normalized = target.Replace('\\', '/').TrimStart('/');
         return normalized.StartsWith("xl/", StringComparison.OrdinalIgnoreCase)
             ? normalized
-            : $"xl/{normalized.TrimStart('/')}";
+            : $"xl/{normalized}";
     }
 
     private static List<RawXlsxRow> ReadRawRows(XDocument document, IReadOnlyList<string> sharedStrings)

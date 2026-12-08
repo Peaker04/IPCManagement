@@ -72,6 +72,7 @@ internal static class DishCatalogMapper
             },
             EffectiveFrom = bom.EffectiveFrom,
             EffectiveTo = bom.EffectiveTo,
+            Note = bom.Note,
             ReferencePrice = bom.Ingredient.ReferencePrice
         };
     }

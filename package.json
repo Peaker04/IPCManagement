@@ -53,6 +53,9 @@
     "e2e:weekly": "powershell -ExecutionPolicy Bypass -File scripts/Invoke-WeeklyHappyPathE2E.ps1",
     "e2e:exceptions": "powershell -ExecutionPolicy Bypass -File scripts/Invoke-Iter1ExceptionPathE2E.ps1"
   },
+  "devDependencies": {
+    "js-yaml": "^4.2.0"
+  },
   "repository": {"type": "git", "url": "git+https://github.com/Peaker04/IPCManagement.git"},
   "license": "ISC"
 }

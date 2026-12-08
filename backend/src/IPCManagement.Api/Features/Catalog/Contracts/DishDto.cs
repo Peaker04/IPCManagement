@@ -19,9 +19,8 @@ public class DishDto
 /// <summary>Request DTO — tạo mới món ăn.</summary>
 public class CreateDishRequest
 {
-    [Required]
     [MaxLength(50)]
-    public string  DishCode  { get; set; } = string.Empty;
+    public string? DishCode  { get; set; }
 
     [Required]
     [MaxLength(200)]
@@ -32,6 +31,8 @@ public class CreateDishRequest
 
     [MaxLength(100)]
     public string? DishGroup { get; set; }
+
+    public IReadOnlyList<CreateDishBomLineRequest>? InitialBomLines { get; set; }
 }
 
 /// <summary>Request DTO — cập nhật món ăn.</summary>
@@ -86,6 +87,7 @@ public class DishCatalogBomLineDto
     public string BomStatusLabel { get; set; } = string.Empty;
     public DateOnly EffectiveFrom { get; set; }
     public DateOnly? EffectiveTo { get; set; }
+    public string? Note { get; set; }
     public decimal ReferencePrice { get; set; }
 }
 
@@ -208,6 +210,9 @@ public class CreateDishBomLineRequest
     public DateOnly? EffectiveTo { get; set; }
 
     [MaxLength(500)]
+    public string? Note { get; set; }
+
+    [MaxLength(500)]
     public string? Reason { get; set; }
 }
 
@@ -235,6 +240,9 @@ public class UpdateDishBomLineRequest
     public DateOnly? EffectiveFrom { get; set; }
 
     public DateOnly? EffectiveTo { get; set; }
+
+    [MaxLength(500)]
+    public string? Note { get; set; }
 
     [MaxLength(500)]
     public string? Reason { get; set; }
@@ -304,6 +312,7 @@ public class BomImportPreviewRowDto
     public int RowNumber { get; set; }
     public string DishCode { get; set; } = string.Empty;
     public string DishName { get; set; } = string.Empty;
+    public string? DishType { get; set; }
     public string IngredientCode { get; set; } = string.Empty;
     public string IngredientName { get; set; } = string.Empty;
     public string UnitCode { get; set; } = string.Empty;
@@ -319,6 +328,7 @@ public class BomImportPreviewRowDto
 
 public class BomImportCommitResultDto : BomImportPreviewDto
 {
+    public int CreatedDishes { get; set; }
     public int CreatedRows { get; set; }
     public int UpdatedRows { get; set; }
     public int ArchivedRows { get; set; }

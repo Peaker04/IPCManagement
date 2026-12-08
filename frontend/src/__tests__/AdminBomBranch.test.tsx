@@ -80,6 +80,7 @@ describe('AdminBomBranch Sub-tree Branch Tests (Rule TA-2 & TA-4)', () => {
         return coverage;
       }
       if (/^\/Dishes\/d-\d\/bom$/.test(url.pathname)) return [];
+      if (url.pathname === '/Units') return [{ unitId: 'u-kg', unitCode: 'KG', unitName: 'Kilôgam', baseUnitCode: 'KG', convertRateToBase: 1 }];
       if (url.pathname === '/ingredients') return { items: [], totalCount: 0, pageNumber: 1, pageSize: Number(url.searchParams.get('pageSize') ?? 25), totalPages: 0, hasPrev: false, hasNext: false };
       throw new Error(`Unexpected BOM test request ${endpoint}`);
     });
@@ -251,6 +252,7 @@ describe('AdminBomBranch Sub-tree Branch Tests (Rule TA-2 & TA-4)', () => {
     render(<MemoryRouter><AdminBomBranch /></MemoryRouter>);
     fireEvent.click(await screen.findByRole('button', { name: 'Cơm sườn nướng' }));
     expect(screen.queryByRole('button', { name: 'Chỉnh sửa BOM' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Thêm món mới' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Nhập BOM Excel' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Thêm vào BOM' })).not.toBeInTheDocument();
     expect(screen.getByText('Chi tiết nguyên liệu theo mốc giá · Chỉ xem.')).toBeVisible();
@@ -305,6 +307,7 @@ describe('AdminBomBranch Sub-tree Branch Tests (Rule TA-2 & TA-4)', () => {
         items: [{ ingredientId: 'ing-1', ingredientCode: 'NL-GA', ingredientName: 'Thịt gà', unitId: 'u-kg', unitName: 'kg', isActive: true }],
         totalCount: 1, pageNumber: 1, pageSize: 200, totalPages: 1, hasPrev: false, hasNext: false,
       };
+      if (url.pathname === '/Units') return [{ unitId: 'u-kg', unitCode: 'KG', unitName: 'kg', baseUnitCode: 'KG', convertRateToBase: 1 }];
       if (url.pathname === '/coordination/customers') return [];
       throw new Error(`Unexpected request ${endpoint}`);
     });
@@ -322,6 +325,58 @@ describe('AdminBomBranch Sub-tree Branch Tests (Rule TA-2 & TA-4)', () => {
     await waitFor(() => {
       expect(serverStateCache.get('mrx_preview_c1_2026-10-19')).toBeNull();
       expect(serverStateCache.get('mrx_source_c1_2026-10-19')).toBeNull();
+    });
+  });
+
+  it('places Thêm món mới between Xuất toàn bộ BOM and Nhập BOM Excel and creates a dish with auto-generated code', async () => {
+    mode = 'MATERIAL_RECONCILIATION';
+    localStorage.setItem('ipc_v3_mode', mode);
+    const createdBodies: unknown[] = [];
+    vi.mocked(apiTransport.apiClient).mockImplementation(async (endpoint, options) => {
+      const url = new URL(endpoint, 'http://localhost');
+      if (url.pathname === '/system-operation-mode') return { mode, label: 'Đối soát MRX', version: 1, updatedAt: '2026-11-02T00:00:00Z', reasonRequired: false, capabilities: { navigation: [], pageTabs: {} } };
+      if (url.pathname === '/Dishes/bom-price-tiers') return [25000, 30000, 34000];
+      if (url.pathname === '/Dishes/bom-coverage') return coverage;
+      if (url.pathname === '/ingredients') return {
+        items: [{ ingredientId: 'ing-1', ingredientCode: 'NL-CAI', ingredientName: 'Cải bẹ xanh', unitId: 'u-kg', unitName: 'Kilôgam', warehouseId: 'wh-1', referencePrice: 15000, isActive: true }],
+        totalCount: 1, pageNumber: 1, pageSize: 200, totalPages: 1, hasPrev: false, hasNext: false,
+      };
+      if (url.pathname === '/Units') return [{ unitId: 'u-kg', unitCode: 'KG', unitName: 'Kilôgam', baseUnitCode: 'KG', convertRateToBase: 1 }];
+      if (url.pathname === '/Dishes' && options?.method === 'POST') {
+        createdBodies.push(JSON.parse(String(options.body)));
+        return {
+          dishId: 'd-new',
+          dishCode: 'DISH-AABBCCDDEE',
+          dishName: 'Dưa cải muối',
+          dishType: 'Dưa món',
+          isActive: true,
+        };
+      }
+      throw new Error(`Unexpected request ${options?.method ?? 'GET'} ${endpoint}`);
+    });
+
+    render(<MemoryRouter><AdminBomBranch /></MemoryRouter>);
+    await screen.findByText('Cơm sườn nướng');
+
+    const exportBtn = screen.getByRole('button', { name: /Xuất toàn bộ BOM/ });
+    const createBtn = screen.getByRole('button', { name: 'Thêm món mới' });
+    const importBtn = screen.getByRole('button', { name: 'Nhập BOM Excel' });
+    expect(exportBtn.compareDocumentPosition(createBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(createBtn.compareDocumentPosition(importBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    fireEvent.click(createBtn);
+    const nameInput = await screen.findByLabelText(/Tên món ăn/);
+    const typeSelect = screen.getByRole('combobox', { name: 'Phân loại món ăn' });
+    expect(screen.getByRole('option', { name: 'Món chay chính' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Dưa món' })).toBeInTheDocument();
+
+    fireEvent.change(nameInput, { target: { value: '  Dưa cải muối  ' } });
+    fireEvent.change(typeSelect, { target: { value: 'Dưa món' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo món mới' }));
+
+    await waitFor(() => {
+      expect(createdBodies).toEqual([{ dishName: 'Dưa cải muối', dishType: 'Dưa món' }]);
+      expect(screen.getByText(/Đã tạo món "Dưa cải muối" \(DISH-AABBCCDDEE\)/)).toBeVisible();
     });
   });
 });

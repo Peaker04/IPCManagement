@@ -14,6 +14,7 @@ internal static class WeeklyMenuWorkbookSyntaxPolicy
         ("sub1", ["PHU"]),
         ("rau", ["RAU"]),
         ("canh", ["CANH", "MON NUOC", "SUA CANH"]),
+        ("pickle", ["DUA MON"]),
         ("fruit", ["TRAI CAY"]),
         ("dessert", ["SUA CHUA", "SUA", "TRANG MIENG"])
     ];
@@ -125,6 +126,8 @@ internal static class WeeklyMenuWorkbookSyntaxPolicy
             }
         }
 
-        return builder.ToString().Normalize(NormalizationForm.FormC);
+        return builder.ToString().Normalize(NormalizationForm.FormC)
+            .Replace('Đ', 'D')
+            .Replace('đ', 'd');
     }
 }

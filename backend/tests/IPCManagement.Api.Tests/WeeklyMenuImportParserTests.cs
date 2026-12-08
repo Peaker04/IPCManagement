@@ -239,15 +239,17 @@ public partial class WeeklyMenuImportParserTests
             .And.Contain("""<mergeCell ref="D26:I26"/>""")
             .And.Contain("""<mergeCell ref="D32:I32"/>""");
         davSheetXml.Should()
-            .Contain("Món mặn 1")
-            .And.Contain("Món mặn 2")
-            .And.Contain("""<dimension ref="A1:I32"/>""")
-            .And.Contain("Tráng miệng")
-            .And.Contain("""<mergeCell ref="D13:I13"/>""")
-            .And.Contain("""<mergeCell ref="D32:I32"/>""")
-            .And.NotContain("Phụ 1")
-            .And.NotContain("Phụ 2")
-            .And.NotContain("Phụ 2");
+            .Contain("Món mặn chính")
+            .And.Contain("Món chay chính")
+            .And.Contain("Phụ 1")
+            .And.Contain("Phụ 2")
+            .And.Contain("Rau")
+            .And.Contain("Canh")
+            .And.Contain("Dưa món")
+            .And.Contain("""<dimension ref="A1:I36"/>""")
+            .And.Contain("""<row r="22" ht="19.5" customHeight="1"/>""")
+            .And.NotContain("Tráng miệng")
+            .And.NotContain("""<mergeCell ref="D14:I14"/>""");
     }
 
     [Fact]

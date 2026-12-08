@@ -1,16 +1,29 @@
+import { Suspense, lazy } from 'react';
 import { useAuth } from '../../store/useAuth';
 import { useUrlWorkbenchState } from '../../hooks/useUrlWorkbenchState';
 import { WorkspaceHeader } from '../../components/workbench/WorkspaceHeader';
 import { WorkspaceFrame } from '../../components/workbench/WorkspaceFrame';
-import { AdminBomBranch } from './branches/AdminBomBranch';
-import { AdminCustomersBranch } from './branches/AdminCustomersBranch';
+import { WorkbenchSkeleton } from '../../components/workbench/WorkbenchSkeleton';
 import { AdminCatalogBranch } from './branches/AdminCatalogBranch';
+
+const AdminBomBranch = lazy(() =>
+  import('./branches/AdminBomBranch').then((m) => ({ default: m.AdminBomBranch }))
+);
+const AdminCustomersBranch = lazy(() =>
+  import('./branches/AdminCustomersBranch').then((m) => ({ default: m.AdminCustomersBranch }))
+);
 
 export function AdminDataPage() {
   const { view } = useUrlWorkbenchState({ defaultView: 'ingredients' });
   const { user, operationalMode } = useAuth();
 
-  if (view === 'bom') return <AdminBomBranch />;
+  if (view === 'bom') {
+    return (
+      <Suspense fallback={<WorkbenchSkeleton geometry={{ kind: 'table', rows: 8, columns: 6, toolbar: true }} />}>
+        <AdminBomBranch />
+      </Suspense>
+    );
+  }
 
   if (view === 'customers') {
     return (
@@ -19,7 +32,9 @@ export function AdminDataPage() {
           title="Quản trị dữ liệu & Danh mục"
           breadcrumb="Hệ thống · Quản trị dữ liệu · Khách hàng & Hợp đồng"
         />
-        <AdminCustomersBranch />
+        <Suspense fallback={<WorkbenchSkeleton geometry={{ kind: 'table', rows: 8, columns: 5 }} />}>
+          <AdminCustomersBranch />
+        </Suspense>
       </WorkspaceFrame.Root>
     );
   }

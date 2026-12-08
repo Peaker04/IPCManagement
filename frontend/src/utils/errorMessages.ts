@@ -9,7 +9,7 @@ export function resolveHttpErrorMessage(status: number): string {
     case 503:
       return 'Dịch vụ hệ thống đang khởi động lại hoặc tạm gián đoạn (HTTP 503). Vui lòng thử lại sau ít giây.';
     case 504:
-      return 'Hết thời gian chờ phản hồi từ máy chủ (HTTP 504). Vui lòng kiểm tra kết nối và thử lại.';
+      return 'Máy chủ đang khởi động lại hoặc hết thời gian chờ phản hồi (HTTP 504). Vui lòng đợi vài giây rồi thử lại.';
     case 500:
       return 'Máy chủ gặp sự cố khi xử lý yêu cầu (HTTP 500). Vui lòng thử lại.';
     case 429:
