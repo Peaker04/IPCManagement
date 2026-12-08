@@ -65,23 +65,49 @@ void CreateFixture(string customerCode, string[][] dishes, string fileName)
             var entry = archive.GetEntry(worksheetPath)!;
             XDocument worksheet;
             using (var stream = entry.Open()) { worksheet = XDocument.Load(stream); }
-            for (var dayIndex = 0; dayIndex < 6; dayIndex++)
+            var sectionIndex = -1;
+            var slotIndex = 0;
+            foreach (var row in worksheet.Descendants(spreadsheet + "row"))
             {
-                var column = ((char)('D' + dayIndex)).ToString();
-                for (var sectionIndex = 0; sectionIndex < 4; sectionIndex++)
+                if (!int.TryParse((string?)row.Attribute("r"), out var rowNumber) || rowNumber < 8)
                 {
-                    var rowOffset = new[] { 9, 15, 22, 28 }[sectionIndex];
-                    var dishIndex = (dayIndex + sectionIndex) % 6;
-                    for (var slotIndex = 0; slotIndex < 4; slotIndex++)
-                    {
-                        SetCell(worksheet, $"{column}{rowOffset + slotIndex}", dishes[slotIndex][dishIndex]);
-                    }
+                    continue;
                 }
-            }
-            var dessertRows = new[] { 13, 19, 26, 32 };
-            for (var sectionIndex = 0; sectionIndex < dessertRows.Length; sectionIndex++)
-            {
-                SetCell(worksheet, $"D{dessertRows[sectionIndex]}", dishes[4][sectionIndex % dishes[4].Length]);
+
+                var labelCell = row.Elements(spreadsheet + "c")
+                    .FirstOrDefault(candidate => (string?)candidate.Attribute("r") == $"C{rowNumber}");
+                if (labelCell is null)
+                {
+                    continue;
+                }
+
+                var label = labelCell.Value.Trim();
+                if (label.StartsWith("MENU ", StringComparison.OrdinalIgnoreCase))
+                {
+                    sectionIndex++;
+                    slotIndex = 0;
+                    continue;
+                }
+
+                if (sectionIndex < 0)
+                {
+                    continue;
+                }
+
+                if (string.Equals(label, "Tráng miệng", StringComparison.OrdinalIgnoreCase))
+                {
+                    SetCell(worksheet, $"D{rowNumber}", dishes[4][sectionIndex % dishes[4].Length]);
+                    continue;
+                }
+
+                for (var dayIndex = 0; dayIndex < 6; dayIndex++)
+                {
+                    var column = ((char)('D' + dayIndex)).ToString();
+                    var dishIndex = (dayIndex + sectionIndex) % 6;
+                    SetCell(worksheet, $"{column}{rowNumber}", dishes[slotIndex % 4][dishIndex]);
+                }
+
+                slotIndex++;
             }
             entry.Delete();
             var replacement = archive.CreateEntry(worksheetPath, CompressionLevel.Optimal);
