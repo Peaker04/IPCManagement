@@ -1,5 +1,34 @@
 # Current task — IDLE
 
+### Kiểm thử vòng đời toàn dự án qua `cua-driver` & vá kẹt đăng xuất trên `/forbidden` · FR-AUTH / FR-MENU / FR-WH / FR-CHEF / FR-APPR / FR-RECON
+
+- **IDLE (CLOSED) · Worktree `.worktrees/mrx-perf-render-20261208` (`perf/mrx-ui-fullstack-render-20261208`, PR `#82`).**
+- **Kiểm thử toàn vòng đời MRX qua `cua-driver` trên bản sao cô lập DB production mới (`ipc_mrx_cua_verify_20261208`, BE `:5265`, FE preview `:5175`, Chromium cô lập):**
+  - RBAC chặn `thumua` (MRX -> `/forbidden`), chặn `beptruong` (`/reconciliation`, `/warehouse` -> `/forbidden`).
+  - Danh mục & BOM: `/admin-data` (`757` nguyên liệu hoạt động, nhóm NCC MRX + lịch sử `MRX_CATALOG`, `3` khách hàng `ANV`/`DAV`/`WL`, `223` món ăn), sửa `Ghi chú BOM` + `Ngày hiệu lực BOM` bền vững qua F5.
+  - Vòng đời lô `ANV` tuần `17/08/2026`: Điều phối nhập Excel -> điền 24 ô suất Mặn/Chay -> gửi duyệt -> Quản lý phê duyệt (`v2 · Đã xuất bản`) -> Điều phối kiểm tra định lượng -> lập lô -> đóng băng -> chuyển Kho (`TRANSFERRED`) -> Admin sửa nguồn trực tiếp ngày mở (`80 -> 580` suất, `source_revisions=1`, `source_deltas=16`) -> Bếp trưởng hiển thị đúng `580` suất & mở menu xuất/in -> Kho Chuẩn bị phối hợp (tuần/ngày/phân bổ) -> Kho xuất ngày 1 vượt `+0.5` (`ba chỉ lóc sườn`) + khóa ngày (`IN_PROGRESS`) -> xuất bổ sung ngày 1 `+0.25` (`Nấm mèo`) -> xuất đủ ngày 2–6 -> lịch sử 7 phiếu -> xác nhận khóa sửa nguồn trên thực đơn tuần -> Quản lý bị chặn chốt khi còn chênh lệch -> giải trình 2 dòng vượt -> chốt sổ `COMPLETED` v12 -> 4 tab báo cáo + Dashboard + F5 bền vững -> xem trước mẫu 6 món `DAV` (kèm kiểm tra chặn lệch tuần).
+  - Oracle DB cô lập: `reconciliationbatches=1` (`COMPLETED`), `inventoryissues=7`, `reconciliationissueallocations=224`, `reconciliationdailydispositions=2`, `currentstock=0`, `stockmovements=0`, `purchaseorders=0` (`DOM-MODE-1`).
+
+#### Scoped Pre-Code UI Gate Block
+- **Route**: `/forbidden` ([ForbiddenPage.tsx](frontend/src/features/auth/ForbiddenPage.tsx), [Auth.test.tsx](frontend/src/__tests__/Auth.test.tsx))
+- **Single Primary Work Object**: Standalone 403 error surface (public route ngoài `AppShell` tại `App.tsx:74`)
+- **Server Mode**: `DEFAULT` và `MATERIAL_RECONCILIATION` (`DOM-MODE-1`)
+- **RBAC Guards**: `useAuth()` (`hasRole`, `landingPath`, `operationalMode`, `logout`); ẩn `Về bàn điều hành` khi `landingPath === '/forbidden'`
+- **6 UI States**: `permission-denied` kèm nút `Đăng xuất` chặn bấm lặp và điều hướng chắc chắn về `/login` (`navigate('/login', { replace: true })`)
+- **Primitives & Composites**: `Button`, `ShieldAlert`, 100% semantic tokens từ [index.css](frontend/src/styles/index.css)
+- **Compliance Pledges**: `D6` (`>=12px`), `D7` (duy nhất 1 Primary: `Về bàn điều hành` khi `canReturnHome`, ngược lại `Đăng xuất` là Primary), `T7` (N/A), `T8` (N/A), `M1.2` (không mở modal), `N6` (nested sidebar v2 giữ nguyên)
+
+- **PASS (sau chỉnh sửa cuối cùng)**:
+  - `lint:fe` **exit 0**; `depcruise:fe` **exit 0** (`200 modules, 1188 dependencies`); `build:fe` **exit 0** (`601ms`); `check:route-budgets` **exit 0**; `check:workflow-api-boundary` **exit 0** (`total: 0`); `git diff --check` **exit 0**.
+  - Unit & contract tests FE: **74/74 files, 841/841 tests PASS** (`Auth.test.tsx` 27/27, `ZeroFakeApiAndTestAuditGuard.test.ts` 4/4, `operationalPageContracts.test.ts` 2/2 sau chỉnh sửa cuối).
+  - Xác minh trực tiếp `cua-driver`: `PASS: G1_THUMUA_FORBIDDEN_LOGOUT_ESCAPES_TO_LOGIN`, `PASS: G2_CHEF_FORBIDDEN_SHOWS_HOME_AND_LOGOUT`.
+
+| Skill | Task type | Baseline missed | Skill added | Was it correct | Noise | Decision impact |
+|---|---|---|---|---|---|---|
+| `ipc-ui-review` + `ipc-code-review` + `ipc-test-audit` | Vá kẹt đăng xuất trên `/forbidden` (FR-AUTH) phát hiện qua `cua-driver` | `ForbiddenPage` thiếu nút `Đăng xuất`, vẫn hiện `Về bàn điều hành` khi `landingPath === '/forbidden'`, và vì `/forbidden` là public route ngoài `ProtectedRoute` nên chỉ gọi `logout()` chưa điều hướng về `/login` | Ẩn `Về bàn điều hành` khi `landingPath === '/forbidden'`, thêm `Đăng xuất` chống bấm lặp + `navigate('/login', { replace: true })` và unit test hồi quy trong `Auth.test.tsx` | Có | Không | Khắc phục hoàn toàn lỗi kẹt phiên cho vai trò ngoài chế độ hiện hành, đạt 100% cổng FE & kiểm chứng thực tế trên `cua-driver` |
+
+---
+
 ### Đồng bộ hóa toàn luồng BOM (ẩn `DANH_MUC`, tự fill `Phân loại`, lưu `Ghi chú`, hợp nhất modal thêm/sửa món & BOM) · FR-CAT
 
 - **IDLE (CLOSED — chưa push/merge theo yêu cầu) · Worktree `.worktrees/mrx-perf-render-20261208` (`perf/mrx-ui-fullstack-render-20261208`, nối tiếp `04b0322d`).**
